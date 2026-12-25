@@ -7,9 +7,11 @@
 import concurrent.futures
 import importlib.machinery
 import importlib.util
+import os
 import pathlib
 import random
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -27,6 +29,10 @@ loader.exec_module(erps_lab)
 LIMIT_MS = 400
 # Frames that were on their way while the blocked port moved may come twice. In a loop it would be thousands.
 FEW = 20
+# CCM come every 10 ms, and a pause of 25 ms can be a loss. If a node did not run for so long, because the computer had
+# other work, then a scenario that has failed tells nothing: it is repeated.
+STANDSTILL_US = 20_000
+TRIES = 4
 
 
 class Scenario:
@@ -131,6 +137,25 @@ def bad_asic(s):
     s.idle("healed without answers")
 
 
+def paused(s):
+    """A node does not run for 60 ms, longer than the time after which CCM are missing. The CCM of that time are waiting
+    when it goes on: it must not think that its neighbours were silent (they rightly think so of it)."""
+    s.idle("start")
+    for i in (1, 2):  # one has a chip, the other uses software
+        node, pid = s.lab.node(i), s.lab.pid(i)
+        def failures(node=node):
+            return sum(session["failures"] for session in node.json("show erps ring R1 continuity-check"))
+        before = failures()
+        for _ in range(10):
+            os.kill(pid, signal.SIGSTOP)
+            time.sleep(0.06)
+            os.kill(pid, signal.SIGCONT)
+            time.sleep(0.1)
+        assert failures() == before, f"node {i} has seen {failures() - before} failures that were none"
+    assert standstill(s.lab) >= 50_000, "the nodes do not notice that they did not run"
+    s.idle("the end")
+
+
 def big(s):
     """16 nodes."""
     s.idle("start")
@@ -170,6 +195,7 @@ SCENARIOS = {
     "power": (power, {}),
     "power-mixed": (power, {"cc": "mixed"}),
     "operator": (operator, {"cc": "mixed"}),
+    "paused": (paused, {"cc": "mixed"}),
     "bad-asic": (bad_asic, {"cc": "hardware"}),
     "big": (big, {"nodes": 16, "cc": "mixed"}),
 }
@@ -182,7 +208,27 @@ def histories(lab):
     return "".join(f"\n--- node {n.number}: show erps ring R1 detail ---\n{n.ctl('show erps ring R1 detail')}" for n in odd)
 
 
+def standstill(lab):
+    """The longest time in us for which a node that is running now was not scheduled."""
+    longest = 0
+    for node in lab.nodes:
+        if lab.pid(node.number):
+            longest = max(longest, node.json("show erps runtime")["late_max_us"],
+                          node.json("show node").get("asic", {}).get("late_max_us", 0))
+    return longest
+
+
 def run(name, program):
+    """Returns the notes, and what went wrong or None."""
+    for left in range(TRIES - 1, -1, -1):
+        notes, error, busy = attempt(name, program)
+        if not error or not left or busy < STANDSTILL_US:
+            return name, notes, error
+        print(f"once more: {name}: the computer let a node stand still for {busy / 1000:.0f} ms", flush=True)
+    raise AssertionError
+
+
+def attempt(name, program):
     function, options = SCENARIOS[name]
     directory = pathlib.Path(tempfile.mkdtemp(prefix="erps-lab-"))
     lab = erps_lab.Lab(directory)
@@ -195,8 +241,10 @@ def run(name, program):
         error = str(e)
     except Exception:  # pylint: disable=broad-except  # a mistake in the test: the others go on
         error = traceback.format_exc()
+    busy = 0
     try:
         if error and lab.info:
+            busy = standstill(lab)
             error += histories(lab)
         if lab.info:
             lab.stop()
@@ -209,7 +257,7 @@ def run(name, program):
     if error:
         error += "".join(f"\n--- {log} (end) ---\n" + "\n".join(text.splitlines()[-8:]) for log, text in logs.items())
     shutil.rmtree(directory)
-    return name, s.notes, error
+    return s.notes, error, busy
 
 
 def main():

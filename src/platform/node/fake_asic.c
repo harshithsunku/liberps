@@ -48,6 +48,7 @@ struct node_asic {
     bool refuse, twice, mute;
     unsigned lose, delay_ms;
     unsigned long long events_lost;
+    uint64_t late_max; /* the longest time for which the computer did not let the chip run */
 };
 
 /* ---- sessions ------------------------------------------------------------------------------------------ */
@@ -247,12 +248,27 @@ static uint64_t run_sessions(struct node_asic *a, uint64_t now)
     return next;
 }
 
+/* A chip never sleeps, but this one does when the computer is busy. The CCM of that time wait in the socket:
+ * it does not count for the loss of CCM. */
+static void overslept(struct node_asic *a, uint64_t time)
+{
+    a->late_max = time > a->late_max ? time : a->late_max;
+    for (unsigned i = 0; i < SESSIONS; i++)
+        if (a->session[i].lost_at != NEVER)
+            a->session[i].lost_at += time;
+}
+
 static void *run(void *asic)
 {
     struct node_asic *a = asic;
+    uint64_t wake_at = NEVER;
     pthread_mutex_lock(&a->lock);
     while (!a->quit) {
-        uint64_t now = node_now(), next = run_sessions(a, now);
+        uint64_t now = node_now();
+        if (now > wake_at)
+            overslept(a, now - wake_at);
+        uint64_t next = run_sessions(a, now);
+        wake_at = NEVER;
         if (a->count && a->event[a->first].at <= now) {
             struct event e = a->event[a->first];
             a->first = (a->first + 1u) % EVENTS;
@@ -268,6 +284,7 @@ static void *run(void *asic)
             pthread_cond_wait(&a->changed, &a->lock);
         } else {
             struct timespec until = { (time_t)(next / 1000000u), (long)(next % 1000000u) * 1000 };
+            wake_at = next;
             pthread_cond_timedwait(&a->changed, &a->lock, &until);
         }
     }
@@ -348,8 +365,10 @@ void node_asic_show(struct node *n, FILE *out, bool json)
     if (!a)
         return;
     pthread_mutex_lock(&a->lock);
-    fprintf(out, json ? ",\"asic\":{\"events_lost\":%llu,\"sessions\":[" : "ASIC: %llu events lost\n",
-            a->events_lost);
+    fprintf(out,
+            json ? ",\"asic\":{\"events_lost\":%llu,\"late_max_us\":%llu,\"sessions\":["
+                 : "ASIC: %llu events lost, at most %llu us late\n",
+            a->events_lost, (unsigned long long)a->late_max);
     bool first = true;
     for (unsigned i = 0; i < SESSIONS; i++) {
         const struct session *s = &a->session[i];
