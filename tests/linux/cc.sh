@@ -177,6 +177,14 @@ check "the link is used again" within 8 fine
 breaks x1 # from B to A
 check "the kernel notices that nothing comes from B" within 1 ring A 'r["ports"][1]["sf"]'
 check "and tells B" within 2 cc B 1 '"rdi" in s["state"]'
+: >"$tmp/A.log"
+ip link set a1 nomaster # the kernel deletes the session ...
+ip link set a1 master brA
+sleep 0.2
+check "B is told again after the port has left the bridge and come back" within 2 cc B 1 '"rdi" in s["state"]'
+sleep 1.5 # ... and the new one shows no defect at first
+check "but that does not count as good news" not log_has A 'signal fail cleared'
+check "the link still has no CCM from B" ring A 'r["ports"][1]["sf"]'
 heals x1
 check "this direction heals too" within 8 fine
 

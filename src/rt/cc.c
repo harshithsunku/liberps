@@ -176,11 +176,12 @@ static void read_state(erps_rt_t *rt, struct rt_cc *s)
         return;
     }
     s->get_failures = 0;
-    /* "No defect" may only mean that no CCM has arrived so far. */
-    if ((state & (ERPS_CC_LOC | ERPS_CC_RDI)) == 0u && (s->state & ERPS_CC_PENDING) != 0u &&
-        begin < s->pending_until)
-        state |= ERPS_CC_PENDING;
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
+    /* "No defect" may only mean that no CCM has arrived so far. If s->state is not pending, but s->in is, the
+     * wait begins just now: see erpsi_rt_cc_event(). */
+    if ((state & (ERPS_CC_LOC | ERPS_CC_RDI)) == 0u && (s->in.state & ERPS_CC_PENDING) != 0u &&
+        ((s->state & ERPS_CC_PENDING) == 0u || begin < s->pending_until))
+        state |= ERPS_CC_PENDING;
     if (s->in.reports == reports)
         (void)erpsi_rt_latch_set(rt, &s->in, state, ERPS_CC_SF_MASK, begin);
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
@@ -444,7 +445,7 @@ erps_err_t erpsi_rt_cc_open(struct rt_ring *r, erps_port_t p, struct rt_cc **out
     c.id = rt->last_cc_id;
     s->cfg = c;
     s->cfg.ring = NULL; /* that ring may end before the session does */
-    erpsi_mep_start(&s->mep, &s->cfg, rt->now);
+    erpsi_mep_start(&s->mep, &s->cfg, erpsi_rt_now(rt));
     s->hardware = mode != ERPS_CC_SOFTWARE;
     s->users = 1;
     s->state = ERPS_CC_PENDING;
@@ -465,12 +466,13 @@ erps_err_t erpsi_rt_cc_open(struct rt_ring *r, erps_port_t p, struct rt_cc **out
                      "port %d: the hardware does not take the continuity check: it runs in software", (int)p);
         ERPS_PORT_MUTEX_LOCK(&rt->lock);
         s->hardware = false;
+        erpsi_mep_start(&s->mep, &s->cfg, erpsi_rt_now(rt)); /* the hardware may have taken its time */
         ERPS_PORT_MEMSET(&s->in, 0, sizeof s->in); /* the hardware may have reported something */
         s->in.state = ERPS_CC_PENDING;
         ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     }
     if (!s->hardware) {
-        erpsi_ccm_tx_start(&s->tx, &s->cfg, rt->now);
+        erpsi_ccm_tx_start(&s->tx, &s->cfg, erpsi_rt_now(rt));
         due_at(rt, rt->now);
     }
     *out = s;

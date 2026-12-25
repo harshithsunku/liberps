@@ -5,7 +5,8 @@
  *
  *   - One MEP for each interface, so we use the interface index to number them; CCM without a VLAN tag. The
  *     runtime can do the rest in software.
- *   - The kernel keeps the CFM frames of our level and below to itself, so they are not forwarded either.
+ *   - The kernel keeps all CFM frames of our level and below that arrive on this interface, in whatever VLAN:
+ *     they are not forwarded. So use level 0, the default, if others use CFM through this bridge.
  *   - It tells us when CCM stop and when they come back, but not when the first one comes, and nothing about
  *     RDI: lnx_cfm_get() finds out, once a second. (Its flag "seen" is of no use: whoever reads it clears
  * it.)
@@ -26,6 +27,7 @@
 #define SEND_FOR 10u              /* seconds */
 #define SEND_AGAIN 3000000u       /* microseconds after the last request */
 #define KEEP 500000u              /* one answer of the kernel is good for all sessions of a round */
+#define SURE_AFTER 900000u        /* at least; the runtime gives a new session 1 s or 3.5 intervals */
 #define OUR_INSTANCES 0xE5000000u /* the upper octet of our numbers: other programs begin with 1 */
 
 /* ---- requests ----------------------------------------------------------------------------------------- */
@@ -74,6 +76,14 @@ static int change(lnx_t *l, struct request *r, size_t spec, size_t cfm)
     end(r, cfm);
     end(r, spec);
     return lnx_nl_request(l, &r->n, r->n.nlmsg_len, NL_ACK, NULL, NULL);
+}
+
+static void put_rdi(struct request *r, const lnx_mep_t *m)
+{
+    size_t at = begin(r, IFLA_BRIDGE_CFM_CC_RDI);
+    put_u32(r, IFLA_BRIDGE_CFM_CC_RDI_INSTANCE, instance_on(m->cc.port));
+    put_u32(r, IFLA_BRIDGE_CFM_CC_RDI_RDI, m->rdi);
+    end(r, at);
 }
 
 static void put_transmission(struct request *r, const lnx_mep_t *m)
@@ -126,14 +136,17 @@ static int program(lnx_t *l, lnx_mep_t *m)
     put_u32(&r, IFLA_BRIDGE_CFM_CC_PEER_MEPID, m->cc.peer);
     end(&r, at);
 
+    put_rdi(&r, m);
     put_transmission(&r, m);
     int rc = change(l, &r, spec, cfm);
     if (rc < 0)
         return rc; /* if it is there already: with the state that we know */
+    uint64_t wait = (uint64_t)m->cc.interval_us * 7u / 2u;
     m->present = true;
     m->told_loss = false;
     m->state = ERPS_CC_PENDING;
     m->sending_from = lnx_now_us();
+    m->sure_from = m->sending_from + (wait > SURE_AFTER ? wait : SURE_AFTER);
     return 0;
 }
 
@@ -161,8 +174,7 @@ static void read_u32s(const struct rtattr *a, uint32_t *v, unsigned max)
             memcpy(&v[lnx_nl_type(x)], (const uint8_t *)x + RTA_LENGTH(0), sizeof *v);
 }
 
-/* "No defect" is also what the kernel says before the first CCM, for up to 3.25 intervals. The runtime knows
- * about such hardware and does not believe lnx_cfm_get() so early. */
+/* "No defect" is also what the kernel says before the first CCM, for up to 3.25 intervals. */
 static void peer_status(lnx_t *l, const struct rtattr *a)
 {
     uint32_t v[IFLA_BRIDGE_CFM_CC_PEER_STATUS_MAX + 1] = { 0 };
@@ -171,9 +183,12 @@ static void peer_status(lnx_t *l, const struct rtattr *a)
         if (instance_on(m->cc.port) != v[IFLA_BRIDGE_CFM_CC_PEER_STATUS_INSTANCE])
             continue;
         m->present = true;
-        m->state = v[IFLA_BRIDGE_CFM_CC_PEER_STATUS_CCM_DEFECT] != 0u ? ERPS_CC_LOC
-                 : v[IFLA_BRIDGE_CFM_CC_PEER_STATUS_RDI] != 0u        ? ERPS_CC_RDI
-                                                                      : 0u;
+        if (v[IFLA_BRIDGE_CFM_CC_PEER_STATUS_CCM_DEFECT] != 0u)
+            m->state = ERPS_CC_LOC;
+        else if (v[IFLA_BRIDGE_CFM_CC_PEER_STATUS_RDI] != 0u)
+            m->state = ERPS_CC_RDI;
+        else
+            m->state = lnx_now_us() < m->sure_from && !m->told_loss ? ERPS_CC_PENDING : 0u;
     }
 }
 
@@ -203,10 +218,10 @@ static int read_bridge(const struct nlmsghdr *msg, void *ctx)
 /* Read the state of all sessions. The kernel can only list all bridges. */
 static int read_kernel(lnx_t *l)
 {
-    for (lnx_mep_t *m = l->meps; m; m = m->next)
-        m->present = false;
     int rc = -EINTR;
     for (int i = 0; i < 3 && rc == -EINTR; i++) { /* the list has changed while we were reading */
+        for (lnx_mep_t *m = l->meps; m; m = m->next)
+            m->present = false;
         struct request r;
         change_request(&r, 0);
         r.n.nlmsg_type = RTM_GETLINK;
@@ -218,8 +233,7 @@ static int read_kernel(lnx_t *l)
     return rc;
 }
 
-/* ---- sessions
- * ---------------------------------------------------------------------------------------------- */
+/* ---- sessions ------------------------------------------------------------------------------------- */
 
 static lnx_mep_t *with_id(const lnx_t *l, uint32_t id)
 {
@@ -262,8 +276,9 @@ static const char *create(lnx_t *l, lnx_mep_t *m, const char *ring)
         (void)remove_from_kernel(l, m->cc.port);
         rc = program_and_look(l, m);
     }
-    if (rc < 0 && rc != -EINVAL)
-        (void)remove_from_kernel(l, m->cc.port); /* if only a part has worked */
+    if (rc < 0)
+        (void)remove_from_kernel(
+            l, m->cc.port); /* if only a part has worked. Not the session of another program */
     return rc == 0           ? NULL
          : rc == -EINVAL     ? "another program has a CFM instance on this port"
          : rc == -EOPNOTSUPP ? "it needs Linux 5.11 with CONFIG_BRIDGE_CFM"
@@ -305,16 +320,14 @@ void lnx_cfm_delete(void *ctx, uint32_t id)
 int lnx_cfm_set_rdi(void *ctx, uint32_t id, bool rdi)
 {
     lnx_t *l = ctx;
-    const lnx_mep_t *m = with_id(l, id);
+    lnx_mep_t *m = with_id(l, id);
     if (!m)
         return -ENOENT;
+    m->rdi = rdi;
     struct request r;
     change_request(&r, (int)m->cc.port);
     size_t spec = begin(&r, IFLA_AF_SPEC), cfm = begin(&r, IFLA_BRIDGE_CFM);
-    size_t at = begin(&r, IFLA_BRIDGE_CFM_CC_RDI);
-    put_u32(&r, IFLA_BRIDGE_CFM_CC_RDI_INSTANCE, instance_on(m->cc.port));
-    put_u32(&r, IFLA_BRIDGE_CFM_CC_RDI_RDI, rdi);
-    end(&r, at);
+    put_rdi(&r, m);
     return change(l, &r, spec, cfm);
 }
 

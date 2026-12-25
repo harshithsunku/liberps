@@ -619,6 +619,78 @@ TEST(rt_cc_event_beats_older_answer)
 }
 
 /* The hardware never says anything: that is not "no defect". */
+/* An event has ended the start-up wait, but the ERPS thread has not looked at it when it asks the hardware.
+ */
+TEST(rt_cc_event_before_an_early_question)
+{
+    struct nos *n = asic_new();
+    erps_ring_config_t c = cc_ring("R1", 0, 1, ERPS_CC_HARDWARE);
+    c.cc.port[0].interval = c.cc.port[1].interval =
+        ERPS_CC_1S; /* the wait is 3.5 s, the first question after 1 s */
+    CHECK_EQ(apply(n, &c, 0), ERPS_OK);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    n->now += ERPS_SEC(1);
+    report(n, 0, 0);
+    report(n, 1, 0);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    CHECK(status(n, "R1").cc[0].known);
+    CHECK_EQ(status(n, "R1").cc[0].state, 0);
+    n->fail_cc_get = true;
+    nos_pass(n, ERPS_SEC(5));
+    CHECK_EQ(status(n, "R1").sf_reasons[0], 0);
+    nos_end(n);
+}
+
+/* The platform has created a session again and says so, but the ERPS thread asks for the state before it
+ * looks at the event. "No defect" means nothing then either. */
+TEST(rt_cc_pending_again_before_a_question)
+{
+    struct nos *n = asic_new();
+    erps_ring_config_t c = cc_ring("R1", 0, 1, ERPS_CC_HARDWARE);
+    CHECK_EQ(apply(n, &c, 0), ERPS_OK);
+    report(n, 0, ERPS_CC_LOC);
+    report(n, 1, 0);
+    nos_pass(n, ERPS_MSEC(1500)); /* the first wait is over */
+    CHECK_EQ(status(n, "R1").sf_reasons[0], ERPS_SF_CC);
+    report(n, 0, ERPS_CC_PENDING);
+    nos_cc(n, status(n, "R1").cc[0].id)->state = 0;
+    erps_rt_resync(n->rt); /* ask at once */
+    nos_pass(n, ERPS_MSEC(900));
+    CHECK_EQ(status(n, "R1").sf_reasons[0], ERPS_SF_CC);
+    CHECK_EQ(status(n, "R1").cc[0].state, ERPS_CC_PENDING);
+    nos_pass(n, ERPS_MSEC(200)); /* the wait is over: now it is believed */
+    CHECK_EQ(status(n, "R1").sf_reasons[0], 0);
+    nos_end(n);
+}
+
+static int slow_refusal(void *ctx, const erps_cc_session_t *s)
+{
+    struct nos *n = ctx;
+    (void)s;
+    n->now += ERPS_MSEC(18); /* twice: just more than 3.5 intervals */
+    return -1;
+}
+
+/* The time that the hardware takes to refuse does not count as silence of the peer. */
+TEST(rt_cc_slow_refusal)
+{
+    erps_platform_t p = nos_platform();
+    nos_add_asic(&p);
+    p.cc_create = slow_refusal;
+    struct nos *n = nos_new(&p, NULL);
+    erps_ring_config_t c = cc_ring("R1", 0, 1, ERPS_CC_AUTO);
+    CHECK_EQ(apply(n, &c, 0), ERPS_OK);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    peers_send(n, ERPS_MSEC(100));
+    erps_ring_status_t s = status(n, "R1");
+    for (int i = 0; i < 2; i++) {
+        CHECK_EQ(s.cc[i].runs_in, ERPS_CC_SOFTWARE);
+        CHECK_EQ(s.cc[i].state, 0);
+        CHECK_EQ(s.cc[i].failures, 0);
+    }
+    nos_end(n);
+}
+
 TEST(rt_cc_hardware_that_stays_silent)
 {
     struct nos *n = asic_new();

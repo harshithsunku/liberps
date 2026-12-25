@@ -37,6 +37,8 @@ typedef struct lnx_mep {
     erps_cc_session_t cc;
     bool present;          /* the kernel has listed it the last time */
     bool told_loss;        /* what the runtime knows: loss of continuity */
+    bool rdi;              /* what we want to send */
+    uint64_t sure_from;    /* time from which on "no defect" is true */
     unsigned state;        /* ERPS_CC_* */
     uint64_t sending_from; /* time of the last request to send CCM */
 } lnx_mep_t;
