@@ -462,9 +462,10 @@ ERPS_API erps_err_t erps_rt_fd_del(erps_rt_t *rt, int fd);
 ERPS_API erps_err_t erps_rt_listen(erps_rt_t *rt, const char *path);
 
 /**
- * A complete daemon: options, configuration file, control socket, SIGINT and SIGTERM, clean end.
- * Reports to systemd when the configuration is in effect (Type=notify).
- * Returns the exit code of the process. Options: see "-h".
+ * A complete daemon: options, configuration file, control socket, SIGINT and SIGTERM, clean end. The process
+ * may have threads already, for example those of your SDK. While this runs it handles both signals and
+ * ignores SIGPIPE; then it puts back what was there before. Reports to systemd when the configuration is in
+ * effect (Type=notify). Returns the exit code of the process. Options: see "-h".
  */
 ERPS_API int erps_main(int argc, char **argv, const erps_platform_t *platform, void *ctx);
 

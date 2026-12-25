@@ -10,7 +10,7 @@
 #include <signal.h>
 #include <stddef.h>
 #include <stdlib.h>
-#include <sys/signalfd.h>
+#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -93,17 +93,25 @@ static bool load_config(erps_rt_t *rt, const struct options *o)
     return rc == ERPS_OK;
 }
 
-static bool take_signal(int fd)
+/* SIGINT and SIGTERM. A handler works in whatever thread the signal arrives, also in one that the process had
+ * before it called erps_main(): a signalfd would need all of them to block the signals. */
+static volatile sig_atomic_t signal_event = -1;
+
+static void on_signal(int number)
 {
-    struct signalfd_siginfo info;
-    return read(fd, &info, sizeof info) == (ssize_t)sizeof info;
+    const uint64_t one = 1;
+    int saved = errno;
+    (void)number;
+    ssize_t n = write(signal_event, &one, sizeof one);
+    (void)n; /* it can only fail when the event is there already */
+    errno = saved;
 }
 
-static void on_signal(void *ctx, int fd, unsigned events)
+static void on_signal_event(void *ctx, int fd, unsigned events)
 {
+    (void)fd;
     (void)events;
-    if (take_signal(fd))
-        erps_rt_quit((erps_rt_t *)ctx);
+    erps_rt_quit((erps_rt_t *)ctx);
 }
 
 static void log_line(void *ctx, const erps_log_record_t *rec)
@@ -137,7 +145,7 @@ static void report_ready(void)
     (void)close(fd);
 }
 
-static int serve(const struct options *o, const erps_platform_t *platform, void *ctx, int signals)
+static int serve(const struct options *o, const erps_platform_t *platform, void *ctx)
 {
     erps_rt_opts_t opts;
     ERPS_PORT_MEMSET(&opts, 0, sizeof opts);
@@ -154,13 +162,13 @@ static int serve(const struct options *o, const erps_platform_t *platform, void 
     char level[64];
     (void)ERPS_PORT_SNPRINTF(level, sizeof level, "debug erps level %s", o->level);
     bool ok = erps_rt_exec(rt, level, to_stderr, NULL) == ERPS_OK &&
-              erps_rt_fd_add(rt, signals, ERPS_FD_READ, on_signal, rt) == ERPS_OK &&
+              erps_rt_fd_add(rt, signal_event, ERPS_FD_READ, on_signal_event, rt) == ERPS_OK &&
               erps_rt_listen(rt, o->socket) == ERPS_OK && (!o->config || load_config(rt, o));
     if (ok) {
         report_ready();
         ok = erps_rt_run(rt) == ERPS_OK;
     }
-    (void)erps_rt_fd_del(rt, signals);
+    (void)erps_rt_fd_del(rt, signal_event);
     rc = erps_rt_destroy(rt);
     if (rc != ERPS_OK)
         fprintf(stderr, "%s: the state of a ring port is not confirmed: there may be a loop\n", o->program);
@@ -175,6 +183,7 @@ int erps_main(int argc, char **argv, const erps_platform_t *platform, void *ctx)
         o.program = slash ? slash + 1 : argv[0];
     }
     int opt;
+    optind = 1; /* the program may have used getopt() before */
     while ((opt = getopt(argc, argv, "c:s:l:nh")) != -1) {
         switch (opt) {
         case 'c':
@@ -202,25 +211,30 @@ int erps_main(int argc, char **argv, const erps_platform_t *platform, void *ctx)
         usage(stderr, o.program);
         return 2;
     }
-    /* Before the platform starts threads: they inherit the mask, so the signals come here. */
-    sigset_t mask, old;
-    (void)sigemptyset(&mask);
-    (void)sigaddset(&mask, SIGINT);
-    (void)sigaddset(&mask, SIGTERM);
-    (void)signal(SIGPIPE, SIG_IGN);
-    int signals = pthread_sigmask(SIG_BLOCK, &mask, &old) == 0
-                      ? signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC)
-                      : -1;
-    if (signals < 0) {
+    struct sigaction stop, ignore, old[3];
+    memset(&stop, 0, sizeof stop);
+    stop.sa_handler = on_signal;
+    stop.sa_flags = SA_RESTART;
+    ignore = stop;
+    ignore.sa_handler = SIG_IGN;
+    if (signal_event < 0)
+        signal_event = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    uint64_t last_time;
+    if (signal_event >= 0)
+        (void)!read(signal_event, &last_time, sizeof last_time);
+    if (signal_event < 0) {
         fprintf(stderr, "%s: signals: %s\n", o.program, strerror(errno));
         return EXIT_FAILURE;
     }
-    int rc = serve(&o, platform, ctx, signals);
-    /* Those that came before or after erps_rt_run() are answered too: the process is about to end. */
-    while (take_signal(signals))
-        ;
-    (void)close(signals);
-    (void)pthread_sigmask(SIG_SETMASK, &old, NULL);
+    (void)sigaction(SIGINT, &stop, &old[0]);
+    (void)sigaction(SIGTERM, &stop, &old[1]);
+    (void)sigaction(SIGPIPE, &ignore, &old[2]);
+    int rc = serve(&o, platform, ctx);
+    /* Signals until here have been answered: everything has ended. */
+    (void)sigaction(SIGINT, &old[0], NULL);
+    (void)sigaction(SIGTERM, &old[1], NULL);
+    (void)sigaction(SIGPIPE, &old[2], NULL);
+    /* signal_event stays open for the next call: a handler may still be running in another thread */
     return rc;
 }
 #else

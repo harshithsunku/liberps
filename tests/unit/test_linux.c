@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
@@ -521,6 +522,17 @@ TEST(linux_stale_socket)
 static int (*open_function)(void *ctx, erps_rt_t *rt); /* NULL: that of the switch */
 static void (*close_function)(void *ctx, erps_rt_t *rt);
 
+/* A thread that the process has before it calls erps_main(), and that knows nothing about signals. */
+static bool thread_before;
+static void *other_thread(void *arg)
+{
+    for (;;)
+        (void)pause();
+    return arg;
+}
+
+static bool call_twice;
+
 /* erps_main() in a child process, on a fake switch. Its output goes to dir/log. */
 static pid_t daemon_start(struct nos *n, const char *const *args)
 {
@@ -541,6 +553,15 @@ static pid_t daemon_start(struct nos *n, const char *const *args)
         p.log = NULL;
         p.open = open_function ? open_function : p.open;
         p.close = close_function ? close_function : p.close;
+        pthread_t other;
+        if (thread_before && pthread_create(&other, NULL, other_thread, NULL) != 0)
+            _exit(98);
+        if (call_twice) {
+            if (erps_main(argc, argv, &p, n) != 0)
+                _exit(97);
+            p.open = nos_open;
+            p.close = nos_close;
+        }
         exit(erps_main(argc, argv, &p, n));
     }
     return pid;
@@ -692,6 +713,30 @@ TEST(linux_daemon_signals_at_the_wrong_time)
     open_function = open_with_a_signal;
     close_function = signals_during_the_end;
     CHECK_EQ(daemon_end(daemon_start(n, args)), 0);
+    thread_before = true;
+    CHECK_EQ(daemon_end(daemon_start(n, args)), 0);
+    thread_before = false;
+
+    /* a second call in the same process: the signals of the first one do not end it, and it reads its options
+     */
+    call_twice = true;
+    pid_t pid = daemon_start(n, args);
+    int fd = -1;
+    for (int k = 0; k < 500 && fd < 0; k++) {
+        usleep(10000);
+        fd = client();
+    }
+    CHECK(fd >= 0);
+    say(fd, "show version\n");
+    struct pollfd answer = { fd, POLLIN, 0 };
+    char text[64] = "";
+    CHECK(poll(&answer, 1, 5000) == 1 && recv(fd, text, sizeof text - 1, 0) > 0);
+    CHECK(strstr(text, "liberps") != NULL);
+    (void)close(fd);
+    CHECK_EQ(waitpid(pid, NULL, WNOHANG), 0);
+    CHECK_EQ(kill(pid, SIGTERM), 0);
+    CHECK_EQ(daemon_end(pid), 0);
+    call_twice = false;
     open_function = NULL;
     close_function = NULL;
     free(n);
