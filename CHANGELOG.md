@@ -11,7 +11,7 @@ Version 0.2 is ready to connect: a table of functions for your switch, and the l
 
 - **Runtime** ([erps_rt.h](include/erps/erps_rt.h)): the library as a thread, in a task or an event loop of yours, or as a process
   with `erps_main()`. Events may come from any thread.
-- **Continuity check (CCM)**, in the library or in the ASIC, chosen per port: [OFFLOAD.md](docs/OFFLOAD.md).
+- **Continuity check (CCM)**, in the library or in the ASIC, chosen per ring: [OFFLOAD.md](docs/OFFLOAD.md).
 - **Self-test:** `--self-test` or `erps_rt_self_test()` checks your functions with one cable between two ports.
 - **Porting header** ([erps_port.h](include/erps/erps_port.h)): log, memory, threads, clock and assertions are macros that you can
   replace.

@@ -127,7 +127,7 @@ milliseconds? See [HARDWARE-LAB.md](docs/HARDWARE-LAB.md).
 | **Tests** | more than 290 unit tests, 25 scenarios from the Recommendation, 300,000 random rings with failing links, nodes and hardware: never a loop |
 | **Compilers and CPUs** | gcc and clang, C11 and C++17; x86-64, 32-bit and 64-bit ARM, PowerPC and s390x (big endian) |
 | **Analysis** | AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer, six fuzzers, gcc `-fanalyzer`, clang-tidy, cppcheck: no findings |
-| **Coverage** | core 96 %, continuity check 99 %, runtime 97 %, commands 98 % of the lines |
+| **Coverage** | core 96 %, continuity check 98 %, runtime 97 %, commands 98 % of the lines |
 | **Real systems** | Linux bridges, and the CCM of the Linux kernel at the other end. Not yet a switch ASIC: test yours with `--self-test` |
 
 `make check` runs the most important part; [TESTING.md](docs/TESTING.md) lists everything, with what the tests and reviews have found.

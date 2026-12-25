@@ -54,6 +54,8 @@ jobs:
         run: make -j$(nproc) check-onefile
       - name: in other projects, as one file, with CMake, with pkg-config
         run: make -j$(nproc) check-use
+      - name: the archives of a release
+        run: make dist
 
   lint:
     runs-on: ubuntu-24.04
