@@ -70,6 +70,19 @@ readme() { # what README.md shows: its program, and its commands
     "${CC:-cc}" -Wall -Wextra -Werror -o readme "$repo/tests/build/readme.c" -I. "${flags[@]}"
     LD_LIBRARY_PATH=$installed/usr/local/lib ./readme
 }
+guides() { # the longer programs in docs/, against the header of an imaginary SDK
+    local guide start
+    for guide in "INTEGRATION.md:static int nos_tx" "OFFLOAD.md:static int nos_cc_create"; do
+        start=${guide#*:} guide=${guide%%:*}
+        { echo '#include "sdk.h"'; awk -v start="$start" '/^```/ { if (inside && index(block, start)) printf "%s", block
+              inside = !inside && $0 == "```c"; block = ""; next } inside { block = block $0 "\n" }' "$repo/docs/$guide"
+        } >guide.c
+        grep -qF "$start" guide.c
+        "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function -Wno-unused-variable \
+            -fsyntax-only guide.c -I"$repo/tests/build" -I"$installed/usr/local/include"
+    done
+}
+part "the programs in docs/" guides
 if command -v pkg-config >/dev/null; then
     part "pkg-config" package
     part "the program and the commands in README.md" readme

@@ -124,9 +124,10 @@ erps ring R1 enable
 **In a VM** the hypervisor has to pass everything on:
 
 - Best is a network card that belongs to the VM (PCI passthrough, SR-IOV with a trusted virtual function).
-- With a Linux bridge on the host: one bridge for each cable, with only the physical port and the port of
-  the VM in it, and `vlan_filtering` 0. Then it forwards R-APS and CCM; with VLAN filtering it would drop the R-APS VLAN.
-- With another virtual switch on the host: allow promiscuous mode and foreign source addresses for the port of the VM, and all VLANs.
+- With a Linux bridge on the host: one bridge for each cable, with only the physical port and the port of the VM in it,
+  and `vlan_filtering` 0. Then it forwards R-APS and CCM; with VLAN filtering it would drop the R-APS VLAN.
+- With another virtual switch on the host: allow promiscuous mode and foreign source addresses ("forged transmits", "MAC
+  address changes") for the port of the VM, and pass all VLANs with their tags.
 - The link state of the cable does not reach the VM in most setups. Use the continuity check.
 - Look first whether both kinds of frames arrive: `erps-hwtest listen`, or `tcpdump -e -i eth1 ether proto 0x8902 or vlan`.
 

@@ -93,7 +93,7 @@
 
 <section id="independent-reviews">
 <header><h2>Independent reviews</h2></header>
-<p class="read">Two independent AI reviewers from different model families read the code against the Recommendation, without seeing each other's results. Everything they found was checked by hand and fixed with a regression test, or answered with a reason. For version 0.2, each new part was reviewed by one that had not written it, and at the end the whole library once more.</p>
+<p class="read">Two independent AI reviewers from different model families read the code against the Recommendation, without seeing each other's results. Everything they found was checked and fixed with a regression test, or answered with a reason. For version 0.2, each new part was reviewed by one that had not written it, and at the end the whole library once more.</p>
 <p class="read">What the reviews and tests found, by importance:</p>
 <div class="tw"><table>
 <thead><tr><th>Found by</th><th>Problem</th><th>Now</th></tr></thead>
@@ -130,7 +130,7 @@
 
 <section id="what-is-not-proved">
 <header><h2>What is not proved</h2></header>
-<p class="read">These checks can show that no known fault is left, not that there is none. <strong>No switch chip was at hand:</strong> the behaviour of your chip, and a switching time below 50 ms on it, must be measured on the device. Three tools help:</p>
+<p class="read">These checks can show that no known fault is left, not that there is none. <strong>No switch chip was at hand:</strong> how your chip behaves, and whether a ring switches in less than 50 ms on it, must be measured on the device. Three tools help:</p>
 <ul class="plain read">
 <li><code>erps_rt_self_test()</code>, or your daemon with <code>--self-test</code>, tests the platform functions with one cable between the two ring ports (<a href="integration.html#5-test-it-with-one-cable">Integration</a>).</li>
 <li><code>tests/hw/erps-hwtest</code> tests a switch from outside, with a Linux computer as the rest of the ring (<a href="hardware-lab.html">Lab</a>).</li>

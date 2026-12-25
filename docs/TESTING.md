@@ -50,9 +50,9 @@ implementation (`tests/linux/cc.sh`).
 
 ## Independent reviews
 
-Two independent AI reviewers from different model families read the code against the Recommendation, without seeing each other's results. Everything they found was checked by hand and fixed with a regression test, or
-answered with a reason. For version 0.2, each new part was reviewed by one that had not written it, and at the end the
-whole library once more.
+Two independent AI reviewers from different model families read the code against the Recommendation, without seeing each
+other's results. Everything they found was checked and fixed with a regression test, or answered with a reason. For version
+0.2, each new part was reviewed by one that had not written it, and at the end the whole library once more.
 
 What the reviews and tests found, by importance:
 
@@ -82,11 +82,11 @@ What the reviews and tests found, by importance:
 
 ## Is it easy to connect?
 
-A test for the guide and the headers, not for the code. Two AI agents from different model families each got an imaginary switch SDK, a small NOS, the
-library as a binary with its headers, [INTEGRATION.md](INTEGRATION.md) and [OFFLOAD.md](OFFLOAD.md), but no source code of
-liberps and no example. The SDK had the traps of real ones: "busy" from time to time, a default group that forwards, tags
-removed from frames, 8 sessions for CCM, and no event for the first one. Both had to connect the library twice, as a thread
-of the NOS and as a daemon of its own.
+A test for the guide and the headers, not for the code. Two AI agents from different model families each got an imaginary
+switch SDK, a small NOS, the library as a binary with its headers, [INTEGRATION.md](INTEGRATION.md) and
+[OFFLOAD.md](OFFLOAD.md), but no source code of liberps and no example. The SDK had the traps of real ones: "busy" from time
+to time, a default group that forwards, tags removed from frames, 8 sessions for CCM, and no event for the first one. Both
+had to connect the library twice, as a thread of the NOS and as a daemon of its own.
 
 Both succeeded without help. Rings of three such switches, with links cut and repaired, passed a check that the two had not
 seen: without continuity check, in software, in hardware, and mixed. Where they had to guess or try, the guide now has the
@@ -94,7 +94,8 @@ answer.
 
 ## What is not proved
 
-These checks can show that no known fault is left, not that there is none. **No switch chip was at hand:** the behaviour of your chip, and a switching time below 50 ms on it, must be measured on the device. Three tools help:
+These checks can show that no known fault is left, not that there is none. **No switch chip was at hand:** how your chip
+behaves, and whether a ring switches in less than 50 ms on it, must be measured on the device. Three tools help:
 
 - `erps_rt_self_test()`, or your daemon with `--self-test`, tests the platform functions with one cable between the two ring ports
   ([INTEGRATION.md](INTEGRATION.md#5-test-it-with-one-cable)).
