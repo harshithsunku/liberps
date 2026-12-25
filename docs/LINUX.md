@@ -56,7 +56,7 @@ All commands: [COMMANDS.md](COMMANDS.md). Options of the daemon:
 | Option | |
 |---|---|
 | `-c`, `--config FILE` | commands to run at the start |
-| `-s`, `--socket PATH` | control socket (`/run/erpsd.sock`, mode 0660: give its group to your operators) |
+| `-s`, `--socket PATH` | control socket (`/run/erpsd.sock`, mode 0660: use `erpsctl` as root, or give the group of the socket to your operators) |
 | `-l`, `--level LEVEL` | log level (`notice`). The log goes to stderr |
 | `-n`, `--keep-ports` | leave the ring ports as they are at the end |
 | `-t`, `--self-test PORT0,PORT1[,...]` | test this computer with one cable between two ports, then end |
@@ -86,7 +86,7 @@ What the kernel can and cannot do:
   use CFM through this bridge, stay with level 0, the default.
 - It does not say when a wrong CCM arrives (another MEG ID or MEP ID) as long as the right ones come too. `erpsd` in mode
   `software` does.
-- If `erpsd` dies, the kernel stops to send after 10 s, so the neighbours notice. A new `erpsd` removes what the dead one has
+- If `erpsd` dies, the kernel stops sending after 10 s, so the neighbours notice. A new `erpsd` removes what the dead one has
   left.
 - If another program has a CFM instance on the port, `hardware` refuses.
 
@@ -107,8 +107,8 @@ What the kernel can and cannot do:
 
 - Linux bridges only. For a switch chip that the kernel does not drive, see [INTEGRATION.md](INTEGRATION.md). Bridges with
   `switchdev` drivers were not tested.
-- To flush, the kernel gets a request for each VLAN and port, many in one message; kernels before 6.0 do not know it, there
-  `erpsd` lists the addresses and deletes them one by one, at most 8192 at a time.
+- To forget MAC addresses, `erpsd` asks the kernel once per VLAN and port, with many requests in one message. Kernels before
+  6.0 cannot do this: `erpsd` lists the addresses and deletes them one by one, at most 8192 at a time.
 - `erpsd` waits for answers of the kernel, at most 5 s.
 - The normal scheduler gives no guarantee for 50 ms. For products use an ASIC that forwards, and measure.
 

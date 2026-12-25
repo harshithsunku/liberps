@@ -378,7 +378,11 @@ def main():
     lab = Lab(a.dir)
     if a.command == "start":
         lab.start(a.nodes, a.cc, a.interval, a.wtr, a.guard, a.vlan, a.base_port, a.program, a.hw_raps, a.capture)
-        print(f"{a.nodes} nodes; files in {lab.dir}")
+        # a new ring waits for the wait-to-restore time before it is idle
+        end = time.monotonic() + 10
+        while not (idle := lab.idle()) and time.monotonic() < end:
+            time.sleep(0.05)
+        print(f"{a.nodes} nodes, {'the ring is idle' if idle else 'the ring is not idle yet'}; files in {lab.dir}")
         return 0
     lab.load()
     if a.command == "status":

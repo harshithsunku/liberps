@@ -21,6 +21,7 @@ Needs Linux and Python 3, no root.
 ```
 $ make
 $ tools/erps-lab start 4 --cc hardware
+4 nodes, the ring is idle; files in /tmp/erps-lab-1000
 $ tools/erps-lab status
 node 1   Idle           w: blocked                          e: open
 node 2   Idle           w: open                             e: open
@@ -171,8 +172,7 @@ The time after "SF after" contains the 3.5 intervals that the switch needs to no
 what it may need after that. `erps-hwtest list` says what each test does. Name some at the end of the line to run only these.
 
 Without a continuity check, leave out `--ccm-west` and `--ccm-east`: the test then switches its own network port off to break
-the link, which needs `CAP_NET_ADMIN`. If this computer is so slow at that that the time of the switch cannot be measured, the
-test says so.
+the link, which needs `CAP_NET_ADMIN`. If your PC needs too long for this to measure the time of the switch, the test says so.
 
 > **Never run it in a network in use.** It says that links have failed, and other switches of the ring would open their ports.
 > That is why nothing is sent without `--allow-inject`.

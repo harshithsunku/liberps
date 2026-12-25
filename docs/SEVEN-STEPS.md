@@ -19,6 +19,16 @@ tested: they run in a ring of three simulated switches after every change of the
 | [6. Configure the ring](#6-configure-the-ring) | three switches, one ring |
 | [7. Go live](#7-go-live) | a cable breaks and traffic goes on |
 
+A few words that you will meet:
+
+| Word | Meaning |
+|---|---|
+| RPL | ring protection link: the link that is blocked while the ring is whole. Its *owner* is the switch that blocks it |
+| R-APS | the control frames in which the switches of a ring tell each other about failures |
+| CCM | continuity check messages: both ends of a link send them all the time, so a dead link is noticed even if it looks "up" |
+| FDB | the table of MAC addresses that a switch has learned. When the ring changes, it must forget them |
+| Idle, Protection, Pending | the ring is whole; a link has failed; it is repaired, and the ring waits before it goes back |
+
 ## 1. Get the library
 
 ```sh
@@ -98,7 +108,7 @@ static int my_system_mac(void *ctx, uint8_t mac[6])
 
 **You should see:** the file compiles.
 
-| Check now, it saves a day later | Why |
+| Check this now | Why |
 |---|---|
 | a blocked port still sends and receives control frames | R-APS and CCM must pass it, or the ring cannot recover. Block *forwarding in a VLAN*, for example with a spanning tree state, not the port |
 | an error of the SDK becomes a return value that is not 0 | if you report a block that did not happen, the ring opens the other port, and there is a loop |
@@ -319,7 +329,7 @@ Start a ping between two hosts, then pull a cable.
 and why. When you plug the cable in again, the ring goes to `Pending`, waits until the link has proved to be stable (5 minutes), and
 returns to `Idle`.
 
-**Watch the links.** A cable can be dead while both ends show "up": a fibre broken in one direction, a converter between. The
+**Watch the links.** A cable can be dead while both ends show "up": one fibre of two is broken, or there is a media converter in between. The
 continuity check finds that. Give each link a name, and each of its ends a number. At switch 1:
 
 ```

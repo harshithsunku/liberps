@@ -225,7 +225,7 @@
 <h2 id="six-things-that-go-wrong">Six things that go wrong<a class="anchor" href="#six-things-that-go-wrong" aria-label="Link to: Six things that go wrong">#</a></h2>
 <p><strong>1. "No defect" is not "ok".</strong> After a session is created, most chips report no defect until the first CCM has arrived, or until the first timeout. Report <code>ERPS_CC_PENDING</code>, or nothing, until a CCM has really come. If your chip has no event for the first CCM, let <code>cc_get</code> find out: a counter of received CCM, or a flag "peer seen". Then the library knows it after 1 s at the latest, since it asks once a second; that happens only at the start of a session. A session that is pending for 3.5 intervals, and at least 1 s, counts as failed. The library does not believe an early "no defect" from <code>cc_get</code> before that.</p>
 <p><strong>2. Session ID and SDK handle are different numbers.</strong> Keep a table with both. The library never uses an ID twice, so an event that comes too late, for a session that is gone, is recognised and ignored. That only works if you do not give a new session the entry of an old one before the old callbacks have ended. Fill in the entry <em>before</em> you create the endpoint: the first event may come before <code>cc_create</code> returns, and the library accepts it. If your SDK chooses the handle itself, you learn it only afterwards. Then hold a lock of yours around the creation and the entry, and take it in the callback too; or let the callback say only "something has changed" with <code>erps_rt_resync(rt)</code>, and give the answer in <code>cc_get</code>. That is always right, and costs one question for each session. A loss that is over before the question is then not seen, and needs no switch any more.</p>
-<p><strong>3. States that stay set.</strong> Some SDKs keep a defect until it is read, or have an event for its begin but none for its end. Then clear it in <code>cc_get</code>: read, clear, read again after an interval, and report what is there now.</p>
+<p><strong>3. States that stay set.</strong> Some SDKs keep a defect until it is read, or have an event when it begins but none when it ends. Then clear it in <code>cc_get</code>: read, clear, read again after an interval, and report what is there now.</p>
 <p><strong>4. Blocked ports.</strong> The CCM belong to the link, not to the traffic. They must pass a blocked port in both directions, or a ring cannot recover. The self-test shows this: one of its ports is always blocked.</p>
 <p><strong>5. CCM without a VLAN tag</strong> are the usual ones on a link, and the default. Many chips look for the MEP after the frame has got the VLAN of the port, so the MEP must be created in the port VLAN (PVID). And the switch must not forward them to other ports: a CCM that travels around the ring reaches a MEP that does not expect it.</p>
 <p>A trap that sends CCM to the CPU is needed only for ports on which the <em>library</em> checks. If your chip looks at the trap first, and its OAM engine then gets nothing, set the trap for each port and not for the whole switch: in <code>ring_up()</code> if <code>ring-&gt;config-&gt;cc.mode</code> is <code>ERPS_CC_SOFTWARE</code>, and in mode <code>ERPS_CC_AUTO</code> when your <code>cc_create</code> refuses.</p>
@@ -301,7 +301,7 @@ fail:
 <tr><td><code>ERPS_CC_LOC</code></td><td>aging, keepalive loss, dLOC</td><td class="wrap">after 3.5 intervals, or a multiple that you set? Does it need a second threshold?</td></tr>
 <tr><td>CCM are back</td><td>keepalive recovered, timein</td><td class="wrap">after how many CCM? One is right; more only makes the recovery slower</td></tr>
 <tr><td><code>ERPS_CC_RDI</code></td><td>RDI changed</td><td>one event for each change?</td></tr>
-<tr><td><code>ERPS_CC_WRONG_*</code></td><td>exception, mismatch, trap to CPU</td><td class="wrap">if such CCM go to the CPU: do they stop to count as received?</td></tr>
+<tr><td><code>ERPS_CC_WRONG_*</code></td><td>exception, mismatch, trap to CPU</td><td class="wrap">if such CCM go to the CPU, do they still count as received?</td></tr>
 <tr><td>sending</td><td>packet generator, "TX queue loop"</td><td class="wrap">who writes the RDI bit into the frame, and can it change while it is sent?</td></tr>
 </tbody></table></div>
 <p><strong>No CCM in the chip, but a coprocessor?</strong> Then write the same five functions as messages to it. Return from <code>cc_create</code> when it has accepted the session.</p>
@@ -351,6 +351,6 @@ fail:
     <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
   </nav>
 </footer>
-<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?16a722b4" defer></script>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?fc1bcf4c" defer></script>
 </body>
 </html>

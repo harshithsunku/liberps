@@ -35,7 +35,7 @@ There is nothing to configure and nothing else to install: C11 (or C++17), and o
 | Your build | Do this |
 |---|---|
 | Anything | `make amalgamation`, then add `liberps.c`, `liberps.h` and `erps_port.h` from `build/amalgamation/` to your sources. No compiler flags are needed. Include `"liberps.h"` |
-| CMake | `add_subdirectory(liberps)`, or install it and use `find_package(erps)`. Then `target_link_libraries(my_nos PRIVATE erps::erps)` |
+| CMake | `add_subdirectory(liberps)`, or install it with CMake (`cmake --install`) and use `find_package(erps)`. Then `target_link_libraries(my_nos PRIVATE erps::erps)` |
 | pkg-config | `make install PREFIX=/usr/local`, then `pkg-config --cflags --libs erps` |
 | Your own rules | compile `src/core`, `src/cc`, `src/rt`, `src/cli` and, on Linux, `src/rt/linux`, with `-Iinclude -Isrc -DERPS_BUILDING -D_DEFAULT_SOURCE` |
 
@@ -144,10 +144,13 @@ R-APS must also travel through a node, from one ring port to the other.
 | `port_link`: is the link up now? | the library knows only what you reported with `erps_rt_link()` |
 | `system_mac`: MAC address of the switch | each ring needs a configured `node-id` |
 | `ring_up`, `ring_down`: reserve and release something for a ring | `set_port_state` works VLAN by VLAN |
+| `ring_vlans`: change the protected VLANs of a running ring | such a change restarts the ring, and VLANs that leave it stay blocked |
 | `open`, `close`: register and remove the callbacks of your SDK | do it yourself, after `erps_rt_create()` and before `erps_rt_destroy()` |
 | `notify`: state changes and alarms, for SNMP traps or a state database | poll `erps_rt_ring_status()` |
 | `command`: your own commands next to `show erps` | only those of the library |
-| `cc_create`, `cc_delete`, `cc_set_rdi`, `cc_get`: CCM in the ASIC | CCM in software. See [OFFLOAD.md](OFFLOAD.md) |
+| `log`: where messages go | `ERPS_PORT_LOG`, by default stderr |
+| `now`, `wakeup`: your own clock, and an event loop that cannot watch a file descriptor | `ERPS_PORT_NOW_US`, `erps_rt_fd()` |
+| `cc_check`, `cc_create`, `cc_delete`, `cc_set_rdi`, `cc_get`: CCM in the ASIC | CCM in software. See [OFFLOAD.md](OFFLOAD.md) |
 
 **Many VLANs?** Use a spanning tree group (STG) for each ring. Then `set_port_state()` is one SDK call whatever the number of
 VLANs, and switching takes the same time for 1 and for 4000. The order keeps the network free of loops:
@@ -280,10 +283,10 @@ ok    r-aps        sent and received on both ports, also on the blocked one, aft
 ok    blocking     set_port_state() takes up to 0.002 ms
 ok    flush        flush_fdb() takes 0.002 ms
 ok    ccm hardware both ends hear each other after 0 ms
-ok    ccm hardware RDI of port0 is seen at port1 after 100 ms
-ok    ccm hardware loss is noticed after 350 ms; 3.5 intervals are 350 ms
+ok    ccm hardware RDI of port0 is seen at port1 after 10 ms
+ok    ccm hardware loss is noticed after 35 ms; 3.5 intervals are 35 ms
 ...
-passed
+ok    end          both ports are blocked, the ring is deleted
 ```
 
 Lines with `note` are not failures, but good to know:
@@ -391,7 +394,7 @@ Edit the file, or keep your changes in a header of your own, which makes updates
 | `ERPS_PORT_LOG_MAX` | 5: everything | leave debug (4) and trace (5) messages out of the binary |
 | `ERPS_PORT_PANIC(text)` | nothing | hear about an internal error. The ring has gone into a safe state |
 | `ERPS_PORT_DEBUG` | 0 | 1: `abort()` on an internal error, for your test builds |
-| `ERPS_PORT_MALLOC`, `_FREE` | libc | use your memory pool. Called only when rings are created and deleted |
+| `ERPS_PORT_MALLOC`, `_FREE` | libc | use your memory pool. Called when the runtime or a ring begins and ends, and for commands; never for a frame, an event or a timer |
 | `ERPS_PORT_MEMCPY`, `_MEMSET`, `_SNPRINTF`, `_VSNPRINTF` | libc | follow rules that forbid the C functions |
 | `ERPS_PORT_MUTEX_*`, `_EVENT_*`, `_THREAD_*` | POSIX threads | use your RTOS. Replace all of them together |
 | `ERPS_PORT_NOW_US()` | `CLOCK_MONOTONIC` | use your clock |
@@ -425,14 +428,14 @@ of POSIX is called around them.
 |---|---|---|
 | `set_port_state` returns an error | opens nothing, repeats every 100 ms, shows `?` | return 0 only when it is true |
 | ... when a ring ends or starts again | repeats it for 15 ms, then says loudly that there may be a loop, and goes on every 100 ms. Until the port is blocked there is no `ring_down()`, the ring does not start again, and no other ring gets its VLANs | nothing, if the switch recovers. Otherwise block the port yourself and delete the ring twice |
-| `ring_down` returns an error | logs it, returns `ERPS_E_PLATFORM`; the ring has ended | release the rest later yourself |
+| `ring_down` returns an error | logs it and does not call it again. The ring has ended, and is disabled if you asked for that; the call returns `ERPS_E_PLATFORM` | release the rest yourself later. If you were deleting the ring, delete it once more |
 | `flush_fdb` returns an error | repeats it | – |
 | `tx` returns an error | counts it; the next periodic R-APS follows within 5 s | – |
 | The Rx queue is full | drops R-APS and counts them. Link and CCM events are never dropped | look for a platform function that takes long (`show erps runtime`) |
 | Your SDK lost events | asks `port_link` and `cc_get` again | call `erps_rt_resync()` |
 | A ring cannot start after a change | keeps its ports blocked, tries again every second, shows the reason | – |
 | The ASIC restarted | does not know | `erps_rt_ring_apply()` with `ERPS_APPLY_RESTART_ALWAYS`, or `erps ring R1 restart`, for each ring |
-| A ring port was removed and created again | nothing until you tell | report it down, restart its rings, report it up |
+| A ring port was removed and created again | does not know | report it down, restart its rings, report it up |
 | Your process ends or crashes | after a crash the switch stays as it was, but no R-APS leave it | start again soon; every ring begins with a blocked port |
 | Memory of the library was overwritten | notices impossible states, blocks a port and starts the ring again; `internal_errors` counts it | look for the bug that did it |
 
@@ -448,7 +451,7 @@ Measured on x86-64 with gcc -O2; `make bench` measures yours.
 | Receive one R-APS | 30 ns in the core |
 | A failure and the recovery, all rows and frames | 200 ns in the core, plus your platform functions |
 
-Nothing is allocated while a ring runs. In most switches the time to switch over is the time to notice the failure, plus
+Frames, events and timers never allocate memory; only commands and changes of the configuration do. In most switches the time to switch over is the time to notice the failure, plus
 the time of `set_port_state()` and `flush_fdb()`. `show erps runtime` shows the longest of these calls.
 
 ## 12. Checklist

@@ -137,7 +137,7 @@
 <thead><tr><th scope="col">Your build</th><th scope="col">Do this</th></tr></thead>
 <tbody>
 <tr><td>Anything</td><td class="wrap"><code>make amalgamation</code>, then add <code>liberps.c</code>, <code>liberps.h</code> and <code>erps_port.h</code> from <code>build/amalgamation/</code> to your sources. No compiler flags are needed. Include <code>"liberps.h"</code></td></tr>
-<tr><td>CMake</td><td class="wrap"><code>add_subdirectory(liberps)</code>, or install it and use <code>find_package(erps)</code>. Then <code>target_link_libraries(my_nos PRIVATE erps::erps)</code></td></tr>
+<tr><td>CMake</td><td class="wrap"><code>add_subdirectory(liberps)</code>, or install it with CMake (<code>cmake --install</code>) and use <code>find_package(erps)</code>. Then <code>target_link_libraries(my_nos PRIVATE erps::erps)</code></td></tr>
 <tr><td>pkg-config</td><td class="wrap"><code>make install PREFIX=/usr/local</code>, then <code>pkg-config --cflags --libs erps</code></td></tr>
 <tr><td>Your own rules</td><td class="wrap">compile <code>src/core</code>, <code>src/cc</code>, <code>src/rt</code>, <code>src/cli</code> and, on Linux, <code>src/rt/linux</code>, with <code>-Iinclude -Isrc -DERPS_BUILDING -D_DEFAULT_SOURCE</code></td></tr>
 </tbody></table></div>
@@ -242,10 +242,13 @@
 <tr><td><code>port_link</code>: is the link up now?</td><td class="wrap">the library knows only what you reported with <code>erps_rt_link()</code></td></tr>
 <tr><td class="wrap"><code>system_mac</code>: MAC address of the switch</td><td class="wrap">each ring needs a configured <code>node-id</code></td></tr>
 <tr><td class="wrap"><code>ring_up</code>, <code>ring_down</code>: reserve and release something for a ring</td><td><code>set_port_state</code> works VLAN by VLAN</td></tr>
+<tr><td class="wrap"><code>ring_vlans</code>: change the protected VLANs of a running ring</td><td class="wrap">such a change restarts the ring, and VLANs that leave it stay blocked</td></tr>
 <tr><td class="wrap"><code>open</code>, <code>close</code>: register and remove the callbacks of your SDK</td><td class="wrap">do it yourself, after <code>erps_rt_create()</code> and before <code>erps_rt_destroy()</code></td></tr>
 <tr><td class="wrap"><code>notify</code>: state changes and alarms, for SNMP traps or a state database</td><td>poll <code>erps_rt_ring_status()</code></td></tr>
 <tr><td class="wrap"><code>command</code>: your own commands next to <code>show erps</code></td><td>only those of the library</td></tr>
-<tr><td class="wrap"><code>cc_create</code>, <code>cc_delete</code>, <code>cc_set_rdi</code>, <code>cc_get</code>: CCM in the ASIC</td><td>CCM in software. See <a href="offload.html">CCM in the ASIC</a></td></tr>
+<tr><td><code>log</code>: where messages go</td><td><code>ERPS_PORT_LOG</code>, by default stderr</td></tr>
+<tr><td class="wrap"><code>now</code>, <code>wakeup</code>: your own clock, and an event loop that cannot watch a file descriptor</td><td><code>ERPS_PORT_NOW_US</code>, <code>erps_rt_fd()</code></td></tr>
+<tr><td class="wrap"><code>cc_check</code>, <code>cc_create</code>, <code>cc_delete</code>, <code>cc_set_rdi</code>, <code>cc_get</code>: CCM in the ASIC</td><td>CCM in software. See <a href="offload.html">CCM in the ASIC</a></td></tr>
 </tbody></table></div>
 <p><strong>Many VLANs?</strong> Use a spanning tree group (STG) for each ring. Then <code>set_port_state()</code> is one SDK call whatever the number of VLANs, and switching takes the same time for 1 and for 4000. The order keeps the network free of loops:</p>
 <div class="tw"><table>
@@ -494,10 +497,10 @@ memcpy(meta.src, pkt-&gt;data + <span class="n">6</span>, <span class="n">6</spa
 <span class="ok">ok</span>    blocking     set_port_state() takes up to 0.002 ms
 <span class="ok">ok</span>    flush        flush_fdb() takes 0.002 ms
 <span class="ok">ok</span>    ccm hardware both ends hear each other after 0 ms
-<span class="ok">ok</span>    ccm hardware RDI of port0 is seen at port1 after 100 ms
-<span class="ok">ok</span>    ccm hardware loss is noticed after 350 ms; 3.5 intervals are 350 ms
+<span class="ok">ok</span>    ccm hardware RDI of port0 is seen at port1 after 10 ms
+<span class="ok">ok</span>    ccm hardware loss is noticed after 35 ms; 3.5 intervals are 35 ms
 ...
-<span class="ok">passed</span></pre>
+<span class="ok">ok</span>    end          both ports are blocked, the ring is deleted</pre>
 <p>Lines with <code>note</code> are not failures, but good to know:</p>
 <ul>
 <li><code>note  blocking     3 calls reported an error at first</code>: your SDK was busy, and it worked a moment later. In a ring the next try comes only after 100 ms, so try again inside <code>set_port_state()</code>.</li>
@@ -564,7 +567,7 @@ c.enabled = <span class="k">true</span>;
 <tr><td><code>ERPS_PORT_LOG_MAX</code></td><td>5: everything</td><td class="wrap">leave debug (4) and trace (5) messages out of the binary</td></tr>
 <tr><td><code>ERPS_PORT_PANIC(text)</code></td><td>nothing</td><td class="wrap">hear about an internal error. The ring has gone into a safe state</td></tr>
 <tr><td><code>ERPS_PORT_DEBUG</code></td><td>0</td><td class="wrap">1: <code>abort()</code> on an internal error, for your test builds</td></tr>
-<tr><td><code>ERPS_PORT_MALLOC</code>, <code>_FREE</code></td><td>libc</td><td class="wrap">use your memory pool. Called only when rings are created and deleted</td></tr>
+<tr><td><code>ERPS_PORT_MALLOC</code>, <code>_FREE</code></td><td>libc</td><td class="wrap">use your memory pool. Called when the runtime or a ring begins and ends, and for commands; never for a frame, an event or a timer</td></tr>
 <tr><td class="wrap"><code>ERPS_PORT_MEMCPY</code>, <code>_MEMSET</code>, <code>_SNPRINTF</code>, <code>_VSNPRINTF</code></td><td>libc</td><td class="wrap">follow rules that forbid the C functions</td></tr>
 <tr><td class="wrap"><code>ERPS_PORT_MUTEX_*</code>, <code>_EVENT_*</code>, <code>_THREAD_*</code></td><td>POSIX threads</td><td class="wrap">use your RTOS. Replace all of them together</td></tr>
 <tr><td><code>ERPS_PORT_NOW_US()</code></td><td><code>CLOCK_MONOTONIC</code></td><td>use your clock</td></tr>
@@ -587,14 +590,14 @@ c.enabled = <span class="k">true</span>;
 <tbody>
 <tr><td><code>set_port_state</code> returns an error</td><td class="wrap">opens nothing, repeats every 100 ms, shows <code>?</code></td><td>return 0 only when it is true</td></tr>
 <tr><td class="wrap">... when a ring ends or starts again</td><td class="wrap">repeats it for 15 ms, then says loudly that there may be a loop, and goes on every 100 ms. Until the port is blocked there is no <code>ring_down()</code>, the ring does not start again, and no other ring gets its VLANs</td><td class="wrap">nothing, if the switch recovers. Otherwise block the port yourself and delete the ring twice</td></tr>
-<tr><td><code>ring_down</code> returns an error</td><td class="wrap">logs it, returns <code>ERPS_E_PLATFORM</code>; the ring has ended</td><td>release the rest later yourself</td></tr>
+<tr><td><code>ring_down</code> returns an error</td><td class="wrap">logs it and does not call it again. The ring has ended, and is disabled if you asked for that; the call returns <code>ERPS_E_PLATFORM</code></td><td class="wrap">release the rest yourself later. If you were deleting the ring, delete it once more</td></tr>
 <tr><td><code>flush_fdb</code> returns an error</td><td>repeats it</td><td>–</td></tr>
 <tr><td><code>tx</code> returns an error</td><td class="wrap">counts it; the next periodic R-APS follows within 5 s</td><td>–</td></tr>
 <tr><td>The Rx queue is full</td><td class="wrap">drops R-APS and counts them. Link and CCM events are never dropped</td><td class="wrap">look for a platform function that takes long (<code>show erps runtime</code>)</td></tr>
 <tr><td>Your SDK lost events</td><td>asks <code>port_link</code> and <code>cc_get</code> again</td><td>call <code>erps_rt_resync()</code></td></tr>
 <tr><td>A ring cannot start after a change</td><td class="wrap">keeps its ports blocked, tries again every second, shows the reason</td><td>–</td></tr>
 <tr><td>The ASIC restarted</td><td>does not know</td><td class="wrap"><code>erps_rt_ring_apply()</code> with <code>ERPS_APPLY_RESTART_ALWAYS</code>, or <code>erps ring R1 restart</code>, for each ring</td></tr>
-<tr><td class="wrap">A ring port was removed and created again</td><td>nothing until you tell</td><td class="wrap">report it down, restart its rings, report it up</td></tr>
+<tr><td class="wrap">A ring port was removed and created again</td><td>does not know</td><td class="wrap">report it down, restart its rings, report it up</td></tr>
 <tr><td>Your process ends or crashes</td><td class="wrap">after a crash the switch stays as it was, but no R-APS leave it</td><td class="wrap">start again soon; every ring begins with a blocked port</td></tr>
 <tr><td class="wrap">Memory of the library was overwritten</td><td class="wrap">notices impossible states, blocks a port and starts the ring again; <code>internal_errors</code> counts it</td><td>look for the bug that did it</td></tr>
 </tbody></table></div>
@@ -608,7 +611,7 @@ c.enabled = <span class="k">true</span>;
 <tr><td>Receive one R-APS</td><td>30 ns in the core</td></tr>
 <tr><td class="wrap">A failure and the recovery, all rows and frames</td><td class="wrap">200 ns in the core, plus your platform functions</td></tr>
 </tbody></table></div>
-<p>Nothing is allocated while a ring runs. In most switches the time to switch over is the time to notice the failure, plus the time of <code>set_port_state()</code> and <code>flush_fdb()</code>. <code>show erps runtime</code> shows the longest of these calls.</p>
+<p>Frames, events and timers never allocate memory; only commands and changes of the configuration do. In most switches the time to switch over is the time to notice the failure, plus the time of <code>set_port_state()</code> and <code>flush_fdb()</code>. <code>show erps runtime</code> shows the longest of these calls.</p>
 <h2 id="12-checklist">12. Checklist<a class="anchor" href="#12-checklist" aria-label="Link to: 12. Checklist">#</a></h2>
 <ol>
 <li><code>--self-test</code> or <code>erps_rt_self_test()</code> passes.</li>
@@ -640,6 +643,6 @@ c.enabled = <span class="k">true</span>;
     <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
   </nav>
 </footer>
-<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?16a722b4" defer></script>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?fc1bcf4c" defer></script>
 </body>
 </html>

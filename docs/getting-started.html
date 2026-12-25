@@ -57,12 +57,13 @@ sudo make install               <span class="c"> # to /usr/local; PREFIX and DES
 <p>Everything lands in <code>build/cc/</code>. Another compiler or sanitizer gets a directory of its own: <code>make CC=clang SAN=address,undefined test</code>. <code>make help</code> lists the other targets, and <a href="quality.html">Testing</a> explains them.</p>
 
 <h2 id="ring">Break a ring<a class="anchor" href="#ring" aria-label="Link to: Break a ring">#</a></h2>
-<p>Four switches as four processes, connected by UDP. No root, no hardware. Here a simulated switch chip sends and checks the CCM; with <code>--cc software</code> the library does.</p>
+<p>Four switches as four processes, connected by UDP. No root, no hardware. Here a simulated switch chip sends and checks the continuity check messages (CCM), which find dead links; with <code>--cc software</code> the library does.</p>
 <pre class="code" data-copy="tools/erps-lab start 4 --cc hardware
 tools/erps-lab status
 tools/erps-lab traffic 3 --from 2 &amp; sleep 1; tools/erps-lab cut 2 --silent; wait
 tools/erps-lab ctl 1 show erps ring R1 history     # any command, at any node
 tools/erps-lab stop"><span class="u">$</span> <b>tools/erps-lab start 4 --cc hardware</b>
+4 nodes, the ring is idle; files in /tmp/erps-lab-1000
 <span class="u">$</span> <b>tools/erps-lab status</b>
 <span class="k">node</span> 1   Idle           w: blocked                          e: open
 <span class="k">node</span> 2   Idle           w: open                             e: open
@@ -149,6 +150,6 @@ t=361.000000 n0:B[--] n1:B[--] n2:B[-B] n3:B[B-] n4:B[--] links-down 2:x
     <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
   </nav>
 </footer>
-<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?16a722b4" defer></script>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?fc1bcf4c" defer></script>
 </body>
 </html>

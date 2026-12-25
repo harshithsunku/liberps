@@ -84,8 +84,9 @@ void erps_port_default_log(int level, unsigned cat, const char *ring, const char
 
 /* ---- 3. C library ------------------------------------------------------------------------------ */
 
-/* Called only to create and to delete rings, never while a ring runs. ERPS_PORT_MALLOC returns
- * memory aligned for any type, or NULL. ERPS_PORT_FREE accepts NULL. */
+/* Called when a runtime, a ring or its continuity check begins and ends, and for commands. Never for a
+ * frame, an event or a timer. ERPS_PORT_MALLOC returns memory aligned for any type, or NULL.
+ * ERPS_PORT_FREE accepts NULL. */
 #ifndef ERPS_PORT_MALLOC
 #include <stdlib.h>
 #define ERPS_PORT_MALLOC(size) malloc(size)

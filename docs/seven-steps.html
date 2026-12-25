@@ -126,6 +126,16 @@
 <tr><td><a href="#6-configure-the-ring">6. Configure the ring</a></td><td>three switches, one ring</td></tr>
 <tr><td><a href="#7-go-live">7. Go live</a></td><td>a cable breaks and traffic goes on</td></tr>
 </tbody></table></div>
+<p>A few words that you will meet:</p>
+<div class="tw"><table>
+<thead><tr><th scope="col">Word</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><td>RPL</td><td class="wrap">ring protection link: the link that is blocked while the ring is whole. Its <em>owner</em> is the switch that blocks it</td></tr>
+<tr><td>R-APS</td><td class="wrap">the control frames in which the switches of a ring tell each other about failures</td></tr>
+<tr><td>CCM</td><td class="wrap">continuity check messages: both ends of a link send them all the time, so a dead link is noticed even if it looks "up"</td></tr>
+<tr><td>FDB</td><td class="wrap">the table of MAC addresses that a switch has learned. When the ring changes, it must forget them</td></tr>
+<tr><td>Idle, Protection, Pending</td><td class="wrap">the ring is whole; a link has failed; it is repaired, and the ring waits before it goes back</td></tr>
+</tbody></table></div>
 <h2 id="1-get-the-library">1. Get the library<a class="anchor" href="#1-get-the-library" aria-label="Link to: 1. Get the library">#</a></h2>
 <pre class="code">git clone https://github.com/harshithsunku/liberps &amp;&amp; cd liberps
 make amalgamation
@@ -209,7 +219,7 @@ ls build/amalgamation           <span class="c"> # LICENSE  erps_port.h  liberps
 }</pre>
 <p><strong>You should see:</strong> the file compiles.</p>
 <div class="tw"><table>
-<thead><tr><th scope="col">Check now, it saves a day later</th><th scope="col">Why</th></tr></thead>
+<thead><tr><th scope="col">Check this now</th><th scope="col">Why</th></tr></thead>
 <tbody>
 <tr><td class="wrap">a blocked port still sends and receives control frames</td><td class="wrap">R-APS and CCM must pass it, or the ring cannot recover. Block <em>forwarding in a VLAN</em>, for example with a spanning tree state, not the port</td></tr>
 <tr><td class="wrap">an error of the SDK becomes a return value that is not 0</td><td class="wrap">if you report a block that did not happen, the ring opens the other port, and there is a loop</td></tr>
@@ -670,7 +680,7 @@ R1           1    100   rpl-owner     Idle           eth1:B             eth2:F  
 </svg>
 </figure>
 <p><strong>You should see</strong> almost no loss, and <code>Protection</code> on all three switches. <code>show erps ring R1 history</code> tells the story: what happened, when, and why. When you plug the cable in again, the ring goes to <code>Pending</code>, waits until the link has proved to be stable (5 minutes), and returns to <code>Idle</code>.</p>
-<p><strong>Watch the links.</strong> A cable can be dead while both ends show "up": a fibre broken in one direction, a converter between. The continuity check finds that. Give each link a name, and each of its ends a number. At switch 1:</p>
+<p><strong>Watch the links.</strong> A cable can be dead while both ends show "up": one fibre of two is broken, or there is a media converter in between. The continuity check finds that. Give each link a name, and each of its ends a number. At switch 1:</p>
 <pre class="code"><span class="k">erps</span> ring R1 disable
 <span class="k">erps</span> ring R1 continuity-check port 0 meg-id icc LINK31 mep 1 peer 2
 <span class="k">erps</span> ring R1 continuity-check port 1 meg-id icc LINK12 mep 2 peer 1
@@ -713,6 +723,6 @@ R1           1    100   rpl-owner     Idle           eth1:B             eth2:F  
     <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
   </nav>
 </footer>
-<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?16a722b4" defer></script>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?fc1bcf4c" defer></script>
 </body>
 </html>

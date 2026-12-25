@@ -14,9 +14,10 @@ sudo make install                # to /usr/local; PREFIX and DESTDIR work as usu
 <p>Everything lands in <code>build/cc/</code>. Another compiler or sanitizer gets a directory of its own: <code>make CC=clang SAN=address,undefined test</code>. <code>make help</code> lists the other targets, and <a href="quality.html">Testing</a> explains them.</p>
 
 <h2 id="ring">Break a ring</h2>
-<p>Four switches as four processes, connected by UDP. No root, no hardware. Here a simulated switch chip sends and checks the CCM; with <code>--cc software</code> the library does.</p>
+<p>Four switches as four processes, connected by UDP. No root, no hardware. Here a simulated switch chip sends and checks the continuity check messages (CCM), which find dead links; with <code>--cc software</code> the library does.</p>
 ```
 $ tools/erps-lab start 4 --cc hardware
+4 nodes, the ring is idle; files in /tmp/erps-lab-1000
 $ tools/erps-lab status
 node 1   Idle           w: blocked                          e: open
 node 2   Idle           w: open                             e: open

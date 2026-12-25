@@ -121,7 +121,7 @@ R1           1    100   rpl-owner     Idle           eth1:B             eth2:F  
 <thead><tr><th scope="col">Option</th><td></td></tr></thead>
 <tbody>
 <tr><td><code>-c</code>, <code>--config FILE</code></td><td>commands to run at the start</td></tr>
-<tr><td><code>-s</code>, <code>--socket PATH</code></td><td class="wrap">control socket (<code>/run/erpsd.sock</code>, mode 0660: give its group to your operators)</td></tr>
+<tr><td><code>-s</code>, <code>--socket PATH</code></td><td class="wrap">control socket (<code>/run/erpsd.sock</code>, mode 0660: use <code>erpsctl</code> as root, or give the group of the socket to your operators)</td></tr>
 <tr><td><code>-l</code>, <code>--level LEVEL</code></td><td class="wrap">log level (<code>notice</code>). The log goes to stderr</td></tr>
 <tr><td><code>-n</code>, <code>--keep-ports</code></td><td class="wrap">leave the ring ports as they are at the end</td></tr>
 <tr><td><code>-t</code>, <code>--self-test PORT0,PORT1[,...]</code></td><td class="wrap">test this computer with one cable between two ports, then end</td></tr>
@@ -143,7 +143,7 @@ R1           1    100   rpl-owner     Idle           eth1:B             eth2:F  
 <li>One session for each port, only without a VLAN tag. Other wishes: <code>software</code>, or <code>auto</code>.</li>
 <li>It keeps every CFM frame of our level and below that arrives on this port, in all VLANs, and does not forward it. If others use CFM through this bridge, stay with level 0, the default.</li>
 <li>It does not say when a wrong CCM arrives (another MEG ID or MEP ID) as long as the right ones come too. <code>erpsd</code> in mode <code>software</code> does.</li>
-<li>If <code>erpsd</code> dies, the kernel stops to send after 10 s, so the neighbours notice. A new <code>erpsd</code> removes what the dead one has left.</li>
+<li>If <code>erpsd</code> dies, the kernel stops sending after 10 s, so the neighbours notice. A new <code>erpsd</code> removes what the dead one has left.</li>
 <li>If another program has a CFM instance on the port, <code>hardware</code> refuses.</li>
 </ul>
 <h2 id="what-happens-when">What happens when<a class="anchor" href="#what-happens-when" aria-label="Link to: What happens when">#</a></h2>
@@ -162,7 +162,7 @@ R1           1    100   rpl-owner     Idle           eth1:B             eth2:F  
 <h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to: Limits">#</a></h2>
 <ul>
 <li>Linux bridges only. For a switch chip that the kernel does not drive, see <a href="integration.html">Integration guide</a>. Bridges with <code>switchdev</code> drivers were not tested.</li>
-<li>To flush, the kernel gets a request for each VLAN and port, many in one message; kernels before 6.0 do not know it, there <code>erpsd</code> lists the addresses and deletes them one by one, at most 8192 at a time.</li>
+<li>To forget MAC addresses, <code>erpsd</code> asks the kernel once per VLAN and port, with many requests in one message. Kernels before 6.0 cannot do this: <code>erpsd</code> lists the addresses and deletes them one by one, at most 8192 at a time.</li>
 <li><code>erpsd</code> waits for answers of the kernel, at most 5 s.</li>
 <li>The normal scheduler gives no guarantee for 50 ms. For products use an ASIC that forwards, and measure.</li>
 </ul>
@@ -198,6 +198,6 @@ R1           1    100   rpl-owner     Idle           eth1:B             eth2:F  
     <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
   </nav>
 </footer>
-<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?16a722b4" defer></script>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?fc1bcf4c" defer></script>
 </body>
 </html>

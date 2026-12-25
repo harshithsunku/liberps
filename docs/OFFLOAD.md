@@ -96,7 +96,7 @@ let the callback say only "something has changed" with `erps_rt_resync(rt)`, and
 right, and costs one question for each session. A loss that is over before the question is then not seen, and needs no
 switch any more.
 
-**3. States that stay set.** Some SDKs keep a defect until it is read, or have an event for its begin but none for its end.
+**3. States that stay set.** Some SDKs keep a defect until it is read, or have an event when it begins but none when it ends.
 Then clear it in `cc_get`: read, clear, read again after an interval, and report what is there now.
 
 **4. Blocked ports.** The CCM belong to the link, not to the traffic. They must pass a blocked port in both directions, or a
@@ -194,7 +194,7 @@ Register for the events of your SDK once, in `open()`:
 | `ERPS_CC_LOC` | aging, keepalive loss, dLOC | after 3.5 intervals, or a multiple that you set? Does it need a second threshold? |
 | CCM are back | keepalive recovered, timein | after how many CCM? One is right; more only makes the recovery slower |
 | `ERPS_CC_RDI` | RDI changed | one event for each change? |
-| `ERPS_CC_WRONG_*` | exception, mismatch, trap to CPU | if such CCM go to the CPU: do they stop to count as received? |
+| `ERPS_CC_WRONG_*` | exception, mismatch, trap to CPU | if such CCM go to the CPU, do they still count as received? |
 | sending | packet generator, "TX queue loop" | who writes the RDI bit into the frame, and can it change while it is sent? |
 
 **No CCM in the chip, but a coprocessor?** Then write the same five functions as messages to it. Return from `cc_create` when

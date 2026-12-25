@@ -54,7 +54,7 @@ except that the ring must be complete before `enable`.
 | `erps ring <name> relaxed-timers on\|off` | allow values that the standard does not, for a lab |
 | `erps ring <name> sw-forwarding on\|off` | the library forwards R-APS between the ring ports. Platforms that need it for all rings switch it on themselves |
 | `erps ring <name> shutdown-action block\|keep\|forward` | ring ports after `disable`, delete and the end of the process: `block` (default) is always safe; `keep` leaves them as they are, for a planned restart; `forward` opens both, which is a loop unless something else prevents it |
-| `erps ring <name> fop-pm on\|off \| fop-to on\|off \| fop-timeout <dur>` | alarms "failure of protocol": two owners in the ring (on), no R-APS arrive (off) |
+| `erps ring <name> fop-pm on\|off \| fop-to on\|off \| fop-timeout <dur>` | alarms "failure of protocol": two owners in the ring (on), no R-APS arrive for the time `fop-timeout` (off, 17.5 s) |
 
 **Continuity check** of the two ring links with CCM. Reference: [OFFLOAD.md](OFFLOAD.md).
 
@@ -111,8 +111,8 @@ These are the usual ways. A failure or a forced switch may also come while the r
 starts in `Pending`.
 
 - **State:** one of these, or `Disabled`, or `Not running`: the ring is enabled but could not start. The reason
-  follows, its ports are blocked, and the library tries again every second. `cannot end` with a reason means that the switch
-  has not blocked the ports of a ring that was disabled or shall start again: there may be a loop. This is tried every 100 ms.
+  follows, its ports are blocked, and the library tries again every second. `cannot end` with a reason means that a ring was
+  disabled or restarted, but the switch has not blocked its ports: there may be a loop. The library tries again every 100 ms.
 - **`?`** The platform has not confirmed this port state, usually because the SDK returned an error. The call is repeated.
 - **`!`** The port has failed: link down, continuity check, or reported by your NOS. `show erps ring <name>` says which.
 - **`stale`** in the continuity check: the hardware does not answer any more, and the state is the last one known.
@@ -128,7 +128,16 @@ state before and after, what triggered it, what was done, ports before and after
 ```
 
 Read #4: at 360 s the owner was in Idle (A). An R-APS "signal fail" from the node with the ID ...03 arrived at port 0. The
-owner opened its port 1 and stopped to send. It is in Protection (B) now.
+owner opened its port 1 and stopped sending. It is in Protection (B) now.
+
+| In the history | Meaning |
+|---|---|
+| `A` `B` `C` `D` `E` | Idle, Protection, Manual-switch, Forced-switch, Pending |
+| `R-APS(SF)`, `(FS)`, `(MS)` | another node reports a failed link (signal fail), a forced switch, a manual switch |
+| `R-APS(NR)` | no request: the node has nothing to report any more |
+| `RB`, `DNF` | the ring protection link is blocked; do not flush the MAC addresses |
+| `bpr0`, `bpr1` | the port that the sender has blocked |
+| `@p0`, `@p1` | the port at which the message arrived |
 
 ## Debug
 

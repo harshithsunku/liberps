@@ -63,6 +63,7 @@
 tools/erps-lab start 4 --cc hardware
 tools/erps-lab status"><span class="u">$</span> <b>make</b>
 <span class="u">$</span> <b>tools/erps-lab start 4 --cc hardware</b>
+4 nodes, the ring is idle; files in /tmp/erps-lab-1000
 <span class="u">$</span> <b>tools/erps-lab status</b>
 <span class="k">node</span> 1   Idle           w: blocked                          e: open
 <span class="k">node</span> 2   Idle           w: open                             e: open
@@ -211,7 +212,7 @@ erps-node w=udp:40002:40001 e=if:eth2 -s /tmp/c.sock -c c.conf</pre>
 <span class="ok">ok</span>    wrong-mep
 erps-hwtest: 11 of 11 tests passed</pre>
 <p>The time after "SF after" contains the 3.5 intervals that the switch needs to notice the failure. <code>--limit</code> (default 50 ms) is what it may need after that. <code>erps-hwtest list</code> says what each test does. Name some at the end of the line to run only these.</p>
-<p>Without a continuity check, leave out <code>--ccm-west</code> and <code>--ccm-east</code>: the test then switches its own network port off to break the link, which needs <code>CAP_NET_ADMIN</code>. If this computer is so slow at that that the time of the switch cannot be measured, the test says so.</p>
+<p>Without a continuity check, leave out <code>--ccm-west</code> and <code>--ccm-east</code>: the test then switches its own network port off to break the link, which needs <code>CAP_NET_ADMIN</code>. If your PC needs too long for this to measure the time of the switch, the test says so.</p>
 <div class="note"><p><strong>Never run it in a network in use.</strong> It says that links have failed, and other switches of the ring would open their ports. That is why nothing is sent without <code>--allow-inject</code>.</p></div>
 <p>The program does not use liberps, so it also tests switches with other implementations of G.8032, before you connect them to yours.</p>
 <h2 id="5-order-of-a-test-on-new-hardware">5. Order of a test on new hardware<a class="anchor" href="#5-order-of-a-test-on-new-hardware" aria-label="Link to: 5. Order of a test on new hardware">#</a></h2>
@@ -239,6 +240,6 @@ erps-hwtest: 11 of 11 tests passed</pre>
     <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
   </nav>
 </footer>
-<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?16a722b4" defer></script>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?fc1bcf4c" defer></script>
 </body>
 </html>
