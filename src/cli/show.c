@@ -10,7 +10,7 @@ static void summary_json(struct cli *c, const erps_mgr_unmatched_t *um)
     cli_out(c, "{\"rings\":[");
     for (size_t i = 0; i < rt->n_rings; i++) {
         const struct rt_ring *r = rt->rings[i];
-        const erps_config_t *cfg = &r->cfg.cfg;
+        const erps_config_t *cfg = r->e ? &r->run.cfg : &r->cfg.cfg;
         erps_status_t st;
         ERPS_PORT_MEMSET(&st, 0, sizeof st);
         if (r->e)
@@ -23,9 +23,9 @@ static void summary_json(struct cli *c, const erps_mgr_unmatched_t *um)
                 i ? "," : "", cfg->name, r->e ? "true" : "false", cfg->ring_id, cfg->raps_vid,
                 erps_role_str(cfg->role), r->e ? erps_state_str(st.state) : "Disabled");
         for (int p = 0; p < 2; p++)
-            cli_out(c, "%s{\"name\":\"%s\",\"blocked\":%s,\"signal_fail\":%s}", p ? "," : "",
+            cli_out(c, "%s{\"name\":\"%s\",\"blocked\":%s,\"hw_pending\":%s,\"signal_fail\":%s}", p ? "," : "",
                     cfg->port[p].name, st.port[p].blocked ? "true" : "false",
-                    r->reasons[p] ? "true" : "false");
+                    st.port[p].hw_pending ? "true" : "false", r->reasons[p] ? "true" : "false");
         cli_out(c, "],\"top_request\":\"%s\"}", top);
     }
     cli_out(c, "]");
@@ -42,7 +42,7 @@ static void summary_text(struct cli *c, const erps_mgr_unmatched_t *um)
             "Port1", "Top request");
     for (size_t i = 0; i < rt->n_rings; i++) {
         const struct rt_ring *r = rt->rings[i];
-        const erps_config_t *cfg = &r->cfg.cfg;
+        const erps_config_t *cfg = r->e ? &r->run.cfg : &r->cfg.cfg;
         erps_status_t st;
         ERPS_PORT_MEMSET(&st, 0, sizeof st);
         char port[2][48], top[112] = "-";
@@ -51,19 +51,19 @@ static void summary_text(struct cli *c, const erps_mgr_unmatched_t *um)
             (void)erps_req_format(&st.top, top, sizeof top);
         }
         for (int p = 0; p < 2; p++)
-            (void)ERPS_PORT_SNPRINTF(port[p], sizeof port[p], "%s:%s%s",
+            (void)ERPS_PORT_SNPRINTF(port[p], sizeof port[p], "%s:%s%s%s",
                                      cfg->port[p].name[0] ? cfg->port[p].name : "-",
-                                     !r->e                   ? "-"
+                                     !r->e                ? "-"
                                      : st.port[p].blocked ? "B"
                                                           : "F",
-                                     r->reasons[p] ? "!" : "");
+                                     st.port[p].hw_pending ? "?" : "", r->reasons[p] ? "!" : "");
         cli_out(c, "%-12s %-4u %-5u %-13s %-14s %-18s %-18s %s\n", cfg->name, cfg->ring_id, cfg->raps_vid,
                 erps_role_str(cfg->role), r->e ? erps_state_str(st.state) : "Disabled", port[0], port[1], top);
     }
     if (!rt->n_rings)
         cli_out(c, "(no rings configured)\n");
     else
-        cli_out(c, "B = blocked, F = forwarding, ! = failed\n");
+        cli_out(c, "B = blocked, F = forwarding, ? = not confirmed by the switch yet, ! = failed\n");
     if (um->count)
         cli_out(c,
                 "%llu R-APS frames belong to no ring here (last: port %s, VLAN %u, ring ID %u); check raps-vid "
@@ -324,6 +324,13 @@ erps_err_t cli_cmd_show(struct cli *c, char **t, int n)
     }
     if ((n == 2 || (n == 3 && cli_is(t[2], "erps"))) && cli_is(t[1], "debugging")) {
         cli_show_debugging(c);
+        return ERPS_OK;
+    }
+    if (n == 5 && cli_is(t[1], "running-config") && cli_is(t[2], "erps") && cli_is(t[3], "ring")) {
+        const struct rt_ring *r = rt_ring_find(c->rt, t[4]);
+        if (!r)
+            return cli_fail(c, ERPS_E_NOTFOUND, "no ring %s", t[4]);
+        cli_running_config(c, r);
         return ERPS_OK;
     }
     if (n < 2 || !cli_is(t[1], "erps"))

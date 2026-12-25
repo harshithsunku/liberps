@@ -270,6 +270,11 @@ static erps_err_t set_words(struct cli *c, erps_ring_config_t *r, char **t, int 
             return cli_fail(c, ERPS_E_INVAL, "unknown keyword '%s' (try 'help')", t[i]);
         if (k->key == KEY_CC)
             return set_cc(c, &r->cc, t + i + 1, n - i - 1);
+        if (k->key == KEY_TIMERS) {
+            const struct keyword *next = i + 1 < n ? find_keyword(t[i + 1]) : NULL;
+            if (!next || (next->key != KEY_WTR && next->key != KEY_GUARD && next->key != KEY_HOLDOFF))
+                return cli_fail(c, ERPS_E_INVAL, "timers: expected wtr, guard or holdoff");
+        }
         const char *v = NULL;
         if (k->value != NONE) {
             if (++i == n)
@@ -302,10 +307,10 @@ static erps_err_t set_words(struct cli *c, erps_ring_config_t *r, char **t, int 
 
 /* ---- commands --------------------------------------------------------------------------------------------- */
 
-static erps_err_t apply(struct cli *c, const erps_ring_config_t *cfg)
+static erps_err_t apply(struct cli *c, const erps_ring_config_t *cfg, unsigned flags)
 {
     char why[256];
-    erps_err_t rc = rt_ring_apply(c->rt, cfg, 0, why, sizeof why);
+    erps_err_t rc = rt_ring_apply(c->rt, cfg, flags, why, sizeof why);
     return rc == ERPS_OK ? rc : cli_fail(c, rc, "ring %s: %s", cfg->cfg.name, why);
 }
 
@@ -361,16 +366,19 @@ erps_err_t cli_cmd_ring(struct cli *c, char **t, int n)
         cfg.cfg.log_level = c->rt->log_level;
         cfg.cfg.debug = c->rt->debug;
     }
-    if (cli_is(k, "enable") || cli_is(k, "disable")) {
+    bool restart = cli_is(k, "restart");
+    if (restart || cli_is(k, "enable") || cli_is(k, "disable")) {
         if (n != 4)
             return cli_fail(c, ERPS_E_INVAL, "usage: erps ring %s %s", name, k);
         if (!r)
             return cli_fail(c, ERPS_E_NOTFOUND, "no ring %s", name);
-        cfg.enabled = cli_is(k, "enable");
-        return apply(c, &cfg);
+        if (restart && !r->e)
+            return cli_fail(c, ERPS_E_STATE, "ring %s is not enabled", name);
+        cfg.enabled = !cli_is(k, "disable");
+        return apply(c, &cfg, restart ? ERPS_APPLY_RESTART_ALWAYS : 0u);
     }
     erps_err_t rc = set_words(c, &cfg, t + 3, n - 3);
-    return rc == ERPS_OK ? apply(c, &cfg) : rc;
+    return rc == ERPS_OK ? apply(c, &cfg, 0) : rc;
 }
 
 erps_err_t cli_cmd_no_ring(struct cli *c, char **t, int n)
@@ -449,6 +457,8 @@ static void ring_config(struct cli *c, const struct rt_ring *r)
     if (cfg->role != ERPS_ROLE_NONE)
         cli_out(c, "erps ring %s role %s rpl-port %d\n", name,
                 cfg->role == ERPS_ROLE_RPL_OWNER ? "owner" : "neighbour", (int)cfg->rpl_port);
+    else if (cfg->rpl_port == ERPS_PORT1)
+        cli_out(c, "erps ring %s rpl-port 1\n", name);
     if (cfg->relaxed_timers)
         cli_out(c, "erps ring %s relaxed-timers on\n", name);
     cli_format_duration(cfg->wtr_ms, a, sizeof a);
@@ -478,6 +488,7 @@ static void ring_config(struct cli *c, const struct rt_ring *r)
     if (r->cfg.shutdown != ERPS_SHUTDOWN_BLOCK)
         cli_out(c, "erps ring %s shutdown-action %s\n", name, cli_shutdown_str(r->cfg.shutdown));
     cc_config(c, name, &r->cfg.cc);
+    cli_debug_config(c, name, cfg->log_level, cfg->debug, c->rt->log_level, c->rt->debug);
     if (r->cfg.enabled)
         cli_out(c, "erps ring %s enable\n", name);
     cli_out(c, "!\n");
@@ -485,6 +496,8 @@ static void ring_config(struct cli *c, const struct rt_ring *r)
 
 void cli_running_config(struct cli *c, const struct rt_ring *only)
 {
+    if (!only) /* first, since new rings start with these */
+        cli_debug_config(c, NULL, c->rt->log_level, c->rt->debug, ERPS_LOG_NOTICE, 0);
     for (size_t i = 0; i < c->rt->n_rings; i++)
         if (!only || only == c->rt->rings[i])
             ring_config(c, c->rt->rings[i]);

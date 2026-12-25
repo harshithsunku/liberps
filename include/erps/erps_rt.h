@@ -19,8 +19,8 @@
  *
  * Threads. One thread at a time runs the state machines; it is called the ERPS thread below: the thread of
  * erps_rt_start(), or the one that is in erps_rt_run(), or the one that calls erps_rt_process(). Until one
- * of these begins it is the thread that called erps_rt_create(), and after erps_rt_stop() the one that
- * called that. So you may create the runtime, create a thread for erps_rt_run() and configure rings at once:
+ * of these begins it is the thread that called erps_rt_create(). After erps_rt_stop() it is the one that
+ * called that, and after erps_rt_run() the one that it was before. So you may create the runtime, create a thread for erps_rt_run() and configure rings at once:
  * your calls are carried out in either of the two threads, never in both. All functions of
  * erps_platform_t are called there, except now() and wakeup(). No lock of the runtime is held during
  * these calls, so they may take locks of your own. But everything else waits until they return, also
@@ -34,8 +34,9 @@
  *     runs the runtime, and you are not in the ERPS thread. The ERPS thread itself runs them at once;
  *     but inside a platform function only the reading ones work (erps_rt_ring_get, _status, _list,
  *     erps_rt_get_stats). All others, also those that start or end something, return ERPS_E_BUSY.
- *   One thread, no other call in progress:
- *                             erps_rt_create, erps_rt_start, erps_rt_stop, erps_rt_destroy
+ *   One thread:               erps_rt_create, erps_rt_start, erps_rt_stop, erps_rt_destroy
+ *     erps_rt_destroy() waits for calls that are in progress, but no other call may begin after it.
+ *     Running the runtime while another thread does (erps_rt_start, _run, _process) gives ERPS_E_STATE.
  *
  * A NULL pointer gives ERPS_E_INVAL, unless the text below says that it may be NULL.
  */
@@ -163,9 +164,9 @@ typedef struct {
      *  open as they are, for example by moving them to a group that is blocked. An error means that
      *  this did not work; the ring has ended all the same. */
     int (*ring_down)(void *ctx, erps_ring_t *ring);
-    /** The protected VLANs of a running ring change; ring->config still has the old ones. Give @p added
-     *  the state in ring->block. On both ports, block or open @p removed or leave it as it is, as
-     *  ring->config->shutdown says. Not called while a port state is not confirmed. On error nothing
+    /** The protected VLANs of a running ring change; ring->config->vlans still has the old ones. Give
+     *  @p added the state in ring->block. On both ports, block or open @p removed or leave it as it is,
+     *  as ring->config->shutdown says, which is the new setting already. Not called while a port state is not confirmed. On error nothing
      *  may have changed: if you cannot promise that, leave it NULL. Then such a change restarts the
      *  ring, and VLANs that leave it stay blocked. */
     int (*ring_vlans)(void *ctx, erps_ring_t *ring, const erps_vlans_t *added,
@@ -177,8 +178,8 @@ typedef struct {
      *  NULL: port names are decimal handles. */
     int (*port_lookup)(void *ctx, const char *name, uint32_t *port, uint8_t mac[6]);
     /** Current link state: 1 up, 0 down, negative unknown. Asked when a ring starts and after lost
-     *  events. While the answer is "unknown", it is asked again every 100 ms for 5 s, and what was
-     *  reported since the ring started counts, otherwise up. Reports about ports that no ring uses
+     *  events. While the answer is "unknown", or differs from an erps_rt_link() that came in between, it is
+     *  asked again every 100 ms for 5 s, and what was reported since the ring started counts, otherwise up. Reports about ports that no ring uses
      *  are not kept.
      *  NULL: all reports are kept. Report every port once with erps_rt_link() before you enable
      *  rings; a port that was never reported counts as up. */
@@ -224,10 +225,10 @@ typedef struct {
      *  left to the operating system. NULL: ERPS_PORT_NOW_US(). */
     erps_time_t (*now)(void *ctx);
     /** Work is waiting: call erps_rt_process() soon, from the ERPS thread. Only for an event loop
-     *  that cannot watch erps_rt_fd(). Called from any thread, inside the event functions below:
+     *  that cannot watch erps_rt_fd(), but called in every run mode. Called from any thread, inside the event functions below:
      *  it must not wait and must not call the runtime. Call erps_rt_process() once after
      *  erps_rt_create(); no wakeup() comes before that. If you keep a flag, clear it before
-     *  erps_rt_process(), not after it. */
+     *  erps_rt_process(), not after it. It can still come during erps_rt_destroy(): ignore it then. */
     void (*wakeup)(void *ctx);
 } erps_platform_t;
 
@@ -251,9 +252,9 @@ typedef struct {
 ERPS_API erps_err_t erps_rt_create(const erps_platform_t *platform, void *ctx,
                                    const erps_rt_opts_t *opts, erps_rt_t **out);
 
-/** End all rings as their shutdown setting says, then free everything. Stops the thread first; but
- *  erps_rt_run() must have returned, and event sources that close() does not stop must be quiet. Calls
- *  that are waiting in other threads return ERPS_E_STATE. ERPS_E_PLATFORM: everything has ended, but the
+/** End all rings as their shutdown setting says, then free everything. The thread of erps_rt_start(), and
+ *  erps_rt_run() in another thread, end first. Calls that are waiting in other threads return
+ *  ERPS_E_STATE. Event sources that close() does not stop must be quiet. ERPS_E_PLATFORM: everything has ended, but the
  *  ports of a ring may not be in the state that its shutdown setting asks for. ERPS_E_BUSY: called from
  *  inside a platform function; nothing has happened. */
 ERPS_API erps_err_t erps_rt_destroy(erps_rt_t *rt);
@@ -290,7 +291,7 @@ ERPS_API erps_time_t erps_rt_next_deadline(erps_rt_t *rt);
  */
 ERPS_API erps_err_t erps_rt_rx(erps_rt_t *rt, uint32_t port, const uint8_t *frame, size_t len);
 /** The same if your SDK has already removed the header: @p pdu starts after the EtherType. meta->vid = 0:
- *  the frame had no VLAN tag. */
+ *  the frame had no VLAN tag. More than 4094: ERPS_E_INVAL. */
 ERPS_API erps_err_t erps_rt_rx_pdu(erps_rt_t *rt, uint32_t port, const erps_rx_meta_t *meta,
                                    const uint8_t *pdu, size_t len);
 
@@ -331,7 +332,7 @@ ERPS_API erps_err_t erps_rt_cc_event(erps_rt_t *rt, uint32_t id, unsigned state)
  *
  * On error nothing has changed and @p err (may be NULL) holds a reason. Two exceptions: if a restart fails
  * after the old ring has ended, the ring has the new configuration, but is disabled with its ports
- * blocked. And a ring that is disabled is always disabled; ERPS_E_PLATFORM then means that its ports may
+ * blocked; or, if the switch did not block them, not blocked: then @p err says so. And a ring that is disabled is always disabled; ERPS_E_PLATFORM then means that its ports may
  * not be in the state that the shutdown setting asks for.
  */
 ERPS_API erps_err_t erps_rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsigned flags,

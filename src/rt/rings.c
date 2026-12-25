@@ -9,11 +9,6 @@
 
 #define FIRST_RINGS 4u
 
-static void copy_name(char *dst, size_t size, const char *src)
-{
-    (void)ERPS_PORT_SNPRINTF(dst, size, "%s", src);
-}
-
 /* ---- the platform as the core sees it ----------------------------------------------------------- */
 
 static int op_tx(void *user, erps_port_t port, const uint8_t *frame, size_t len)
@@ -744,7 +739,7 @@ static void do_list(erps_rt_t *rt, void *arg)
     struct ring_call *c = (struct ring_call *)arg;
     c->count = rt->n_rings;
     for (size_t i = 0; i < rt->n_rings && i < c->max; i++)
-        copy_name(c->names[i], ERPS_NAME_MAX, rt->rings[i]->cfg.cfg.name);
+        rt_copy_text(c->names[i], ERPS_NAME_MAX, rt->rings[i]->cfg.cfg.name);
 }
 
 erps_err_t erps_rt_ring_list(erps_rt_t *rt, char (*names)[ERPS_NAME_MAX], size_t max, size_t *count)

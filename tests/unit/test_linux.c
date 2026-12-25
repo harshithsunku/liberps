@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -93,6 +94,49 @@ TEST(linux_file_descriptors)
     close(a[0]);
     close(b[0]);
     close(gone == a[0] ? a[1] : b[1]);
+}
+
+struct served {
+    erps_rt_t *rt;
+    unsigned calls, writable;
+};
+
+/* Removes its own descriptor and closes it. */
+static void serve_once(void *ctx, int fd, unsigned events)
+{
+    struct served *s = ctx;
+    s->calls++;
+    s->writable += (events & ERPS_FD_WRITE) != 0;
+    CHECK_EQ(erps_rt_fd_del(s->rt, fd), ERPS_OK);
+    close(fd);
+}
+
+/* More than are fetched from the kernel at once; and one that waits until it can write. */
+TEST(linux_many_file_descriptors)
+{
+    enum { MANY = 40 };
+    struct nos *n = nos_new(NULL, NULL);
+    struct served s = { n->rt, 0, 0 };
+    int w[MANY];
+    for (int i = 0; i < MANY; i++) {
+        int p[2];
+        REQUIRE(pipe(p) == 0);
+        w[i] = p[1];
+        CHECK_EQ(write(p[1], "x", 1), 1);
+        CHECK_EQ(erps_rt_fd_add(n->rt, p[0], ERPS_FD_READ, serve_once, &s), ERPS_OK);
+    }
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    CHECK_EQ(s.calls, MANY);
+    int pair[2];
+    REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+    CHECK_EQ(erps_rt_fd_add(n->rt, pair[0], ERPS_FD_WRITE, serve_once, &s), ERPS_OK);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    CHECK_EQ(s.writable, 1);
+    close(pair[1]);
+    for (int i = 0; i < MANY; i++)
+        close(w[i]);
+    nos_end(n);
 }
 
 /* ---- control socket ---------------------------------------------------------------------------- */
@@ -281,6 +325,99 @@ TEST(linux_control_socket_limits)
     CHECK_EQ(rmdir(dir), 0);
 }
 
+/* A client that comes when the process has no file descriptors left is sent away. If it stayed in the queue,
+ * the runtime would never sleep again. */
+TEST(linux_control_socket_without_descriptors)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    new_dir();
+    REQUIRE(erps_rt_listen(n->rt, sock) == ERPS_OK);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    struct rlimit old, few;
+    REQUIRE(fd >= 0 && getrlimit(RLIMIT_NOFILE, &old) == 0);
+    few = old;
+    few.rlim_cur = 128;
+    REQUIRE(setrlimit(RLIMIT_NOFILE, &few) == 0);
+    int fill[128], filled = 0;
+    while (filled < 128 && (fill[filled] = dup(0)) >= 0)
+        filled++;
+    struct sockaddr_un a;
+    memset(&a, 0, sizeof a);
+    a.sun_family = AF_UNIX;
+    snprintf(a.sun_path, sizeof a.sun_path, "%.90s", sock);
+    REQUIRE(connect(fd, (const struct sockaddr *)&a, sizeof a) == 0);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    char ch;
+    CHECK_EQ(recv(fd, &ch, 1, MSG_DONTWAIT), 0);
+    struct pollfd p = { .fd = erps_rt_fd(n->rt), .events = POLLIN };
+    CHECK_EQ(poll(&p, 1, 0), 0);
+    while (filled)
+        close(fill[--filled]);
+    close(fd);
+    REQUIRE(setrlimit(RLIMIT_NOFILE, &old) == 0);
+    fd = client();
+    REQUIRE(fd >= 0);
+    say(fd, "show version\n");
+    CHECK(strncmp(hear(n, fd, 1), "liberps ", 8) == 0);
+    close(fd);
+    nos_end(n);
+    CHECK_EQ(rmdir(dir), 0);
+}
+
+/* Commands wait because the client does not read the answers; then it goes. They are still carried out. */
+TEST(linux_control_socket_client_goes_with_commands_waiting)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    new_dir();
+    REQUIRE(erps_rt_listen(n->rt, sock) == ERPS_OK);
+    int fd = client();
+    REQUIRE(fd >= 0);
+    int small = 4096;
+    REQUIRE(setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small) == 0);
+    for (int i = 0; i < 200; i++) {
+        (void)send(fd, "help\n", 5, MSG_DONTWAIT | MSG_NOSIGNAL);
+        CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    }
+    char lines[8001]; /* more than the input buffer holds, in one piece: many small ones fill the socket */
+    memset(lines, '#', sizeof lines);
+    for (size_t i = 99; i < sizeof lines; i += 100)
+        lines[i] = '\n';
+    lines[sizeof lines - 1] = '\0';
+    say(fd, lines);
+    say(fd, "erps ring LAST ring-id 9\n");
+    for (int i = 0; i < 5; i++)
+        CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    CHECK_EQ(run(n, "show erps ring LAST"), ERPS_E_NOTFOUND); /* it really waits */
+    close(fd);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    CHECK_EQ(run(n, "show erps ring LAST"), ERPS_OK);
+    nos_end(n);
+    CHECK_EQ(rmdir(dir), 0);
+}
+
+static int listen_and_fail(void *ctx, erps_rt_t *rt)
+{
+    (void)ctx;
+    CHECK_EQ(erps_rt_listen(rt, sock), ERPS_OK);
+    return -1;
+}
+
+TEST(linux_control_socket_when_open_fails)
+{
+    new_dir();
+    erps_platform_t p = nos_platform();
+    p.open = listen_and_fail;
+    struct nos *n = calloc(1, sizeof *n);
+    REQUIRE(n);
+    erps_rt_t *rt = NULL;
+    CHECK_EQ(erps_rt_create(&p, n, NULL, &rt), ERPS_E_PLATFORM);
+    CHECK(rt == NULL);
+    CHECK_EQ(access(sock, F_OK), -1);
+    free(n);
+    CHECK_EQ(rmdir(dir), 0);
+}
+
 TEST(linux_monitor)
 {
     struct nos *n = nos_new(NULL, NULL);
@@ -331,6 +468,23 @@ TEST(linux_monitor)
     CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
     say(a, "monitor\n");
     CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+
+    /* one that says nothing more, as in: echo monitor | socat - UNIX:... */
+    b = client();
+    REQUIRE(b >= 0);
+    say(b, "monitor\n");
+    shutdown(b, SHUT_WR);
+    for (int i = 0; i < 4; i++)
+        CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    erps_rt_log(n->rt, ERPS_LOG_ERR, "R7", "seven");
+    len = recv(b, buf, sizeof buf - 1, MSG_DONTWAIT);
+    REQUIRE(len > 0);
+    buf[len] = '\0';
+    CHECK(strstr(buf, "R7: seven\n") != NULL);
+    struct pollfd idle = { .fd = erps_rt_fd(n->rt), .events = POLLIN };
+    CHECK_EQ(poll(&idle, 1, 0), 0); /* and it does not keep us awake */
+    close(b);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
     nos_end(n); /* while a is watching */
     close(a);
     CHECK_EQ(rmdir(dir), 0);
@@ -364,6 +518,9 @@ TEST(linux_stale_socket)
 
 /* ---- erps_main() ----------------------------------------------------------------------------------- */
 
+static int (*open_function)(void *ctx, erps_rt_t *rt); /* NULL: that of the switch */
+static void (*close_function)(void *ctx, erps_rt_t *rt);
+
 /* erps_main() in a child process, on a fake switch. Its output goes to dir/log. */
 static pid_t daemon_start(struct nos *n, const char *const *args)
 {
@@ -382,6 +539,8 @@ static pid_t daemon_start(struct nos *n, const char *const *args)
         erps_platform_t p = nos_platform();
         p.now = NULL;
         p.log = NULL;
+        p.open = open_function ? open_function : p.open;
+        p.close = close_function ? close_function : p.close;
         exit(erps_main(argc, argv, &p, n));
     }
     return pid;
@@ -479,6 +638,7 @@ TEST(linux_daemon)
         { { "word" }, "", "usage: test-erpsd", 2 },
         { { "-h" }, "", "usage: test-erpsd", 0 },
         { { "-s", "/nonexistent/x" }, "", "/nonexistent/x: No such file", 1 },
+        { { "-s", "" }, "", "must have 1..107 characters", 1 },
     };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         const char *args[8] = { "-s", sock };
@@ -497,6 +657,43 @@ TEST(linux_daemon)
     n->fail_open = true;
     CHECK_EQ(daemon_end(daemon_start(n, args)), 1);
     CHECK(log_has("cannot start"));
+    free(n);
+    clean_dir();
+}
+
+/* The daemon is asked to end when it has not begun yet, or while it is ending. It is not killed: its exit code
+ * is that of the work it has done. */
+static int open_fails_after_a_signal(void *ctx, erps_rt_t *rt)
+{
+    (void)ctx, (void)rt;
+    (void)kill(getpid(), SIGTERM);
+    return -1;
+}
+static void signals_during_the_end(void *ctx, erps_rt_t *rt)
+{
+    nos_close(ctx, rt);
+    (void)kill(getpid(), SIGTERM);
+    (void)kill(getpid(), SIGINT);
+}
+static int open_with_a_signal(void *ctx, erps_rt_t *rt)
+{
+    (void)kill(getpid(), SIGTERM);
+    return nos_open(ctx, rt);
+}
+
+TEST(linux_daemon_signals_at_the_wrong_time)
+{
+    struct nos *n = calloc(1, sizeof *n);
+    REQUIRE(n);
+    new_dir();
+    const char *args[] = { "-s", sock, NULL };
+    open_function = open_fails_after_a_signal;
+    CHECK_EQ(daemon_end(daemon_start(n, args)), 1);
+    open_function = open_with_a_signal;
+    close_function = signals_during_the_end;
+    CHECK_EQ(daemon_end(daemon_start(n, args)), 0);
+    open_function = NULL;
+    close_function = NULL;
     free(n);
     clean_dir();
 }

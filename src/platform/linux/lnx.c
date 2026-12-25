@@ -42,9 +42,12 @@ static int port_link(void *ctx, uint32_t port)
 {
     lnx_t *l = ctx;
     lnx_link_info_t link;
+    lnx_port_t *p = lnx_port_find(l, (int)port);
     int rc = lnx_nl_get_link(l, (int)port, &link);
-    if (rc == 0)
-        return lnx_nl_link_up(link.flags);
+    if (rc == 0 && p)
+        rc = lnx_watch_port(l, p, &link);
+    if (rc >= 0)
+        return rc && lnx_nl_link_up(link.flags);
     if (rc == -ENODEV)
         return 0;
     lnx_log(l, ERPS_LOG_ERR, "read link state of ifindex %u: %s", port, strerror(-rc));
@@ -106,7 +109,7 @@ static int set_port_state(void *ctx, const erps_ring_t *ring, uint32_t port, uns
     }
     if (rc < 0)
         lnx_log(l, ERPS_LOG_ERR, "VLAN membership of ifindex %u: %s", port, strerror(-rc));
-    return rc;
+    return rc < 0 ? rc : 0;
 }
 
 static int flush_fdb(void *ctx, const erps_ring_t *ring)
@@ -142,22 +145,41 @@ static int ring_up(void *ctx, erps_ring_t *ring, char *err, size_t errlen)
         snprintf(err, errlen, "the bridge needs vlan_filtering 1: %s", strerror(-rc));
         return -1;
     }
+    lnx_ring_t *r = calloc(1, sizeof *r);
+    if (!r) {
+        snprintf(err, errlen, "out of memory");
+        return -1;
+    }
     for (int p = 0; p < 2; p++) {
-        rc = lnx_port_ref(l, (int)port[p].handle);
+        rc = lnx_port_ref(l, (int)port[p].handle, master[0]);
         if (rc < 0) {
             snprintf(err, errlen, "packet socket on %s: %s", port[p].name, strerror(-rc));
             if (p == 1)
                 lnx_port_unref(l, (int)port[0].handle);
+            free(r);
             return -1;
         }
     }
+    r->ring = ring;
+    r->bridge = master[0];
+    r->checked = l->checks;
+    r->next = l->rings;
+    l->rings = r;
+    ring->user = r;
     return 0;
 }
 
 static int ring_down(void *ctx, erps_ring_t *ring)
 {
+    lnx_t *l = ctx;
+    lnx_ring_t **it = &l->rings;
+    while (*it != ring->user)
+        it = &(*it)->next;
+    lnx_ring_t *r = *it;
+    *it = r->next;
+    free(r);
     for (int p = 0; p < 2; p++)
-        lnx_port_unref(ctx, (int)ring->config->cfg.port[p].handle);
+        lnx_port_unref(l, (int)ring->config->cfg.port[p].handle);
     return 0;
 }
 
@@ -168,7 +190,7 @@ static int open_platform(void *ctx, erps_rt_t *rt)
     lnx_t *l = ctx;
     l->rt = rt;
     int rc = lnx_nl_open(l);
-    if (rc == 0 && erps_rt_fd_add(rt, l->link_fd, ERPS_FD_READ, lnx_nl_link_events, l) != ERPS_OK) {
+    if (rc == 0 && erps_rt_fd_add(rt, l->link_fd, ERPS_FD_READ, lnx_watch_events, l) != ERPS_OK) {
         lnx_nl_close(l);
         rc = -ENOMEM;
     }

@@ -60,8 +60,9 @@ struct rt_latch {
 
 struct rt_port {
     uint32_t port;
-    uint32_t users;     /* ring ports that are this port */
-    struct rt_latch in; /* ERPS_SF_LINK, ERPS_SF_EXTERNAL */
+    uint32_t users;        /* ring ports that are this port */
+    uint32_t link_reports; /* erps_rt_link() so far, to find out whether one came in between */
+    struct rt_latch in;    /* ERPS_SF_LINK, ERPS_SF_EXTERNAL */
 };
 
 #define RT_CC_ALL 0xFFu   /* every ERPS_CC_* bit */
@@ -154,9 +155,12 @@ struct erps_rt {
         bool quit;
         bool woken;  /* the ERPS thread has been signalled, or is awake and will look again */
         bool served; /* somebody runs the runtime: queued calls will be carried out */
+        bool running; /* a thread is in erps_rt_run() or erps_rt_process(), or it is that of _start() */
         ERPS_PORT_THREAD_ID_T owner; /* the ERPS thread */
-        unsigned own_calls;          /* calls that it is carrying out itself */
-        bool wanted;                 /* another thread waits for the end of these to become the owner */
+        ERPS_PORT_THREAD_ID_T before; /* who was it before erps_rt_run() */
+        unsigned own_calls;           /* calls that it is carrying out itself */
+        unsigned visitors;            /* other threads that will still touch the runtime */
+        bool wanted;                  /* a thread waits until one of the last three has changed */
         struct rt_request *calls, *last_call;
         uint64_t rx_other, rx_too_long, stale_cc_events;
     } in;
@@ -189,6 +193,7 @@ struct erps_rt {
 
     ERPS_PORT_THREAD_T thread; /* erps_rt_start() */
     ERPS_PORT_EVENT_T started;
+    erps_err_t start_result;
     ERPS_PORT_EVENT_T handover; /* see in.wanted */
     ERPS_PORT_EVENT_T wake;     /* without the Linux loop */
     bool thread_running;
@@ -224,9 +229,12 @@ ERPS_PORT_PRINTF(4, 5) static inline erps_err_t refuse(char *err, size_t errlen,
 /* ---- inbox.c --------------------------------------------------------------------------------- */
 erps_err_t rt_inbox_open(erps_rt_t *rt, uint32_t frames, uint32_t max_ports);
 void rt_inbox_close(erps_rt_t *rt);
-/* Lock held: something is in the inbox. True: call rt_signal() after the unlock. */
+/* Lock held: something is in the inbox. True: the caller must call rt_signal() after the unlock. Until
+ * that has returned, erps_rt_destroy() waits. */
 bool rt_post(erps_rt_t *rt);
 void rt_signal(erps_rt_t *rt);
+/* Lock held: one of in.own_calls, in.visitors, in.running went down. */
+void rt_left(erps_rt_t *rt);
 void rt_awake(erps_rt_t *rt);
 const struct rt_frame *rt_queue_first(const struct rt_queue *q, uint32_t end);
 void rt_queue_drop_first(erps_rt_t *rt, struct rt_queue *q);
@@ -280,6 +288,8 @@ void rt_cc_get_status(const struct rt_cc *s, erps_cc_status_t *out); /* s may be
 void rt_cc_clear_counters(struct rt_cc *s); /* s may be NULL */
 
 /* ---- log.c ----------------------------------------------------------------------------------- */
+/* Copy as much of a text as fits, and always end it. */
+void rt_copy_text(char *dst, size_t size, const char *src);
 erps_err_t rt_log_open(erps_rt_t *rt, uint32_t entries);
 void rt_log_close(erps_rt_t *rt);
 void rt_log_write(erps_rt_t *rt, const erps_log_record_t *rec);

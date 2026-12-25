@@ -121,6 +121,12 @@ TEST(cli_running_config_round_trip)
                          "erps ring R1 sw-forwarding on\n"
                          "erps ring R1 shutdown-action keep\n"
                          "erps ring R1 enable\n"
+                         "debug erps level info\n"
+                         "debug erps timer\n"
+                         "debug erps ring R1 level error\n"
+                         "debug erps ring R1 fsm\n"
+                         "no debug erps ring R1 timer\n"
+                         "erps ring R2 rpl-port 1\n"
                          "erps ring R2 ring-id 4 raps-vid 201 port0 eth3 port1 eth4\r\n"
                          "erps ring R3 init-timer wtb pcp 5 fop-pm off fop-to on fop-timeout 30s "
                          "relaxed-timers on wtr 1h guard 5ms compat-version 1 shutdown-action forward"; /* no \n */
@@ -132,6 +138,9 @@ TEST(cli_running_config_round_trip)
     CHECK(says(n, "erps ring R1 protected-vlans 1-5,7,9-10\n"));
     CHECK(says(n, "erps ring R1 shutdown-action keep\n"));
     CHECK(says(n, "erps ring R1 enable\n") && !says(n, "erps ring R2 enable"));
+    CHECK(strncmp(n->out, "debug erps level info\ndebug erps timer\nerps ring R1 ", 52) == 0);
+    CHECK(says(n, "debug erps ring R1 level error\ndebug erps ring R1 fsm\nno debug erps ring R1 timer\n"));
+    CHECK(says(n, "erps ring R2 rpl-port 1\n"));
     CHECK(says(n, "wtr 1h guard 5ms"));
 
     /* the same commands in a new runtime give exactly the same configuration */
@@ -146,6 +155,10 @@ TEST(cli_running_config_round_trip)
     }
     CHECK_EQ(run(n2, "show running-config erps"), ERPS_OK);
     CHECK_STREQ(n2->out, n->out);
+
+    CHECK_EQ(run(n, "show running-config erps ring R2"), ERPS_OK);
+    CHECK(strncmp(n->out, "erps ring R2 ring-id 4 ", 23) == 0 && !says(n, "R1") && !says(n, "R3"));
+    CHECK_EQ(run(n, "show running-config erps ring R9"), ERPS_E_NOTFOUND);
 
     /* a script ends at the first error */
     CHECK_EQ(erps_rt_exec_script(n2->rt, "help\nerps ring X ring-id 999\nno erps ring R2\n", NULL, NULL, &line),
@@ -234,6 +247,7 @@ TEST(cli_rejects_bad_values)
         "wtr",                 "init-timer now",         "rpl-port 2",            "shutdown-action open",
         "port0 a\"b",          "fop-timeout 0ms",        "timers wtr 20m",        "guard 3s",
         "port0 a-name-that-is-longer-than-an-interface-name-can-be",
+        "timers",              "timers mel 7",           "protected-vlans 1,",    "protected-vlans add 7,",
     };
     struct nos *n = nos_new(NULL, NULL);
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
@@ -574,13 +588,60 @@ TEST(cli_log_and_runtime)
     CHECK_EQ(run(n, "show erps runtime json"), ERPS_OK);
     CHECK(says(n, "{\"rx_raps\":0,") && says(n, "\"call_max_name\":\"\"}"));
     CHECK_EQ(run(n, "show erps tech-support"), ERPS_OK);
-    CHECK(says(n, "==== running-config\nerps ring R1") && says(n, "==== ring R1\n") && says(n, "==== end\n"));
+    CHECK(says(n, "==== running-config\ndebug erps level info\nerps ring R1") && says(n, "==== ring R1\n") && says(n, "==== end\n"));
 
     CHECK_EQ(run(n, "show erps ring R1 history"), ERPS_OK);
     CHECK(says(n, "#1 "));
     CHECK_EQ(run(n, "clear erps ring R1 history"), ERPS_OK);
     CHECK_EQ(run(n, "show erps ring R1 history"), ERPS_OK);
     CHECK(!says(n, "#1 "));
+    nos_end(n);
+}
+
+TEST(cli_restart)
+{
+    struct nos *n = with_r1();
+    CHECK_EQ(run(n, "erps ring R1 restart"), ERPS_OK);
+    CHECK_EQ(n->ups, 2);
+    CHECK_EQ(n->downs, 1);
+    CHECK_EQ(status(n, "R1").enabled, true);
+    CHECK_EQ(run(n, "erps ring R1 restart now"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "erps ring R9 restart"), ERPS_E_NOTFOUND);
+    CHECK_EQ(run(n, "erps ring R1 disable"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring R1 restart"), ERPS_E_STATE);
+    nos_end(n);
+}
+
+/* "B" alone would say that the port is blocked, but the switch has not done it. */
+TEST(cli_shows_unconfirmed_ports)
+{
+    struct nos *n = with_r1();
+    n->fail_state = true;
+    CHECK_EQ(run(n, "erps ring R1 force-switch port 0"), ERPS_OK);
+    CHECK_EQ(run(n, "show erps"), ERPS_OK);
+    CHECK(says(n, "eth1:B? ") && says(n, "eth2:F? "));
+    CHECK_EQ(run(n, "show erps json"), ERPS_OK);
+    CHECK(says(n, "{\"name\":\"eth1\",\"blocked\":true,\"hw_pending\":true,"));
+    n->fail_state = false;
+    nos_pass(n, ERPS_MSEC(100));
+    CHECK_EQ(run(n, "show erps"), ERPS_OK);
+    CHECK(says(n, "eth1:B ") && says(n, "eth2:F "));
+    nos_end(n);
+}
+
+/* A ring that was configured through the C functions with handles only. */
+TEST(cli_shows_ports_without_a_name)
+{
+    erps_platform_t p = nos_platform();
+    p.port_lookup = NULL;
+    struct nos *n = nos_new(&p, NULL);
+    erps_ring_config_t c = nos_ring("R1", 1, 2);
+    c.cfg.port[0].name[0] = c.cfg.port[1].name[0] = '\0';
+    c.cfg.port[0].handle = 5;
+    c.cfg.port[1].handle = 6;
+    REQUIRE(apply(n, &c, 0) == ERPS_OK);
+    CHECK_EQ(run(n, "show erps"), ERPS_OK);
+    CHECK(says(n, " 5:B ") && says(n, " 6:F "));
     nos_end(n);
 }
 
@@ -594,7 +655,7 @@ TEST(cli_shows_failed_ports)
     CHECK_EQ(run(n, "show erps"), ERPS_OK);
     CHECK(says(n, "eth1:B!") && says(n, "eth2:F "));
     CHECK_EQ(run(n, "show erps json"), ERPS_OK);
-    CHECK(says(n, "{\"name\":\"eth1\",\"blocked\":true,\"signal_fail\":true}"));
+    CHECK(says(n, "{\"name\":\"eth1\",\"blocked\":true,\"hw_pending\":false,\"signal_fail\":true}"));
     CHECK_EQ(run(n, "show erps ring R1"), ERPS_OK);
     CHECK(says(n, "Port 0 (eth1) has failed: link down, reported by the platform"));
     nos_end(n);

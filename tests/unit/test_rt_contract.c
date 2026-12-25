@@ -2393,6 +2393,9 @@ TEST(rtc_rx_pdu_errors_and_sw_fwd)
     big_pdu[1] = ERPS_OPCODE_RAPS;
     big_pdu[3] = ERPS_TLV_OFFSET;
     CHECK_EQ(erps_rt_rx_pdu(rt, 10, &meta, big_pdu, sizeof big_pdu), ERPS_E_DROPPED);
+    meta.vid = 4095;
+    CHECK_EQ(erps_rt_rx_pdu(rt, 10, &meta, big_pdu, 40), ERPS_E_INVAL);
+    meta.vid = 100;
 
     /* Move role=NONE ring from Pending (one port blocked after start) to Idle (both unblocked)
      * by receiving R-APS(NR, RB) from the owner. */
@@ -2423,6 +2426,15 @@ TEST(rtc_rx_pdu_errors_and_sw_fwd)
 
     REQUIRE(erps_rt_ring_status(rt, "R1", &st) == ERPS_OK);
     CHECK_EQ(st.counters.port[0].sw_forwarded, 1);
+
+    /* a chip that hands over the bare PDU has removed the padding: it goes out padded again */
+    fp_reset_records(&p);
+    REQUIRE(erps_rt_rx_pdu(rt, 10, &meta, frame + 18, 37) == ERPS_OK);
+    REQUIRE(erps_rt_process(rt) == ERPS_OK);
+    REQUIRE(p.ntx == 1);
+    CHECK_EQ(p.txs[0].port, 11);
+    CHECK_EQ(p.txs[0].len, 60);
+    CHECK_EQ(memcmp(p.txs[0].frame, frame, 60), 0);
 
     CHECK_EQ(erps_rt_destroy(rt), ERPS_OK);
     fp_destroy(&p);

@@ -21,7 +21,7 @@ static struct sock_filter raps_filter[] = {
     BPF_STMT(BPF_RET | BPF_K, 0)
 };
 
-static lnx_port_t *find(const lnx_t *l, int ifindex)
+lnx_port_t *lnx_port_find(const lnx_t *l, int ifindex)
 {
     lnx_port_t *p = l->ports;
     while (p && p->ifindex != ifindex)
@@ -31,10 +31,14 @@ static lnx_port_t *find(const lnx_t *l, int ifindex)
 
 static void port_read(void *ctx, int fd, unsigned events);
 
-int lnx_port_ref(lnx_t *l, int ifindex)
+int lnx_port_ref(lnx_t *l, int ifindex, int bridge)
 {
-    lnx_port_t *p = find(l, ifindex);
+    lnx_port_t *p = lnx_port_find(l, ifindex);
     if (p) {
+        if (p->bridge != bridge) { /* the other rings on it do not know that it has moved */
+            p->bridge = bridge;
+            p->out = true;
+        }
         p->refs++;
         return 0;
     }
@@ -44,6 +48,7 @@ int lnx_port_ref(lnx_t *l, int ifindex)
     p->lnx = l;
     p->fd = -1;
     p->ifindex = ifindex;
+    p->bridge = bridge;
     /* Protocol 0: the socket receives nothing until bind() below. Created with ETH_P_ALL it
      * would queue frames from every interface before the bind and filter take effect, and
      * those would be attributed to this ring port. */
@@ -86,7 +91,7 @@ fail: {
 
 void lnx_port_unref(lnx_t *l, int ifindex)
 {
-    lnx_port_t *p = find(l, ifindex);
+    lnx_port_t *p = lnx_port_find(l, ifindex);
     if (!p || --p->refs)
         return;
     lnx_port_t **pp = &l->ports;
@@ -102,7 +107,7 @@ void lnx_port_unref(lnx_t *l, int ifindex)
 
 int lnx_port_tx(lnx_t *l, int ifindex, const uint8_t *frame, size_t len)
 {
-    const lnx_port_t *p = find(l, ifindex);
+    const lnx_port_t *p = lnx_port_find(l, ifindex);
     if (!p || len < 14)
         return -EINVAL;
     struct sockaddr_ll addr;
@@ -159,8 +164,8 @@ static void port_read(void *ctx, int fd, unsigned events)
                 count--;
                 continue;
             }
-            /* "Network is down" is reported once when the link fails, which is handled there. */
-            lnx_log(l, errno == ENETDOWN ? ERPS_LOG_DEBUG : ERPS_LOG_ERR,
+            /* Reported once when the link fails or the interface goes, which is handled there. */
+            lnx_log(l, errno == ENETDOWN || errno == ENODEV ? ERPS_LOG_DEBUG : ERPS_LOG_ERR,
                     "packet receive ifindex %d: %s", p->ifindex, strerror(errno));
             return;
         }

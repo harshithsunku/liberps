@@ -2,8 +2,7 @@
 /* Messages of the rings and of the runtime: to the platform, to monitors, and into the kept log. */
 #include "rt_internal.h"
 
-/* Copy as much as fits, and always end the text. */
-static void copy_text(char *dst, size_t size, const char *src)
+void rt_copy_text(char *dst, size_t size, const char *src)
 {
     size_t n = strlen(src);
     if (n >= size)
@@ -18,8 +17,8 @@ void rt_log_write(erps_rt_t *rt, const erps_log_record_t *rec)
     en->time = rec->time;
     en->cat = rec->category;
     en->level = (uint8_t)rec->level;
-    copy_text(en->ring, sizeof en->ring, rec->ring);
-    copy_text(en->text, sizeof en->text, rec->text);
+    rt_copy_text(en->ring, sizeof en->ring, rec->ring);
+    rt_copy_text(en->text, sizeof en->text, rec->text);
 
     for (const struct rt_monitor *m = rt->monitors, *next; m; m = next) {
         next = m->next; /* the function may remove its monitor */

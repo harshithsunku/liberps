@@ -112,9 +112,9 @@ bool cli_parse_vlans(const char *s, erps_vlans_t *out)
         }
         for (; a <= b; a++)
             erps_vlans_add(&set, (unsigned)a);
-        if (*s && *s++ != ',')
-            return false;
         more = *s != '\0';
+        if (more && (*s++ != ',' || !*s)) /* a comma stands between two numbers */
+            return false;
     }
     *out = set;
     return true;

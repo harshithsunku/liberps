@@ -46,40 +46,45 @@ static void run_here(erps_rt_t *rt, void (*fn)(erps_rt_t *, void *), void *arg)
 }
 
 /* Is this the ERPS thread? If so it stays that until leave(): a thread that has just been created to run the
- * runtime waits while the thread that has created it configures a ring. */
-static bool enter(erps_rt_t *rt, bool *served)
+ * runtime waits while the thread that has created it configures a ring. Any other thread is a visitor until
+ * leave(): erps_rt_destroy() waits for it. */
+static bool enter(erps_rt_t *rt)
 {
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     bool own = ERPS_PORT_THREAD_SAME(rt->in.owner, ERPS_PORT_THREAD_SELF());
     rt->in.own_calls += own;
-    *served = rt->in.served;
+    rt->in.visitors += !own;
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     return own;
 }
 
-static void leave(erps_rt_t *rt)
+static void leave(erps_rt_t *rt, bool own)
 {
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
-    bool signal = --rt->in.own_calls == 0u && rt->in.wanted;
+    rt->in.own_calls -= own;
+    rt->in.visitors -= !own;
+    rt_left(rt);
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
-    if (signal)
-        ERPS_PORT_EVENT_SET(&rt->handover);
 }
 
-/* The calling thread becomes the ERPS thread. */
-static void take_over(erps_rt_t *rt, bool served)
+/* The calling thread becomes the ERPS thread. ERPS_E_STATE: another one is running the runtime. */
+static erps_err_t take_over(erps_rt_t *rt, bool serve)
 {
     for (;;) {
         ERPS_PORT_MUTEX_LOCK(&rt->lock);
-        bool now = rt->in.own_calls == 0u || ERPS_PORT_THREAD_SAME(rt->in.owner, ERPS_PORT_THREAD_SELF());
-        if (now) {
+        bool running = rt->in.running;
+        bool wait = rt->in.own_calls != 0u && !ERPS_PORT_THREAD_SAME(rt->in.owner, ERPS_PORT_THREAD_SELF());
+        rt->in.wanted = wait && !running;
+        if (!running && !wait) {
+            rt->in.before = rt->in.owner;
             rt->in.owner = ERPS_PORT_THREAD_SELF();
-            rt->in.served = served;
+            rt->in.running = rt->in.served = serve;
         }
-        rt->in.wanted = !now;
         ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
-        if (now)
-            return;
+        if (running)
+            return ERPS_E_STATE;
+        if (!wait)
+            return ERPS_OK;
         ERPS_PORT_EVENT_WAIT(&rt->handover, ERPS_PORT_FOREVER);
     }
 }
@@ -87,11 +92,9 @@ static void take_over(erps_rt_t *rt, bool served)
 /* Called from inside a platform function or a function of erps_rt_fd_add()? */
 static bool nested(erps_rt_t *rt)
 {
-    bool served, inside = false;
-    if (enter(rt, &served)) {
-        inside = rt->busy || rt->polling;
-        leave(rt);
-    }
+    bool own = enter(rt);
+    bool inside = own && (rt->busy || rt->polling);
+    leave(rt, own);
     return inside;
 }
 
@@ -111,17 +114,9 @@ static erps_err_t call_here(erps_rt_t *rt, void (*fn)(erps_rt_t *, void *), void
     return ERPS_OK;
 }
 
-static erps_err_t call(erps_rt_t *rt, void (*fn)(erps_rt_t *, void *), void *arg, bool reads)
+/* rt_call() in another thread: leave the call in the inbox and wait. */
+static erps_err_t call_there(erps_rt_t *rt, void (*fn)(erps_rt_t *, void *), void *arg)
 {
-    bool served;
-    if (enter(rt, &served)) {
-        erps_err_t rc = call_here(rt, fn, arg, reads);
-        leave(rt);
-        return rc;
-    }
-    if (!served)
-        return ERPS_E_STATE;
-
     struct rt_request c;
     c.next = NULL;
     c.fn = fn;
@@ -129,9 +124,9 @@ static erps_err_t call(erps_rt_t *rt, void (*fn)(erps_rt_t *, void *), void *arg
     c.done = false;
     if (ERPS_PORT_EVENT_INIT(&c.finished) != 0)
         return ERPS_E_NOMEM;
-    ERPS_PORT_MUTEX_LOCK(&rt->lock);
-    served = rt->in.served; /* it may have ended in the meantime */
     bool signal = false;
+    ERPS_PORT_MUTEX_LOCK(&rt->lock);
+    bool served = rt->in.served;
     if (served) {
         if (rt->in.calls)
             rt->in.last_call->next = &c;
@@ -147,6 +142,14 @@ static erps_err_t call(erps_rt_t *rt, void (*fn)(erps_rt_t *, void *), void *arg
         ERPS_PORT_EVENT_WAIT(&c.finished, ERPS_PORT_FOREVER);
     ERPS_PORT_EVENT_DESTROY(&c.finished);
     return c.done ? ERPS_OK : ERPS_E_STATE;
+}
+
+static erps_err_t call(erps_rt_t *rt, void (*fn)(erps_rt_t *, void *), void *arg, bool reads)
+{
+    bool own = enter(rt);
+    erps_err_t rc = own ? call_here(rt, fn, arg, reads) : call_there(rt, fn, arg);
+    leave(rt, own);
+    return rc;
 }
 
 erps_err_t rt_call(erps_rt_t *rt, void (*fn)(erps_rt_t *, void *), void *arg)
@@ -169,6 +172,42 @@ static void finish_calls(erps_rt_t *rt, struct rt_request *c, bool carry_out)
         c->done = carry_out;
         ERPS_PORT_EVENT_SET(&c->finished);
         c = next;
+    }
+}
+
+/* Nobody carries out calls any more: let the waiting threads go. */
+static void refuse_calls(erps_rt_t *rt)
+{
+    ERPS_PORT_MUTEX_LOCK(&rt->lock);
+    struct rt_request *calls = rt->in.calls;
+    rt->in.calls = NULL;
+    rt->in.served = false;
+    ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
+    finish_calls(rt, calls, false);
+}
+
+/* The end of erps_rt_run() and of erps_rt_process(). */
+static void ended(erps_rt_t *rt, bool give_back)
+{
+    ERPS_PORT_MUTEX_LOCK(&rt->lock);
+    rt->in.running = false;
+    if (give_back)
+        rt->in.owner = rt->in.before;
+    rt_left(rt);
+    ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
+}
+
+/* Wait until no other thread is in erps_rt_run(), or on its way out of any function. */
+static void wait_for_others(erps_rt_t *rt)
+{
+    for (;;) {
+        ERPS_PORT_MUTEX_LOCK(&rt->lock);
+        bool wait = rt->in.running || rt->in.visitors != 0u;
+        rt->in.wanted = wait;
+        ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
+        if (!wait)
+            return;
+        ERPS_PORT_EVENT_WAIT(&rt->handover, ERPS_PORT_FOREVER);
     }
 }
 
@@ -320,16 +359,16 @@ static erps_err_t loop(erps_rt_t *rt)
     erps_err_t rc = ERPS_OK;
     while (step(rt) && rc == ERPS_OK)
         rc = wait_for_work(rt);
-    if (rc != ERPS_OK)
+    if (rc != ERPS_OK) {
+        rt->busy = true;
         rt_log(rt, ERPS_LOG_ERR, ERPS_CAT_PLATFORM, NULL, "waiting failed: the runtime has ended");
-    /* Nobody carries out calls any more: let the waiting threads go. */
+        rt->busy = false;
+    }
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
-    struct rt_request *calls = rt->in.calls;
-    rt->in.calls = NULL;
-    rt->in.served = false;
     rt->in.quit = false;
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
-    finish_calls(rt, calls, false);
+    refuse_calls(rt);
+    ended(rt, true);
     return rc;
 }
 
@@ -337,12 +376,10 @@ erps_err_t erps_rt_run(erps_rt_t *rt)
 {
     if (!rt)
         return ERPS_E_INVAL;
-    if (rt->thread_running)
-        return ERPS_E_STATE;
     if (nested(rt))
         return ERPS_E_BUSY;
-    take_over(rt, true);
-    return loop(rt);
+    erps_err_t rc = take_over(rt, true);
+    return rc == ERPS_OK ? loop(rt) : rc;
 }
 
 void erps_rt_quit(erps_rt_t *rt)
@@ -360,54 +397,54 @@ void erps_rt_quit(erps_rt_t *rt)
 static void thread_main(void *arg)
 {
     erps_rt_t *rt = (erps_rt_t *)arg;
-    take_over(rt, true);
+    rt->start_result = take_over(rt, true);
+    bool runs = rt->start_result == ERPS_OK;
     ERPS_PORT_EVENT_SET(&rt->started);
-    (void)loop(rt);
+    if (runs)
+        (void)loop(rt);
 }
 
 erps_err_t erps_rt_start(erps_rt_t *rt)
 {
     if (!rt)
         return ERPS_E_INVAL;
-    if (rt->thread_running)
-        return ERPS_E_STATE;
     if (nested(rt))
         return ERPS_E_BUSY;
+    if (rt->thread_running)
+        return ERPS_E_STATE;
     if (ERPS_PORT_THREAD_CREATE(&rt->thread, thread_main, rt) != 0)
         return ERPS_E_PLATFORM;
-    rt->thread_running = true;
     ERPS_PORT_EVENT_WAIT(&rt->started, ERPS_PORT_FOREVER); /* from now on it is the ERPS thread */
-    return ERPS_OK;
+    erps_err_t rc = rt->start_result;
+    rt->thread_running = rc == ERPS_OK;
+    if (rc != ERPS_OK)
+        ERPS_PORT_THREAD_JOIN(&rt->thread);
+    return rc;
 }
 
 erps_err_t erps_rt_stop(erps_rt_t *rt)
 {
     if (!rt)
         return ERPS_E_INVAL;
+    if (nested(rt)) /* a thread cannot wait for its own end */
+        return ERPS_E_BUSY;
     if (!rt->thread_running)
         return ERPS_E_STATE;
-    bool served;
-    if (enter(rt, &served)) {
-        leave(rt);
-        return ERPS_E_BUSY; /* a thread cannot wait for its own end */
-    }
     erps_rt_quit(rt);
     ERPS_PORT_THREAD_JOIN(&rt->thread);
     rt->thread_running = false;
-    take_over(rt, false);
-    return ERPS_OK;
+    return take_over(rt, false);
 }
 
 erps_err_t erps_rt_process(erps_rt_t *rt)
 {
     if (!rt)
         return ERPS_E_INVAL;
-    if (rt->thread_running)
-        return ERPS_E_STATE;
     if (nested(rt))
         return ERPS_E_BUSY;
-    take_over(rt, true);
-    erps_err_t rc = ERPS_OK;
+    erps_err_t rc = take_over(rt, true);
+    if (rc != ERPS_OK)
+        return rc;
 #if ERPS_PORT_LINUX_LOOP
     rc = rt_loop_poll(rt, false);
 #endif
@@ -415,6 +452,7 @@ erps_err_t erps_rt_process(erps_rt_t *rt)
 #if ERPS_PORT_LINUX_LOOP
     rt_loop_arm(rt, next_deadline(rt));
 #endif
+    ended(rt, false);
     return rc;
 }
 
@@ -586,12 +624,15 @@ erps_err_t erps_rt_create(const erps_platform_t *platform, void *ctx, const erps
         return rc;
     }
     rt->now = rt_now(rt);
-    take_over(rt, false);
+    (void)take_over(rt, false);
     if (rt->p.open) {
         rt->busy = true;
         int failed = rt->p.open(ctx, rt);
         rt->busy = false;
         if (failed) {
+#if ERPS_PORT_LINUX_LOOP
+            rt_ctl_close(rt);
+#endif
             free_all(rt);
             return ERPS_E_PLATFORM;
         }
@@ -609,19 +650,16 @@ erps_err_t erps_rt_destroy(erps_rt_t *rt)
         return ERPS_OK;
     if (nested(rt))
         return ERPS_E_BUSY;
-    if (rt->thread_running) {
-        erps_err_t rc = erps_rt_stop(rt);
-        if (rc != ERPS_OK)
-            return rc;
-    }
-    /* No more calls from other threads, and those that wait get an error. */
+    if (rt->thread_running)
+        (void)erps_rt_stop(rt);
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
-    struct rt_request *calls = rt->in.calls;
-    rt->in.calls = NULL;
-    rt->in.served = false;
-    rt->in.owner = ERPS_PORT_THREAD_SELF();
+    bool running = rt->in.running;
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
-    finish_calls(rt, calls, false);
+    if (running) /* erps_rt_run() in another thread */
+        erps_rt_quit(rt);
+    refuse_calls(rt);
+    wait_for_others(rt);
+    (void)take_over(rt, false); /* what the platform calls from close() is a call of the ERPS thread */
 
     rt->busy = true;
     erps_err_t rc = rt_rings_close(rt);
@@ -630,6 +668,7 @@ erps_err_t erps_rt_destroy(erps_rt_t *rt)
 #endif
     if (rt->p.close)
         rt->p.close(rt->ctx, rt);
+    wait_for_others(rt); /* events have still arrived */
     free_all(rt);
     return rc;
 }

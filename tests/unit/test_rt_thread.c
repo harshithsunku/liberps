@@ -4,6 +4,7 @@
 
 #include <poll.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -344,13 +345,100 @@ TEST(thread_run_and_quit)
     CHECK(reaches(n, "R1", ERPS_STATE_PROTECTION));
     erps_rt_quit(n->rt);
     pthread_join(t, NULL);
+    CHECK_EQ(status(n, "R1").status.state, ERPS_STATE_PROTECTION); /* this thread is the owner again */
+    CHECK_EQ(erps_rt_ring_delete(n->rt, "R1"), ERPS_OK);
+    nos_end(n);
+}
+
+static void *ask_nobody(void *arg)
+{
+    struct nos *n = arg;
+    erps_ring_config_t c = nos_ring("R1", 1, 2);
     erps_ring_status_t st;
-    CHECK_EQ(erps_rt_ring_status(n->rt, "R1", &st), ERPS_E_STATE); /* nobody runs it now */
+    CHECK_EQ(erps_rt_ring_status(n->rt, "R1", &st), ERPS_E_STATE);
     CHECK_EQ(run(n, "show erps"), ERPS_E_STATE);
     CHECK(says(n, "% nobody runs the ERPS runtime"));
     CHECK_EQ(erps_rt_ring_apply(n->rt, &c, 0, NULL, 0), ERPS_E_STATE);
     CHECK_EQ(erps_rt_get_stats(n->rt, &(erps_rt_stats_t){ 0 }), ERPS_E_STATE);
-    nos_end(n);
+    return NULL;
+}
+
+/* While one thread runs the runtime, no other can. */
+TEST(thread_only_one_runs_it)
+{
+    struct nos *n = real_time();
+    erps_ring_config_t c = nos_ring("R1", 1, 2);
+    pthread_t t;
+    REQUIRE(pthread_create(&t, NULL, ask_nobody, n) == 0);
+    pthread_join(t, NULL);
+    REQUIRE(pthread_create(&t, NULL, run_it, n) == 0);
+    CHECK_EQ(erps_rt_link(n->rt, 1, false), ERPS_OK);
+    REQUIRE(apply(n, &c, 0) == ERPS_OK);
+    erps_rt_stats_t s = { 0 };
+    while (s.runs == 0) /* until the other thread is in its loop */
+        CHECK_EQ(erps_rt_get_stats(n->rt, &s), ERPS_OK);
+    CHECK_EQ(erps_rt_start(n->rt), ERPS_E_STATE);
+    CHECK_EQ(erps_rt_run(n->rt), ERPS_E_STATE);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_E_STATE);
+    CHECK_EQ(erps_rt_stop(n->rt), ERPS_E_STATE); /* it is not the thread of erps_rt_start() */
+    CHECK_EQ(status(n, "R1").enabled, true);
+    nos_end(n); /* ends erps_rt_run() */
+    pthread_join(t, NULL);
+}
+
+/* ---- the end, while other threads are just leaving ------------------------------------------------ */
+
+static atomic_uint in_wakeup;
+static pthread_t destroyer;
+static void slow_wakeup(void *ctx)
+{
+    (void)ctx;
+    if (pthread_equal(pthread_self(), destroyer))
+        return;
+    atomic_fetch_add(&in_wakeup, 1);
+    sleep_ms(5);
+}
+
+static void *quit_it(void *arg)
+{
+    erps_rt_quit(((struct nos *)arg)->rt);
+    return NULL;
+}
+
+static void *ask_once(void *arg)
+{
+    erps_rt_stats_t s;
+    erps_err_t rc = erps_rt_get_stats(((struct nos *)arg)->rt, &s);
+    CHECK(rc == ERPS_OK || rc == ERPS_E_STATE);
+    return NULL;
+}
+
+/* A thread that calls quit(), or waits for an answer, has woken the runtime but is not back yet when this
+ * is destroyed: it must not touch what has been freed. The sanitizers check that. */
+TEST(thread_destroy_waits_for_others)
+{
+    erps_platform_t p = nos_platform();
+    p.now = NULL;
+    p.wakeup = slow_wakeup;
+    destroyer = pthread_self();
+    for (int round = 0; round < 10; round++) {
+        struct nos *n = nos_new(&p, NULL);
+        erps_ring_config_t c = nos_ring("R1", 1, 2);
+        CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+        REQUIRE(apply(n, &c, 0) == ERPS_OK);
+        pthread_t quit, ask;
+        atomic_store(&in_wakeup, 0);
+        REQUIRE(pthread_create(&ask, NULL, ask_once, n) == 0);
+        while (atomic_load(&in_wakeup) == 0)
+            sleep_ms(1);
+        REQUIRE(pthread_create(&quit, NULL, quit_it, n) == 0);
+        CHECK_EQ(erps_rt_run(n->rt), ERPS_OK);
+        erps_rt_t *rt = n->rt;
+        CHECK_EQ(erps_rt_destroy(rt), ERPS_OK);
+        pthread_join(ask, NULL);
+        pthread_join(quit, NULL);
+        free(n);
+    }
 }
 
 /* The most natural way to use the library: create it, create a thread for it, and configure rings without
@@ -378,6 +466,9 @@ TEST(thread_configure_while_the_other_thread_takes_over)
 static void stop_inside(struct nos *n, const char *where, const erps_ring_t *ring)
 {
     (void)where, (void)ring;
+    CHECK_EQ(erps_rt_start(n->rt), ERPS_E_BUSY);
+    CHECK_EQ(erps_rt_run(n->rt), ERPS_E_BUSY);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_E_BUSY);
     CHECK_EQ(erps_rt_stop(n->rt), ERPS_E_BUSY);
     CHECK_EQ(erps_rt_destroy(n->rt), ERPS_E_BUSY);
 }

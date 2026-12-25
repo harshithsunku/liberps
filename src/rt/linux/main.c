@@ -3,7 +3,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
-#include "../rt_internal.h"
+#include "cli/cli.h"
 
 #if ERPS_PORT_LINUX_LOOP
 #include <errno.h>
@@ -30,14 +30,6 @@ static void usage(FILE *out, const char *program)
             "  -n        leave the ring ports as they are on exit, whatever shutdown-action says\n"
             "  -h        show this help\n",
             program);
-}
-
-static bool valid_level(const char *s)
-{
-    for (int i = ERPS_LOG_ERR; i <= ERPS_LOG_TRACE; i++)
-        if (strcmp(s, erps_log_level_str((erps_log_level_t)i)) == 0)
-            return true;
-    return false;
 }
 
 /* The whole file as text; free() it. NULL: see errno. */
@@ -98,11 +90,16 @@ static bool load_config(erps_rt_t *rt, const struct options *o)
     return rc == ERPS_OK;
 }
 
-static void on_signal(void *ctx, int fd, unsigned events)
+static bool take_signal(int fd)
 {
     struct signalfd_siginfo info;
+    return read(fd, &info, sizeof info) == (ssize_t)sizeof info;
+}
+
+static void on_signal(void *ctx, int fd, unsigned events)
+{
     (void)events;
-    if (read(fd, &info, sizeof info) == (ssize_t)sizeof info)
+    if (take_signal(fd))
         erps_rt_quit((erps_rt_t *)ctx);
 }
 
@@ -172,7 +169,8 @@ int erps_main(int argc, char **argv, const erps_platform_t *platform, void *ctx)
             return 2;
         }
     }
-    if (optind != argc || !valid_level(o.level) || !platform) {
+    erps_log_level_t level;
+    if (optind != argc || !cli_parse_level(o.level, &level) || !platform) {
         usage(stderr, o.program);
         return 2;
     }
@@ -190,6 +188,9 @@ int erps_main(int argc, char **argv, const erps_platform_t *platform, void *ctx)
         return EXIT_FAILURE;
     }
     int rc = serve(&o, platform, ctx, signals);
+    /* Those that came before or after erps_rt_run() are answered too: the process is about to end. */
+    while (take_signal(signals))
+        ;
     (void)close(signals);
     (void)pthread_sigmask(SIG_SETMASK, &old, NULL);
     return rc;

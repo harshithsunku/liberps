@@ -73,6 +73,17 @@ void cli_show_debugging(struct cli *c)
     }
 }
 
+void cli_debug_config(struct cli *c, const char *ring, erps_log_level_t level, uint32_t debug,
+                      erps_log_level_t from_level, uint32_t from_debug)
+{
+    const char *word = ring ? " ring " : "", *name = ring ? ring : "";
+    if (level != from_level)
+        cli_out(c, "debug erps%s%s level %s\n", word, name, erps_log_level_str(level));
+    for (uint32_t bit = 1; bit < (uint32_t)ERPS_CAT_ALL; bit <<= 1)
+        if ((debug ^ from_debug) & bit)
+            cli_out(c, "%sdebug erps%s%s %s\n", debug & bit ? "" : "no ", word, name, erps_cat_str(bit));
+}
+
 /* clear erps [ring <name>] counters|history
  * clear erps log */
 erps_err_t cli_cmd_clear(struct cli *c, char **t, int n)

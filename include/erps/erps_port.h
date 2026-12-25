@@ -127,7 +127,7 @@ void erps_port_default_log(int level, unsigned cat, const char *ring, const char
 /*
  * Used by the runtime (erps_rt.h) only; the protocol core needs none of this. The defaults use POSIX
  * threads. For another system replace all of them: define ERPS_PORT_MUTEX_T and the rest here, or in your
- * own header.
+ * own header. Only ERPS_PORT_NOW_US keeps its default, clock_gettime(), if you do not define it.
  *
  *   ERPS_PORT_MUTEX_T                    a mutex. Held for a few hundred nanoseconds at most
  *   ERPS_PORT_MUTEX_INIT(m)              0 = done
@@ -170,7 +170,6 @@ void erps_port_event_set(erps_port_event_t *e);
 void erps_port_event_wait(erps_port_event_t *e, uint64_t us);
 void erps_port_event_destroy(erps_port_event_t *e);
 int erps_port_thread_create(pthread_t *t, void (*fn)(void *), void *arg);
-uint64_t erps_port_now_us(void);
 #ifdef __cplusplus
 }
 #endif
@@ -199,6 +198,12 @@ uint64_t erps_port_now_us(void);
 #endif
 
 #ifndef ERPS_PORT_NOW_US
+#include <stdint.h>
+#define ERPS_PORT_POSIX_CLOCK 1
+#ifdef __cplusplus
+extern "C"
+#endif
+uint64_t erps_port_now_us(void);
 #define ERPS_PORT_NOW_US() erps_port_now_us()
 #endif
 

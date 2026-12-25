@@ -15,6 +15,9 @@ if [[ ${ERPS_NODE_INSIDE:-0} != 1 ]]; then
         ERPSCTL="$client" bash "$repo/tests/linux/node.sh"
 fi
 
+# Our own mount namespace: /sys/class/net must show this network namespace.
+mount -t sysfs sysfs /sys
+
 tmp=$(mktemp -d)
 pid=
 failures=0
@@ -141,7 +144,36 @@ s.close()' "$tmp/sock"
 check "its commands are carried out" eventually \
     sh -c "'$client' -s '$tmp/sock' show erps | grep -q 'GONE  *7  *107'"
 
+# --- erpsctl -----------------------------------------------------------------------------------
+check "a line end in an argument is refused" not ctl show version $'\nno erps ring R1'
+check "a script can end with quit" \
+    sh -c "printf 'show version\nquit\nfrobnicate\n' | '$client' -s '$tmp/sock' | grep -q liberps"
+python3 -Ic 'import os, pty, select, sys
+def talk(fd, text, until, ms=5000):
+    os.write(fd, text)
+    got = b""
+    while until not in got:
+        if not select.select([fd], [], [], ms / 1000)[0]:
+            sys.exit(f"no {until} in {got}")
+        got += os.read(fd, 4096)
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(sys.argv[1], sys.argv[1:3] + sys.argv[3:])
+talk(fd, b"debug erps cli\n", b"erpsctl> ")
+talk(fd, b"monitor\n", b"stop)")
+os.system(f"{sys.argv[1]} -s {sys.argv[3]} nonsense >/dev/null")
+talk(fd, b"", b"failed")
+talk(fd, b"\n", b"erpsctl> ")
+talk(fd, b"no debug erps cli\n", b"erpsctl> ")
+os.write(fd, b"quit\n")
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))' "$client" -s "$tmp/sock" && rc=0 || rc=$?
+check "monitor in a terminal ends with Enter" test "$rc" = 0
+
 # --- the interface itself disappears, while it is forwarding ----------------------------------
+# a second ring shares both ports
+ctl erps ring R2 ring-id 2 raps-vid 200 port0 ring0 port1 ring1 node-id 02:00:00:00:00:01 \
+    protected-vlans 20-90,300-4094
+ctl erps ring R2 enable
 check "port 0 is forwarding" json status 'not r["status"]["ports"][0]["blocked"]'
 while_stopped ip link del peer0
 check "a removed interface is a signal fail" \
@@ -150,8 +182,78 @@ check "a removed interface counts as blocked, so the failure is advertised" \
     json status 'not any(p["hw_pending"] for p in r["status"]["ports"])'
 check "a removed interface is not a platform error" json counters 'r["counters"]["platform_errors"] == 0'
 
+# --- the interface comes back: another one with the same name ----------------------------------
+# Whoever creates the interface adds the protected VLANs, as a network
+# manager would; on a blocked port they must not stay.
+in_vlan() { # <port> <vid>
+    bridge -j vlan show dev "$1" | python3 -Ic 'import json, sys
+v = [r for p in json.load(sys.stdin) for r in p["vlans"]]
+sys.exit(0 if any(r["vlan"] <= int(sys.argv[1]) <= r.get("vlanEnd", r["vlan"]) for r in v) else 1)' "$2"
+}
+create() { # <n>: ring<n> and its neighbour, in the bridge
+    ip link add "ring$1" type veth peer name "peer$1"
+    ip link set "ring$1" master br0
+    ip link set "ring$1" up
+    ip link set "peer$1" up
+}
+matches() { # <port number>: the VLANs in the kernel are what "show" says
+    if json status "r['status']['ports'][$1]['blocked']"; then not in_vlan "ring$1" 10
+    else in_vlan "ring$1" 10; fi
+}
+works() { json status 'not any(p["sf"] or p["hw_pending"] for p in r["status"]["ports"])'; }
+before=$(cat /sys/class/net/ring1/ifindex)
+create 0
+bridge vlan add dev ring0 vid 10
+check "the ring uses an interface that was created again" eventually works
+check "the other port is the same as before" test "$(cat /sys/class/net/ring1/ifindex)" = "$before"
+check "its VLANs are right" eventually matches 0
+check "so are those of the other port" matches 1
+ctl clear erps counters >/dev/null
+send_raps peer0 81000064
+check "R-APS arrive on the new interface" eventually json counters "$rx == 1"
+check "the second ring uses it too" sh -c "'$client' -s '$tmp/sock' show erps ring R2 status json |
+    grep -q '\"sf\": *false.*\"sf\": *false'"
+
+ctl erps ring R1 force-switch port 1 >/dev/null
+check "port 1 is blocked" eventually not in_vlan ring1 10
+: >"$tmp/log"
+bridge vlan add dev ring1 vid 10
+check "VLANs that somebody adds to a blocked port are removed" eventually not in_vlan ring1 10
+check "and the log says so" log_has 'R1: protected VLANs were added to the blocked port ring1'
+bridge vlan add dev ring1 vid 11
+sleep 0.3
+check "other VLANs stay" in_vlan ring1 11
+
+ip link set ring0 nomaster
+check "a port that leaves the bridge has failed" eventually json status 'r["status"]["ports"][0]["sf"]'
+ip link set ring0 master br0
+bridge vlan add dev ring0 vid 10
+check "it is used again when it comes back" eventually works
+check "with the VLANs that it had" eventually matches 0
+
+ip link del br0
+check "without the bridge both ports have failed" \
+    eventually json status 'all(p["sf"] for p in r["status"]["ports"])'
+ip link add br0 type bridge vlan_filtering 1
+ip link set br0 up
+ip link set ring0 master br0
+ip link set ring1 master br0
+check "a new bridge is used" eventually works
+check "with the right VLANs on port 0" eventually matches 0
+check "and on port 1" eventually matches 1
+: >"$tmp/log"
+ip link set br0 type bridge vlan_filtering 0
+check "switching off the VLAN filter is an error in the log" \
+    eventually log_has ' error .*R1: there may be a loop: vlan_filtering'
+ip link set br0 type bridge vlan_filtering 1
+
+while_stopped sh -c 'ip link set ring0 nomaster; ip link set ring0 master br0; bridge vlan add dev ring0 vid 10'
+check "a port that was out while events were lost has the right VLANs" eventually matches 0
+check "and works" eventually works
+
 ctl erps ring R1 disable >/dev/null && rc=0 || rc=$?
 check "the ring can still be disabled" test "$rc" = 0
+check "its ports are blocked" sh -c "! bridge vlan show | grep -qw 10"
 
 kill -TERM "$pid"
 wait "$pid" && rc=0 || rc=$?

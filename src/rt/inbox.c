@@ -20,7 +20,16 @@ bool rt_post(erps_rt_t *rt)
 {
     bool first = !rt->in.woken;
     rt->in.woken = true;
+    rt->in.visitors += first;
     return first;
+}
+
+/* The event is set with the lock held. Afterwards this thread does not touch the runtime any more, so the
+ * one that waits may free it. */
+void rt_left(erps_rt_t *rt)
+{
+    if (rt->in.wanted)
+        ERPS_PORT_EVENT_SET(&rt->handover);
 }
 
 void rt_signal(erps_rt_t *rt)
@@ -32,6 +41,10 @@ void rt_signal(erps_rt_t *rt)
 #endif
     if (rt->p.wakeup)
         rt->p.wakeup(rt->ctx);
+    ERPS_PORT_MUTEX_LOCK(&rt->lock);
+    rt->in.visitors--;
+    rt_left(rt);
+    ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
 }
 
 /* The ERPS thread is running and will look into the inbox before it waits again. */
@@ -111,6 +124,10 @@ static erps_err_t put(erps_rt_t *rt, struct rt_queue *q, uint32_t port, const ui
             f->len = (uint16_t)(head_len + body_len);
             ERPS_PORT_MEMCPY(f->data, head, head_len);
             ERPS_PORT_MEMCPY(f->data + head_len, body, body_len);
+            if (f->len < ERPS_FRAME_MIN_LEN) { /* it may have to be forwarded */
+                ERPS_PORT_MEMSET(f->data + f->len, 0, ERPS_FRAME_MIN_LEN - (size_t)f->len);
+                f->len = ERPS_FRAME_MIN_LEN;
+            }
             signal = rt_post(rt);
         } else {
             rc = ERPS_E_NOSPACE;
@@ -139,7 +156,7 @@ erps_err_t erps_rt_rx(erps_rt_t *rt, uint32_t port, const uint8_t *frame, size_t
 erps_err_t erps_rt_rx_pdu(erps_rt_t *rt, uint32_t port, const erps_rx_meta_t *meta, const uint8_t *pdu,
                           size_t len)
 {
-    if (!rt || !meta || !pdu)
+    if (!rt || !meta || !pdu || meta->vid > 4094u)
         return ERPS_E_INVAL;
     uint8_t head[18];
     size_t n = 12;
@@ -228,6 +245,8 @@ erps_err_t erps_rt_link(erps_rt_t *rt, uint32_t port, bool up)
     /* With port_link() a ring asks for the state when it starts: no need to remember other ports. */
     struct rt_port *p = rt->p.port_link ? port_find(rt, port) : port_find_or_add(rt, port);
     erps_err_t rc = p || rt->p.port_link ? ERPS_OK : ERPS_E_NOSPACE;
+    if (p)
+        p->link_reports++;
     bool signal = p && port_set(rt, p, ERPS_SF_LINK, !up, when) && rt_post(rt);
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     if (signal)
@@ -268,16 +287,25 @@ erps_err_t erps_rt_cc_event(erps_rt_t *rt, uint32_t id, unsigned state)
     return rc;
 }
 
+/* Lock held. Drop a port that no ring uses, if its state can be asked for later. */
+static void port_forget(erps_rt_t *rt, struct rt_port *p)
+{
+    if (p->users == 0u && rt->p.port_link && (p->in.state & ERPS_SF_EXTERNAL) == 0u)
+        *p = rt->in.ports[--rt->in.n_ports];
+}
+
 /* Each state gives up to two events: it failed (even if it works again now), and the present state. */
 bool rt_event_next(erps_rt_t *rt, erps_time_t limit, struct rt_event *out)
 {
     struct rt_latch *first = NULL;
+    struct rt_port *port = NULL;
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     if (rt->in.states_changed) {
         out->when = ERPS_TIME_NEVER;
         for (uint32_t i = 0; i < rt->in.n_ports; i++) {
             struct rt_port *p = &rt->in.ports[i];
             if (p->in.changed && latch_time(&p->in) < out->when) {
+                port = p;
                 first = &p->in;
                 out->when = latch_time(first);
                 out->port = p->port;
@@ -295,55 +323,62 @@ bool rt_event_next(erps_rt_t *rt, erps_time_t limit, struct rt_event *out)
         rt->in.states_changed = first != NULL;
     }
     bool found = first && out->when <= limit;
-    if (found)
+    if (found) {
         out->state = latch_take(first);
+        if (!out->cc && !first->changed)
+            port_forget(rt, port);
+    }
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     return found;
 }
 
-/* Ask the platform for the link state of @port, which has a place. A report that arrives in the meantime
- * may be newer than the answer, so it wins. Only the ERPS thread removes places, so p stays valid. */
-static unsigned port_refresh(erps_rt_t *rt, uint32_t port, bool *known)
+/* Ask the platform for the link state of @port, which has a place, and return its ERPS_SF_*. If something
+ * else was reported in the meantime, nobody knows which is newer: the report stays, and *known = false.
+ * Rings that run already get the change as an event; for the @first one the return value is enough. Only the
+ * ERPS thread removes places, so p stays valid. */
+static unsigned port_refresh(erps_rt_t *rt, uint32_t port, bool first, bool *known)
 {
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     struct rt_port *p = port_find(rt, port);
-    uint32_t reports = p ? p->in.reports : 0u;
+    uint32_t reports = p ? p->link_reports : 0u;
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
-    int up = 1;
+    *known = true;
+    if (!p)
+        return 0;
+    int up = -1;
     erps_time_t begin = rt_now(rt);
     if (rt->p.port_link) {
         up = rt->p.port_link(rt->ctx, port);
         rt_call_end(rt, "port_link", begin);
+        *known = up >= 0;
     }
+    bool signal = false;
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
-    *known = up >= 0;
-    if (p && rt->p.port_link && up >= 0 && p->in.reports == reports)
-        (void)port_set(rt, p, ERPS_SF_LINK, up == 0, begin);
-    unsigned reasons = p ? p->in.state : 0u;
+    if (up >= 0 && p->link_reports == reports)
+        signal = port_set(rt, p, ERPS_SF_LINK, up == 0, begin) && !first && rt_post(rt);
+    else if (up >= 0)
+        *known = (up == 0) == ((p->in.state & ERPS_SF_LINK) != 0u);
+    if (first) {
+        p->in.changed = false;
+        p->in.fell = 0;
+    }
+    unsigned reasons = p->in.state;
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
+    if (signal)
+        rt_signal(rt);
     return reasons;
-}
-
-/* Lock held. Drop a port that no ring uses, if its state can be asked for later. */
-static void port_forget(erps_rt_t *rt, struct rt_port *p)
-{
-    if (p->users == 0u && rt->p.port_link && (p->in.state & ERPS_SF_EXTERNAL) == 0u)
-        *p = rt->in.ports[--rt->in.n_ports];
 }
 
 erps_err_t rt_port_use(erps_rt_t *rt, uint32_t port, unsigned *reasons)
 {
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     struct rt_port *p = port_find_or_add(rt, port);
-    if (p && p->users++ == 0u) {
-        p->in.changed = false; /* what happened before does not concern the ring */
-        p->in.fell = 0;
-    }
+    bool first = p && p->users++ == 0u;
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     if (!p)
         return ERPS_E_NOSPACE;
     bool known;
-    *reasons = port_refresh(rt, port, &known);
+    *reasons = port_refresh(rt, port, first, &known);
     if (!known)
         rt_ask_again(rt);
     return ERPS_OK;
@@ -373,7 +408,7 @@ bool rt_ports_refresh(erps_rt_t *rt)
             return all_known;
         bool known = true;
         if (used)
-            (void)port_refresh(rt, port, &known);
+            (void)port_refresh(rt, port, false, &known);
         all_known = all_known && known;
     }
 }

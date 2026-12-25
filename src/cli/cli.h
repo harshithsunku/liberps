@@ -69,6 +69,9 @@ void cli_running_config(struct cli *c, const struct rt_ring *only); /* NULL: all
 erps_err_t cli_cmd_show(struct cli *c, char **t, int n);
 erps_err_t cli_cmd_debug(struct cli *c, char **t, int n, bool on); /* [no] debug erps ... */
 void cli_show_debugging(struct cli *c);
+/* The commands that lead from the settings @from to @level and @debug; ring NULL: of the runtime. */
+void cli_debug_config(struct cli *c, const char *ring, erps_log_level_t level, uint32_t debug,
+                      erps_log_level_t from_level, uint32_t from_debug);
 erps_err_t cli_cmd_clear(struct cli *c, char **t, int n);
 
 #ifdef __cplusplus

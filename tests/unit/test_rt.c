@@ -2,6 +2,8 @@
 /* The runtime in one thread, with a clock that the test moves. Threads: test_rt_thread.c. */
 #include "nos.h"
 
+#include <poll.h>
+
 /* ---- life of a ring -------------------------------------------------------------------------- */
 
 TEST(rt_create_checks_the_platform)
@@ -585,6 +587,100 @@ TEST(rt_link_state_unknown_at_the_start)
     nos_end(n);
 }
 
+/* While port_link() finds out that a link is down, something else is reported about the same port. */
+static void other_reason(struct nos *n, uint32_t port)
+{
+    CHECK_EQ(erps_rt_sf(n->rt, port, false), ERPS_OK);
+}
+static void old_report(struct nos *n, uint32_t port)
+{
+    CHECK_EQ(erps_rt_link(n->rt, port, true), ERPS_OK);
+}
+
+TEST(rt_link_state_with_reports_in_between)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    erps_ring_config_t c = nos_ring("R1", 1, 2);
+    n->link[1] = 0;
+    n->link_hook = other_reason; /* says nothing about the link: the answer counts */
+    REQUIRE(apply(n, &c, 0) == ERPS_OK);
+    CHECK_EQ(status(n, "R1").sf_reasons[0], ERPS_SF_LINK);
+    CHECK_EQ(erps_rt_ring_delete(n->rt, "R1"), ERPS_OK);
+
+    n->link_hook = old_report; /* which is newer? Ask again. */
+    REQUIRE(apply(n, &c, 0) == ERPS_OK);
+    CHECK_EQ(status(n, "R1").sf_reasons[0], 0);
+    n->link_hook = NULL;
+    nos_pass(n, ERPS_MSEC(101));
+    CHECK_EQ(status(n, "R1").sf_reasons[0], ERPS_SF_LINK);
+
+    n->link[1] = 1;
+    n->link[2] = 0;
+    n->link_hook = old_report;
+    erps_rt_resync(n->rt);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    CHECK_EQ(status(n, "R1").sf_reasons[0], 0); /* both say the same */
+    CHECK_EQ(status(n, "R1").sf_reasons[1], 0);
+    n->link_hook = NULL;
+    nos_pass(n, ERPS_MSEC(101));
+    CHECK_EQ(status(n, "R1").sf_reasons[1], ERPS_SF_LINK);
+    unsigned asks = n->link_asks;
+    nos_pass(n, ERPS_SEC(1));
+    CHECK_EQ(n->link_asks, asks);
+    nos_end(n);
+}
+
+static void count_wakeup(void *ctx)
+{
+    ((struct nos *)ctx)->wakeups++;
+}
+
+/* The start of a ring finds out that a link is down. Another ring on the same port must hear of it at once,
+ * also when the report that comes later says nothing new. */
+TEST(rt_link_state_found_by_another_ring)
+{
+    erps_platform_t p = nos_platform();
+    p.wakeup = count_wakeup;
+    struct nos *n = nos_new(&p, NULL);
+    erps_ring_config_t c = nos_ring("R1", 1, 2), d = nos_ring("R2", 1, 3);
+    d.cfg.ring_id = 2;
+    d.cfg.raps_vid = 200;
+    memset(&d.vlans, 0, sizeof d.vlans);
+    erps_vlans_add(&d.vlans, 20);
+    REQUIRE(apply(n, &c, 0) == ERPS_OK);
+    nos_pass(n, ERPS_SEC(10));
+    unsigned before = n->wakeups;
+    n->link[1] = 0;
+    REQUIRE(apply(n, &d, 0) == ERPS_OK);
+    CHECK_EQ(status(n, "R2").sf_reasons[0], ERPS_SF_LINK);
+    CHECK_EQ(n->wakeups, before + 1);
+    struct pollfd fd = { .fd = erps_rt_fd(n->rt), .events = POLLIN };
+    CHECK(fd.fd < 0 || poll(&fd, 1, 0) == 1);
+    CHECK_EQ(erps_rt_link(n->rt, 1, false), ERPS_OK);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    CHECK_EQ(status(n, "R1").sf_reasons[0], ERPS_SF_LINK);
+    CHECK_EQ(status(n, "R1").status.state, ERPS_STATE_PROTECTION);
+    nos_end(n);
+}
+
+/* Failures of ports without a ring come and go: they must not use up the places. */
+TEST(rt_ports_without_a_ring_are_forgotten)
+{
+    erps_rt_opts_t o = { .max_ports = 2 };
+    struct nos *n = nos_new(NULL, &o);
+    for (uint32_t p = 20; p < 30; p++) {
+        CHECK_EQ(erps_rt_sf(n->rt, p, true), ERPS_OK);
+        CHECK_EQ(erps_rt_sf(n->rt, p, false), ERPS_OK);
+        CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    }
+    CHECK_EQ(erps_rt_sf(n->rt, 2, true), ERPS_OK); /* one that lasts is kept */
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    erps_ring_config_t c = nos_ring("R1", 1, 2);
+    CHECK_EQ(apply(n, &c, 0), ERPS_OK);
+    CHECK_EQ(status(n, "R1").sf_reasons[1], ERPS_SF_EXTERNAL);
+    nos_end(n);
+}
+
 TEST(rt_resync_after_lost_events)
 {
     struct nos *n = nos_new(NULL, NULL);
@@ -778,11 +874,6 @@ TEST(rt_calls_inside_platform_functions)
 }
 
 /* ---- event loop of the host ------------------------------------------------------------------------------- */
-
-static void count_wakeup(void *ctx)
-{
-    ((struct nos *)ctx)->wakeups++;
-}
 
 TEST(rt_wakeup_once_per_round)
 {

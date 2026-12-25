@@ -55,6 +55,8 @@ struct nos {
     void (*sent)(struct nos *n, uint32_t port, const uint8_t *frame, size_t len);
     /* called inside every function that has a ring */
     void (*hook)(struct nos *n, const char *where, const erps_ring_t *ring);
+    /* called inside port_link(), after the state was read */
+    void (*link_hook)(struct nos *n, uint32_t port);
 
     char out[400000]; /* output of the last command */
     size_t out_len;
@@ -190,7 +192,10 @@ static inline int nos_port_link(void *ctx, uint32_t port)
     struct nos *n = ctx;
     n->link_asks++;
     nos_call(n, "link(%u) ", (unsigned)port);
-    return n->link[port % NOS_PORTS];
+    int up = n->link[port % NOS_PORTS];
+    if (n->link_hook)
+        n->link_hook(n, port);
+    return up;
 }
 
 static inline int nos_system_mac(void *ctx, uint8_t mac[6])

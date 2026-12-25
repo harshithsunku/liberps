@@ -171,6 +171,9 @@ $(PORT_OBJ): $(BUILD)/obj/port/%.o: src/%.c
 	$(Q)$(COMPILE_LIB) -MMD -MP -c $< -o $@
 $(BUILD)/test-port: $(BUILD)/obj/tests/port/test_port.o $(HARN_SRC:%.c=$(BUILD)/obj/%.o) $(PORT_OBJ)
 	@! nm -u $(PORT_OBJ) | grep -E '^ *U ($(PORT_BAN))(@.*)?$$' || { echo "not through erps_port.h"; false; }
+	$(Q)$(subst --coverage,,$(COMPILE_LIB)) -DERPS_BUILDING -DERPS_PORT_HEADER='"nos_threads.h"' -Itests/port \
+	  -fsyntax-only \
+	  $(wildcard src/rt/*.c)
 	$(Q)$(LINK) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 test: all tests

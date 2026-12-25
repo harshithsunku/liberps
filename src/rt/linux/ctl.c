@@ -15,6 +15,7 @@
 
 #if ERPS_PORT_LINUX_LOOP
 #include <errno.h>
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -45,6 +46,7 @@ struct client {
 struct rt_ctl {
     erps_rt_t *rt;
     int fd;
+    int spare; /* to be able to refuse a client when there are no descriptors left */
     bool bound;
     struct client *clients;
     unsigned n_clients;
@@ -246,18 +248,28 @@ static void client_close(struct client *cl)
     ERPS_PORT_FREE(cl);
 }
 
+static bool has_line(const struct client *cl)
+{
+    return memchr(cl->in, '\n', cl->in_len) != NULL;
+}
+
+/* The client is gone. What it sent before is still carried out; nobody reads the answers. */
+static void finish_lines(struct client *cl)
+{
+    do {
+        cl->out_off = cl->out_len = 0;
+        run_lines(cl);
+    } while (has_line(cl));
+}
+
 static void client_event(void *ctx, int fd, unsigned events)
 {
     struct client *cl = (struct client *)ctx;
     (void)fd;
     if (events & ERPS_FD_ERROR) {
-        /* The client is gone. What it sent before is still carried out; nobody reads the answers. */
-        bool more = true;
-        for (unsigned i = 0; i < 1024u && more; i++) {
-            more = receive(cl);
-            run_lines(cl);
-            cl->out_off = cl->out_len = 0;
-        }
+        finish_lines(cl);
+        for (unsigned i = 0; i < 1024u && receive(cl); i++)
+            finish_lines(cl);
         client_close(cl);
         return;
     }
@@ -267,8 +279,8 @@ static void client_event(void *ctx, int fd, unsigned events)
     do {
         run_lines(cl); /* also those that had to wait for the output to go */
         flush(cl);
-    } while (!cl->broken && waiting(cl) < PAUSE_READING && memchr(cl->in, '\n', cl->in_len));
-    if (cl->broken || (cl->read_closed && !waiting(cl)))
+    } while (!cl->broken && waiting(cl) < PAUSE_READING && has_line(cl));
+    if (cl->broken || (cl->read_closed && !cl->monitoring && !waiting(cl)))
         client_close(cl);
     else
         watch(cl);
@@ -281,8 +293,18 @@ static void accept_client(void *ctx, int listen_fd, unsigned events)
     struct rt_ctl *ctl = (struct rt_ctl *)ctx;
     (void)events;
     int fd = accept4(listen_fd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    if (fd < 0 && (errno == EMFILE || errno == ENFILE)) {
+        /* No descriptors left. A client that stays in the queue would wake us again and again. */
+        if (ctl->spare >= 0)
+            (void)close(ctl->spare);
+        fd = accept4(listen_fd, NULL, NULL, SOCK_CLOEXEC);
+        if (fd >= 0)
+            (void)close(fd);
+        ctl->spare = open("/dev/null", O_RDONLY | O_CLOEXEC);
+        return;
+    }
     if (fd < 0)
-        return; /* gone already, or no descriptors left: the client sees that nobody answers */
+        return; /* gone already */
     struct client *cl = ctl->n_clients < MAX_CLIENTS ? (struct client *)ERPS_PORT_MALLOC(sizeof *cl) : NULL;
     if (!cl) {
         (void)close(fd);
@@ -348,8 +370,14 @@ static int open_socket(struct rt_ctl *ctl)
 
 erps_err_t erps_rt_listen(erps_rt_t *rt, const char *path)
 {
-    if (!rt || !path || !path[0] || strlen(path) >= sizeof((struct sockaddr_un *)NULL)->sun_path)
+    if (!rt || !path)
         return ERPS_E_INVAL;
+    const size_t max = sizeof((struct sockaddr_un *)NULL)->sun_path - 1u;
+    if (!path[0] || strlen(path) > max) {
+        rt_log(rt, ERPS_LOG_ERR, ERPS_CAT_CLI, NULL, "the path of the control socket must have 1..%u characters",
+               (unsigned)max);
+        return ERPS_E_INVAL;
+    }
     if (rt->ctl)
         return ERPS_E_EXISTS;
     struct rt_ctl *ctl = (struct rt_ctl *)ERPS_PORT_MALLOC(sizeof *ctl);
@@ -358,6 +386,7 @@ erps_err_t erps_rt_listen(erps_rt_t *rt, const char *path)
     ERPS_PORT_MEMSET(ctl, 0, sizeof *ctl);
     ctl->rt = rt;
     ctl->fd = -1;
+    ctl->spare = open("/dev/null", O_RDONLY | O_CLOEXEC);
     ctl->addr.sun_family = AF_UNIX;
     ERPS_PORT_MEMCPY(ctl->addr.sun_path, path, strlen(path));
     rt->ctl = ctl;
@@ -380,6 +409,8 @@ void rt_ctl_close(erps_rt_t *rt)
         (void)erps_rt_fd_del(rt, ctl->fd);
         (void)close(ctl->fd);
     }
+    if (ctl->spare >= 0)
+        (void)close(ctl->spare);
     if (ctl->bound)
         (void)unlink(ctl->addr.sun_path);
     ERPS_PORT_FREE(ctl);

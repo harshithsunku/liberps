@@ -5,18 +5,30 @@
 #endif
 #include "rt_internal.h"
 
-#ifdef ERPS_PORT_POSIX_THREADS
-#include <signal.h>
-#include <stdlib.h>
+#if defined(ERPS_PORT_POSIX_THREADS) || defined(ERPS_PORT_POSIX_CLOCK)
 #include <time.h>
 
-uint64_t erps_port_now_us(void)
+static uint64_t monotonic_us(void)
 {
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
         return 0;
     return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
 }
+#else
+typedef int erps_port_no_posix; /* C does not allow an empty source file */
+#endif
+
+#ifdef ERPS_PORT_POSIX_CLOCK
+uint64_t erps_port_now_us(void)
+{
+    return monotonic_us();
+}
+#endif
+
+#ifdef ERPS_PORT_POSIX_THREADS
+#include <signal.h>
+#include <stdlib.h>
 
 int erps_port_event_init(erps_port_event_t *e)
 {
@@ -51,7 +63,7 @@ void erps_port_event_wait(erps_port_event_t *e, uint64_t us)
     struct timespec until = { 0, 0 };
     if (us != ERPS_PORT_FOREVER) {
         const uint64_t hour = 3600000000u; /* enough: the caller looks again; keeps 32-bit time_t valid */
-        uint64_t t = erps_port_now_us() + (us < hour ? us : hour);
+        uint64_t t = monotonic_us() + (us < hour ? us : hour);
         until.tv_sec = (time_t)(t / 1000000u);
         until.tv_nsec = (long)(t % 1000000u) * 1000;
     }
@@ -102,6 +114,4 @@ int erps_port_thread_create(pthread_t *t, void (*fn)(void *), void *arg)
         free(s);
     return rc != 0 ? -1 : 0;
 }
-#else
-typedef int erps_port_no_posix; /* C does not allow an empty source file */
 #endif
