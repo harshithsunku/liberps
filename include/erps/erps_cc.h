@@ -145,6 +145,7 @@ typedef struct {
     uint64_t failures;       /**< times signal_fail was raised */
     /* software only */
     uint64_t tx, rx;         /**< CCM sent, valid CCM received */
+    uint64_t tx_errors;      /**< CCM that the platform could not send */
     uint64_t rx_wrong;       /**< CCM received that raised a WRONG_* defect */
     uint64_t late;           /**< our CCM sent more than half an interval late: CPU too busy */
     uint8_t wrong_meg_id[ERPS_MEG_ID_LEN]; /**< from the last wrong CCM: the fastest way to find a */

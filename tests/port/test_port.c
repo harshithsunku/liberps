@@ -335,9 +335,10 @@ static const char config[] = "erps ring R1 ring-id 1 raps-vid 100 port0 1 port1 
 static erps_err_t configure(erps_rt_t *rt, unsigned rings)
 {
     for (unsigned i = 0; i < rings; i++) {
-        char line[160];
+        char line[256];
         snprintf(line, sizeof line,
-                 "erps ring R%u raps-vid 100 port0 %u port1 %u protected-vlans 10 node-id 2:0:0:0:0:1", i,
+                 "erps ring R%u raps-vid 100 port0 %u port1 %u protected-vlans 10 node-id 2:0:0:0:0:1 "
+                 "continuity-check mode auto meg-id icc LINK mep 1 peer 2", i,
                  2 * i + 1, 2 * i + 2);
         erps_err_t rc = erps_rt_exec(rt, line, NULL, NULL);
         snprintf(line, sizeof line, "erps ring R%u enable", i);
@@ -386,9 +387,10 @@ TEST(port_runtime_thread)
     memset(frame, 0, sizeof frame);
     frame[12] = 0x89;
     frame[13] = 0x02;
-    frame[15] = 40;
+    frame[17] = 70;
     nos.running = true;
     for (int i = 0; i < 100; i++) {
+        frame[15] = i & 2 ? 40 : 1; /* R-APS, CCM */
         CHECK_EQ(erps_rt_rx(rt, 1, frame, sizeof frame), ERPS_OK);
         CHECK_EQ(erps_rt_link(rt, 1, i & 1), ERPS_OK);
         CHECK_EQ(erps_rt_process(rt), ERPS_OK);

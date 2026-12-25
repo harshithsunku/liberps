@@ -40,6 +40,19 @@ struct nos {
     size_t last_len;
     char calls[4096]; /* in order, e.g. "up(R1) link(1) state(1,3) " */
 
+    /* its continuity check engine, for a platform with nos_add_asic() */
+    struct nos_cc {
+        erps_cc_session_t s;
+        bool active, rdi;
+        unsigned state;                  /* answer of cc_get() */
+        erps_time_t tx_at, loss_at;      /* used by test_cc_ring.c */
+    } cc[16];
+    unsigned cc_creates, cc_deletes, cc_gets, cc_rdis;
+    uint32_t cc_refuse_port;             /* + 1: cc_create() fails for this port; 99: for all */
+    bool cc_check_says_no, fail_cc_get, fail_cc_rdi;
+
+    /* called for every frame that the switch sends */
+    void (*sent)(struct nos *n, uint32_t port, const uint8_t *frame, size_t len);
     /* called inside every function that has a ring */
     void (*hook)(struct nos *n, const char *where, const erps_ring_t *ring);
 
@@ -70,6 +83,8 @@ static inline int nos_tx(void *ctx, uint32_t port, const uint8_t *frame, size_t 
     n->txs++;
     n->last_len = len < sizeof n->last_frame ? len : sizeof n->last_frame;
     memcpy(n->last_frame, frame, n->last_len);
+    if (n->sent && !n->fail_tx)
+        n->sent(n, port, frame, len);
     return n->fail_tx ? -1 : 0;
 }
 
@@ -243,6 +258,86 @@ static inline erps_platform_t nos_platform(void)
     return p;
 }
 
+static inline struct nos_cc *nos_cc(struct nos *n, uint32_t id)
+{
+    for (size_t i = 0; i < sizeof n->cc / sizeof n->cc[0]; i++)
+        if (n->cc[i].active && n->cc[i].s.id == id)
+            return &n->cc[i];
+    return NULL;
+}
+
+static inline int nos_cc_check(void *ctx, const erps_cc_session_t *s)
+{
+    const struct nos *n = ctx;
+    CHECK(s->id != 0 && s->ring != NULL);
+    return n->cc_check_says_no ? -1 : 0;
+}
+
+static inline int nos_cc_create(void *ctx, const erps_cc_session_t *s)
+{
+    struct nos *n = ctx;
+    nos_call(n, "cc+(%u) ", (unsigned)s->port);
+    CHECK(nos_cc(n, s->id) == NULL);
+    n->cc_creates++;
+    if (n->cc_refuse_port == s->port + 1u || n->cc_refuse_port == 99u)
+        return -1;
+    size_t i = 0;
+    while (n->cc[i].active)
+        REQUIRE(++i < sizeof n->cc / sizeof n->cc[0]);
+    memset(&n->cc[i], 0, sizeof n->cc[i]);
+    n->cc[i].s = *s;
+    n->cc[i].s.ring = NULL;
+    n->cc[i].active = true;
+    n->cc[i].state = ERPS_CC_PENDING;
+    n->cc[i].tx_at = n->now;
+    n->cc[i].loss_at = n->now + s->interval_us * 7u / 2u;
+    return 0;
+}
+
+static inline void nos_cc_delete(void *ctx, uint32_t id)
+{
+    struct nos *n = ctx;
+    struct nos_cc *c = nos_cc(n, id);
+    REQUIRE(c != NULL);
+    nos_call(n, "cc-(%u) ", (unsigned)c->s.port);
+    /* an event that comes now is too late and does no harm */
+    CHECK_EQ(erps_rt_cc_event(n->rt, id, ERPS_CC_LOC), ERPS_E_NOTFOUND);
+    n->cc_deletes++;
+    c->active = false;
+}
+
+static inline int nos_cc_set_rdi(void *ctx, uint32_t id, bool rdi)
+{
+    struct nos *n = ctx;
+    struct nos_cc *c = nos_cc(n, id);
+    REQUIRE(c != NULL);
+    n->cc_rdis++;
+    if (n->fail_cc_rdi)
+        return -1;
+    c->rdi = rdi;
+    return 0;
+}
+
+static inline int nos_cc_get(void *ctx, uint32_t id, unsigned *state)
+{
+    struct nos *n = ctx;
+    const struct nos_cc *c = nos_cc(n, id);
+    REQUIRE(c != NULL);
+    n->cc_gets++;
+    *state = c->state;
+    return n->fail_cc_get ? -1 : 0;
+}
+
+/* The switch can do the continuity check in hardware. */
+static inline void nos_add_asic(erps_platform_t *p)
+{
+    p->cc_check = nos_cc_check;
+    p->cc_create = nos_cc_create;
+    p->cc_delete = nos_cc_delete;
+    p->cc_set_rdi = nos_cc_set_rdi;
+    p->cc_get = nos_cc_get;
+}
+
 /* A new runtime on a new switch. @p NULL: everything in nos_platform(). Free with nos_end(). */
 static inline struct nos *nos_new(const erps_platform_t *p, const erps_rt_opts_t *opts)
 {
@@ -263,6 +358,8 @@ static inline void nos_end(struct nos *n)
     CHECK_EQ(erps_rt_destroy(n->rt), ERPS_OK);
     CHECK_EQ(n->closes, n->opens);
     CHECK_EQ(n->ups, n->downs);
+    for (size_t i = 0; i < sizeof n->cc / sizeof n->cc[0]; i++)
+        CHECK(!n->cc[i].active);
     free(n);
 }
 
@@ -319,6 +416,18 @@ static inline erps_ring_config_t nos_ring(const char *name, unsigned a, unsigned
     erps_vlans_add(&c.vlans, 11);
     c.enabled = true;
     return c;
+}
+
+/* Continuity check for both ports of @c. We are MEP 1 and the peer is MEP 2 on port 0, and the other way
+ * round on port 1, so that nodes can be put next to each other. */
+static inline void nos_ring_cc(erps_ring_config_t *c, erps_cc_mode_t mode)
+{
+    c->cc.mode = mode;
+    for (int p = 0; p < 2; p++) {
+        CHECK_EQ(erps_meg_id_icc("LINK", c->cc.port[p].meg_id), ERPS_OK);
+        c->cc.port[p].mep = (uint16_t)(1 + p);
+        c->cc.port[p].peer = (uint16_t)(2 - p);
+    }
 }
 
 static inline erps_err_t apply(struct nos *n, const erps_ring_config_t *c, unsigned flags)

@@ -71,11 +71,12 @@ UNAME_S   := $(shell uname -s)
 
 # ---- sources --------------------------------------------------------------------------------
 CORE_SRC  := $(wildcard src/core/*.c)
+CC_SRC    := $(wildcard src/cc/*.c)
 RT_SRC    := $(wildcard src/rt/*.c src/rt/linux/*.c src/cli/*.c)
 SIM_SRC   := $(wildcard src/platform/sim/*.c)
 LINUX_SRC := $(wildcard src/platform/linux/*.c)
 
-LIB_SRC   := $(CORE_SRC) $(RT_SRC)
+LIB_SRC   := $(CORE_SRC) $(CC_SRC) $(RT_SRC)
 LIB_OBJ   := $(LIB_SRC:%.c=$(BUILD)/obj/%.o)
 SIM_OBJ   := $(SIM_SRC:%.c=$(BUILD)/obj/%.o)
 LINUX_OBJ := $(LINUX_SRC:%.c=$(BUILD)/obj/%.o)
@@ -236,6 +237,7 @@ cov:
 	@rm -rf build/gcc-cov
 	$(MAKE) --no-print-directory CC=gcc COV=1 test
 	@python3 -I tools/covsum.py build/gcc-cov src/core 95
+	@python3 -I tools/covsum.py build/gcc-cov src/cc 95
 	@python3 -I tools/covsum.py build/gcc-cov src/rt 90
 	@python3 -I tools/covsum.py build/gcc-cov src/cli 90
 

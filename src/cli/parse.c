@@ -206,3 +206,57 @@ bool cli_parse_shutdown(const char *s, erps_shutdown_t *out)
     }
     return false;
 }
+
+bool cli_parse_cc_mode(const char *s, erps_cc_mode_t *out)
+{
+    for (int i = ERPS_CC_OFF; i <= ERPS_CC_AUTO; i++) {
+        if (cli_is(s, erps_cc_mode_str((erps_cc_mode_t)i))) {
+            *out = (erps_cc_mode_t)i;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool cli_parse_cc_interval(const char *s, erps_cc_interval_t *out)
+{
+    for (int i = ERPS_CC_3_33MS; i <= ERPS_CC_10MIN; i++) {
+        if (cli_is(s, erps_cc_interval_str((erps_cc_interval_t)i))) {
+            *out = (erps_cc_interval_t)i;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool parse_hex_id(const char *s, uint8_t out[ERPS_MEG_ID_LEN])
+{
+    size_t n = 0;
+    ERPS_PORT_MEMSET(out, 0, ERPS_MEG_ID_LEN);
+    for (; *s; s += 2, n++) {
+        int hi = hex_digit(s[0]), lo = hi < 0 ? -1 : hex_digit(s[1]);
+        if (lo < 0 || n == ERPS_MEG_ID_LEN)
+            return false;
+        out[n] = (uint8_t)(hi * 16 + lo);
+    }
+    return n != 0;
+}
+
+bool cli_parse_meg_id(const char *format, const char *text, uint8_t out[ERPS_MEG_ID_LEN])
+{
+    if (cli_is(format, "icc"))
+        return erps_meg_id_icc(text, out) == ERPS_OK;
+    if (cli_is(format, "hex"))
+        return parse_hex_id(text, out);
+    if (!cli_is(format, "ieee"))
+        return false;
+    char domain[ERPS_MEG_ID_LEN] = "";
+    const char *slash = strchr(text, '/');
+    if (!slash)
+        return erps_meg_id_ieee(NULL, text, out) == ERPS_OK;
+    size_t n = (size_t)(slash - text);
+    if (n == 0 || n >= sizeof domain)
+        return false;
+    ERPS_PORT_MEMCPY(domain, text, n);
+    return erps_meg_id_ieee(domain, slash + 1, out) == ERPS_OK;
+}

@@ -142,7 +142,8 @@ void erps_port_default_log(int level, unsigned cat, const char *ring, const char
  *
  *   ERPS_PORT_THREAD_T                   a thread, for erps_rt_start()
  *   ERPS_PORT_THREAD_CREATE(t, fn, arg)  0 = done. fn is void (*)(void *). Choose stack (16 KB is
- *                                        enough: the library uses 10 KB, your platform functions the rest), priority and name here
+ *                                        enough: the library uses 10 KB, your platform functions
+ *                                        the rest), priority and name here
  *   ERPS_PORT_THREAD_JOIN(t)             wait until fn has returned
  *   ERPS_PORT_THREAD_ID_T, ERPS_PORT_THREAD_SELF(), ERPS_PORT_THREAD_SAME(a, b)
  *

@@ -182,6 +182,7 @@ const char *erps_event_str(erps_event_type_t t)
     case ERPS_EV_CMD_REJECTED: return "command-rejected";
     case ERPS_EV_SF: return "signal-fail";
     case ERPS_EV_PLATFORM_ERROR: return "platform-error";
+    case ERPS_EV_CC: return "continuity-check";
     case ERPS_EV_COUNT: break;
     }
     return "?";

@@ -3,9 +3,9 @@
  * The inbox: everything other threads hand to the ERPS thread.
  *
  * Frames are copied into two bounded queues. R-APS and CCM have one each, so a flood of one kind cannot
- * push out the other. Link states are not queued but kept as state, so they cannot be lost. A port of a
- * ring has a reserved place among them; if the platform can be asked for link states, only such ports
- * need one.
+ * push out the other. The states of links and of continuity checks in hardware are not queued but kept
+ * as state, so they cannot be lost. A port of a ring has a reserved place among them; if the platform can
+ * be asked for link states, only such ports need one.
  *
  * The lock is held for a copy of at most one frame. The ERPS thread is signalled after the unlock, and
  * only if it has not been signalled since it last looked.
@@ -179,23 +179,44 @@ static struct rt_port *port_find_or_add(erps_rt_t *rt, uint32_t port)
     return p;
 }
 
+bool rt_latch_set(erps_rt_t *rt, struct rt_latch *l, unsigned state, unsigned failures, erps_time_t when)
+{
+    unsigned failed = state & ~(unsigned)l->state & failures;
+    l->reports++;
+    if (state == l->state)
+        return false;
+    if (failed) {
+        if (!l->fell)
+            l->fell_at = when;
+        l->fell = (uint8_t)(l->fell | failed);
+    }
+    l->state = (uint8_t)state;
+    l->changed = true;
+    l->changed_at = when;
+    rt->in.states_changed = true;
+    return true;
+}
+
+static erps_time_t latch_time(const struct rt_latch *l)
+{
+    return l->fell ? l->fell_at : l->changed_at;
+}
+
+/* The state for the ERPS thread. If a failure is over already, it gets that first and the present state
+ * the next time. */
+static unsigned latch_take(struct rt_latch *l)
+{
+    unsigned state = (unsigned)l->state | l->fell;
+    l->changed = state != l->state;
+    l->fell = 0;
+    return state;
+}
+
 /* Lock held. True: something is new for the ERPS thread. */
 static bool port_set(erps_rt_t *rt, struct rt_port *p, unsigned reason, bool failed, erps_time_t when)
 {
-    uint8_t before = p->reasons;
-    p->reports++;
-    p->reasons = (uint8_t)(failed ? before | reason : before & ~reason);
-    if (p->reasons == before)
-        return false;
-    if (failed) {
-        if (!p->fell)
-            p->fell_at = when;
-        p->fell = (uint8_t)(p->fell | reason);
-    }
-    p->changed = true;
-    p->changed_at = when;
-    rt->in.ports_changed = true;
-    return true;
+    unsigned state = failed ? p->in.state | reason : p->in.state & ~reason;
+    return rt_latch_set(rt, &p->in, state, reason, when);
 }
 
 erps_err_t erps_rt_link(erps_rt_t *rt, uint32_t port, bool up)
@@ -229,33 +250,55 @@ erps_err_t erps_rt_sf(erps_rt_t *rt, uint32_t port, bool failed)
     return rc;
 }
 
-/* A port has up to two events: it failed (even if it works again now), and its present state. */
-bool rt_ports_next(erps_rt_t *rt, erps_time_t limit, struct rt_port_event *out)
+erps_err_t erps_rt_cc_event(erps_rt_t *rt, uint32_t id, unsigned state)
 {
-    struct rt_port *first = NULL;
+    if (!rt || (state & ~RT_CC_ALL) != 0u)
+        return ERPS_E_INVAL;
+    erps_time_t when = rt_now(rt);
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
-    if (rt->in.ports_changed) {
+    struct rt_cc *s = rt->in.cc;
+    while (s && (s->cfg.id != id || !s->hardware))
+        s = s->next;
+    erps_err_t rc = s ? ERPS_OK : ERPS_E_NOTFOUND;
+    rt->in.stale_cc_events += !s;
+    bool signal = s && rt_latch_set(rt, &s->in, state, ERPS_CC_SF_MASK, when) && rt_post(rt);
+    ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
+    if (signal)
+        rt_signal(rt);
+    return rc;
+}
+
+/* Each state gives up to two events: it failed (even if it works again now), and the present state. */
+bool rt_event_next(erps_rt_t *rt, erps_time_t limit, struct rt_event *out)
+{
+    struct rt_latch *first = NULL;
+    ERPS_PORT_MUTEX_LOCK(&rt->lock);
+    if (rt->in.states_changed) {
+        out->when = ERPS_TIME_NEVER;
         for (uint32_t i = 0; i < rt->in.n_ports; i++) {
             struct rt_port *p = &rt->in.ports[i];
-            erps_time_t when = p->fell ? p->fell_at : p->changed_at;
-            if (p->changed && (!first || when < out->when)) {
-                first = p;
-                out->when = when;
+            if (p->in.changed && latch_time(&p->in) < out->when) {
+                first = &p->in;
+                out->when = latch_time(first);
+                out->port = p->port;
+                out->cc = NULL;
             }
         }
-        rt->in.ports_changed = first != NULL;
+        for (struct rt_cc *s = rt->in.cc; s; s = s->next) {
+            if (s->in.changed && latch_time(&s->in) < out->when) {
+                first = &s->in;
+                out->when = latch_time(first);
+                out->port = s->cfg.port;
+                out->cc = s;
+            }
+        }
+        rt->in.states_changed = first != NULL;
     }
-    if (first && out->when > limit)
-        first = NULL;
-    if (first) {
-        out->port = first->port;
-        out->reasons = first->reasons | first->fell;
-        if (!first->fell || out->reasons == first->reasons)
-            first->changed = false;
-        first->fell = 0;
-    }
+    bool found = first && out->when <= limit;
+    if (found)
+        out->state = latch_take(first);
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
-    return first != NULL;
+    return found;
 }
 
 /* Ask the platform for the link state of @port, which has a place. A report that arrives in the meantime
@@ -264,7 +307,7 @@ static unsigned port_refresh(erps_rt_t *rt, uint32_t port, bool *known)
 {
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     struct rt_port *p = port_find(rt, port);
-    uint32_t reports = p ? p->reports : 0u;
+    uint32_t reports = p ? p->in.reports : 0u;
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     int up = 1;
     erps_time_t begin = rt_now(rt);
@@ -274,9 +317,9 @@ static unsigned port_refresh(erps_rt_t *rt, uint32_t port, bool *known)
     }
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     *known = up >= 0;
-    if (p && rt->p.port_link && up >= 0 && p->reports == reports)
+    if (p && rt->p.port_link && up >= 0 && p->in.reports == reports)
         (void)port_set(rt, p, ERPS_SF_LINK, up == 0, begin);
-    unsigned reasons = p ? p->reasons : 0u;
+    unsigned reasons = p ? p->in.state : 0u;
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     return reasons;
 }
@@ -284,7 +327,7 @@ static unsigned port_refresh(erps_rt_t *rt, uint32_t port, bool *known)
 /* Lock held. Drop a port that no ring uses, if its state can be asked for later. */
 static void port_forget(erps_rt_t *rt, struct rt_port *p)
 {
-    if (p->users == 0u && rt->p.port_link && (p->reasons & ERPS_SF_EXTERNAL) == 0u)
+    if (p->users == 0u && rt->p.port_link && (p->in.state & ERPS_SF_EXTERNAL) == 0u)
         *p = rt->in.ports[--rt->in.n_ports];
 }
 
@@ -293,8 +336,8 @@ erps_err_t rt_port_use(erps_rt_t *rt, uint32_t port, unsigned *reasons)
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     struct rt_port *p = port_find_or_add(rt, port);
     if (p && p->users++ == 0u) {
-        p->changed = false; /* what happened before does not concern the ring */
-        p->fell = 0;
+        p->in.changed = false; /* what happened before does not concern the ring */
+        p->in.fell = 0;
     }
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     if (!p)

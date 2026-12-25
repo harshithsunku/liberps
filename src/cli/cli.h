@@ -55,6 +55,10 @@ bool cli_parse_onoff(const char *s, bool *out);
 bool cli_parse_port(const char *s, erps_port_t *out);
 bool cli_parse_level(const char *s, erps_log_level_t *out);
 bool cli_parse_category(const char *s, uint32_t *out);
+bool cli_parse_cc_mode(const char *s, erps_cc_mode_t *out);
+bool cli_parse_cc_interval(const char *s, erps_cc_interval_t *out);
+/* icc <text>, ieee [<domain>/]<name>, hex <digits>: what erps_meg_id_format() writes. */
+bool cli_parse_meg_id(const char *format, const char *text, uint8_t out[ERPS_MEG_ID_LEN]);
 const char *cli_shutdown_str(erps_shutdown_t a);
 bool cli_parse_shutdown(const char *s, erps_shutdown_t *out);
 

@@ -98,10 +98,13 @@ erps_err_t cli_cmd_clear(struct cli *c, char **t, int n)
         erps_t *e = rt->rings[k]->e; /* both functions accept NULL */
         if (only && only != rt->rings[k])
             continue;
-        if (counters)
+        if (counters) {
             erps_clear_counters(e);
-        else
+            rt_cc_clear_counters(rt->rings[k]->cc[0]);
+            rt_cc_clear_counters(rt->rings[k]->cc[1]);
+        } else {
             erps_clear_history(e);
+        }
     }
     if (counters && !only)
         rt_clear_stats(rt);

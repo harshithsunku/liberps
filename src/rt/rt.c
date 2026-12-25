@@ -176,8 +176,11 @@ static void finish_calls(erps_rt_t *rt, struct rt_request *c, bool carry_out)
 
 static erps_time_t next_deadline(erps_rt_t *rt)
 {
-    erps_time_t t = erps_mgr_next_deadline(rt->mgr);
-    return t < rt->resync_at ? t : rt->resync_at;
+    const erps_time_t all[] = { erps_mgr_next_deadline(rt->mgr), rt->resync_at, rt->cc_at, rt->cc_get_at };
+    erps_time_t t = all[0];
+    for (size_t i = 1; i < sizeof all / sizeof all[0]; i++)
+        t = all[i] < t ? all[i] : t;
+    return t;
 }
 
 void rt_ask_again(erps_rt_t *rt)
@@ -221,26 +224,30 @@ static void look_again(erps_rt_t *rt)
 
 static void handle_inputs(erps_rt_t *rt, uint32_t raps_end, uint32_t ccm_end)
 {
-    /* The queues have a fixed end. Links can change again and again meanwhile, so count. */
-    uint32_t port_events = 2u * rt->in.max_ports;
+    /* The queues have a fixed end. States can change again and again meanwhile, so count. */
+    uint32_t events = 4u * rt->in.max_ports;
     for (;;) {
         const struct rt_frame *f = rt_queue_first(&rt->in.raps, raps_end);
         const struct rt_frame *c = rt_queue_first(&rt->in.ccm, ccm_end);
         erps_time_t next = f ? f->when : ERPS_TIME_NEVER;
         if (c && c->when < next)
             next = c->when;
-        struct rt_port_event ev;
-        if (port_events && rt_ports_next(rt, next, &ev)) {
-            if (--port_events == 0u)
+        struct rt_event ev;
+        if (events && rt_event_next(rt, next, &ev)) {
+            if (--events == 0u)
                 look_again(rt);
             advance(rt, ev.when);
-            rt_rings_port_event(rt, &ev);
+            if (ev.cc)
+                rt_cc_event(rt, ev.cc, ev.state);
+            else
+                rt_rings_port_event(rt, &ev);
             continue;
         }
         if (!f && !c)
             return;
         if (c && c->when == next) {
-            rt->ccm_unmatched++;
+            advance(rt, c->when);
+            rt_cc_rx(rt, c);
             rt_queue_drop_first(rt, &rt->in.ccm);
             continue;
         }
@@ -263,6 +270,7 @@ static void report_drops(erps_rt_t *rt, uint64_t drops)
 /* Everything that is due now. Returns false after erps_rt_quit(). */
 static bool step(erps_rt_t *rt)
 {
+    erps_time_t looked = rt_now(rt); /* what has arrived until now is in the queues */
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     rt->in.woken = false; /* whoever posts something from here on signals again */
     struct rt_request *calls = rt->in.calls;
@@ -275,13 +283,17 @@ static bool step(erps_rt_t *rt)
 
     rt->runs++;
     rt->busy = true;
-    if (lost_events || rt->resync_at <= rt_now(rt))
+    if (lost_events || rt->resync_at <= looked)
         resync(rt, lost_events);
+    if (lost_events || rt->cc_get_at <= looked)
+        rt_cc_refresh(rt);
     handle_inputs(rt, raps_end, ccm_end);
     erps_time_t now = rt_now(rt), due = erps_mgr_next_deadline(rt->mgr);
+    due = rt->cc_at < due ? rt->cc_at : due;
     if (due < now && now - due > rt->late_max_us)
         rt->late_max_us = now - due;
     advance(rt, now);
+    rt_cc_run(rt, looked);
     report_drops(rt, drops);
     rt->busy = false;
     finish_calls(rt, calls, true);
@@ -453,6 +465,7 @@ void rt_get_stats(erps_rt_t *rt, erps_rt_stats_t *out)
     out->rx_ccm_full = rt->in.ccm.full;
     out->rx_raps_peak = rt->in.raps.peak;
     out->rx_ccm_peak = rt->in.ccm.peak;
+    out->stale_cc_events = rt->in.stale_cc_events;
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     erps_mgr_unmatched_t um;
     erps_mgr_get_unmatched(rt->mgr, &um);
@@ -470,7 +483,7 @@ void rt_clear_stats(erps_rt_t *rt)
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     rt->in.raps.accepted = rt->in.raps.full = rt->in.ccm.accepted = rt->in.ccm.full = 0;
     rt->in.raps.peak = rt->in.ccm.peak = 0;
-    rt->in.rx_other = rt->in.rx_too_long = 0;
+    rt->in.rx_other = rt->in.rx_too_long = rt->in.stale_cc_events = 0;
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     rt->drops_reported = 0;
     rt->resyncs = rt->runs = rt->late_max_us = rt->call_max_us = rt->ccm_unmatched = 0;
@@ -546,7 +559,7 @@ erps_err_t erps_rt_create(const erps_platform_t *platform, void *ctx, const erps
     rt->keep_ports = o.keep_ports;
     rt->log_level = ERPS_LOG_NOTICE;
     rt->call_max_name = "";
-    rt->resync_at = ERPS_TIME_NEVER;
+    rt->resync_at = rt->cc_at = rt->cc_get_at = ERPS_TIME_NEVER;
     erps_err_t rc = rt_inbox_open(rt, size_or(o.rx_frames, DEFAULT_FRAMES, MAX_FRAMES),
                                   size_or(o.max_ports, DEFAULT_PORTS, MAX_PORTS));
     if (rc != ERPS_OK) {

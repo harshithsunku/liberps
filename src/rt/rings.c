@@ -9,18 +9,6 @@
 
 #define FIRST_RINGS 4u
 
-/* Write a reason and return @rc. */
-ERPS_PORT_PRINTF(4, 5) static erps_err_t refuse(char *err, size_t errlen, erps_err_t rc, const char *fmt, ...)
-{
-    if (err && errlen) {
-        va_list ap;
-        va_start(ap, fmt);
-        (void)ERPS_PORT_VSNPRINTF(err, errlen, fmt, ap);
-        va_end(ap);
-    }
-    return rc;
-}
-
 static void copy_name(char *dst, size_t size, const char *src)
 {
     (void)ERPS_PORT_SNPRINTF(dst, size, "%s", src);
@@ -113,7 +101,7 @@ static int shared_ports(const erps_config_t *a, const erps_config_t *b)
 }
 
 /* What every configuration must satisfy, also an incomplete one of a disabled ring. */
-static erps_err_t check_basic(const erps_ring_config_t *c, char *err, size_t errlen)
+static erps_err_t check_basic(const erps_rt_t *rt, const erps_ring_config_t *c, char *err, size_t errlen)
 {
     if (!erps_name_valid(c->cfg.name))
         return refuse(err, errlen, ERPS_E_INVAL,
@@ -130,8 +118,9 @@ static erps_err_t check_basic(const erps_ring_config_t *c, char *err, size_t err
         return refuse(err, errlen, ERPS_E_CONFIG, "protected VLANs must be 1..4094");
     if ((unsigned)c->shutdown > ERPS_SHUTDOWN_FORWARD)
         return refuse(err, errlen, ERPS_E_CONFIG, "invalid shutdown action");
-    if (c->cc.mode != ERPS_CC_OFF)
-        return refuse(err, errlen, ERPS_E_UNSUPPORTED, "continuity check is not supported yet");
+    erps_err_t rc = rt_cc_validate(rt, c, false, err, errlen);
+    if (rc != ERPS_OK)
+        return rc;
     return erps_config_validate_timers(&c->cfg, err, errlen);
 }
 
@@ -158,6 +147,14 @@ static erps_err_t check_against(const erps_ring_config_t *a, const erps_ring_con
     if (a->cfg.raps_vid == b->cfg.raps_vid && (shared == 2 || a->cfg.ring_id == b->cfg.ring_id))
         return refuse(err, errlen, ERPS_E_EXISTS, "R-APS VLAN %u is already used by ring %s%s",
                       a->cfg.raps_vid, b->cfg.name, shared == 2 ? "" : " with the same ring ID");
+    for (int i = 0; i < 4; i++) {
+        int pa = i / 2, pb = i % 2;
+        if (a->cfg.port[pa].handle != b->cfg.port[pb].handle)
+            continue;
+        erps_err_t rc = rt_cc_check_shared(a, pa, b, pb, err, errlen);
+        if (rc != ERPS_OK)
+            return rc;
+    }
     return ERPS_OK;
 }
 
@@ -217,6 +214,9 @@ static erps_err_t resolve(erps_rt_t *rt, const struct rt_ring *self, const erps_
     if (erps_vlans_has(&out->vlans, cfg->raps_vid))
         return refuse(err, errlen, ERPS_E_CONFIG, "R-APS VLAN %u must not be a protected VLAN",
                       cfg->raps_vid);
+    rc = rt_cc_validate(rt, out, true, err, errlen);
+    if (rc != ERPS_OK)
+        return rc;
     for (size_t i = 0; i < rt->n_rings; i++) {
         const struct rt_ring *o = rt->rings[i];
         if (o != self && o->e && (rc = check_against(out, &o->run, err, errlen)) != ERPS_OK)
@@ -230,10 +230,15 @@ static erps_err_t resolve(erps_rt_t *rt, const struct rt_ring *self, const erps_
 static void set_signal_fail(struct rt_ring *r, erps_port_t port)
 {
     (void)erps_set_signal_fail(r->e, port, r->reasons[port] != 0u, r->rt->now);
+    rt_cc_set_rdi(r->rt, r->cc[port], r->reasons[port] != 0u);
 }
 
 static void release_ports(struct rt_ring *r, int n)
 {
+    for (int p = 0; p < 2; p++) {
+        rt_cc_release(r->rt, r->cc[p]);
+        r->cc[p] = NULL;
+    }
     for (int p = 0; p < n; p++) {
         rt_port_release(r->rt, r->run.cfg.port[p].handle);
         r->reasons[p] = 0;
@@ -265,10 +270,12 @@ static erps_err_t ring_start(struct rt_ring *r, const erps_ring_config_t *n, cha
         rc = rt_port_use(rt, n->cfg.port[ports].handle, &r->reasons[ports]);
         ports += rc == ERPS_OK;
     }
-    erps_ops_t ops = core_ops();
     if (rc != ERPS_OK)
         (void)refuse(err, errlen, rc, "too many ports: see max_ports in erps_rt_opts_t");
-    else if ((rc = erps_mgr_add(rt->mgr, &r->run.cfg, &ops, r, &r->e)) != ERPS_OK)
+    for (int p = 0; p < 2 && rc == ERPS_OK; p++)
+        rc = rt_cc_open(r, (erps_port_t)p, &r->cc[p], err, errlen);
+    erps_ops_t ops = core_ops();
+    if (rc == ERPS_OK && (rc = erps_mgr_add(rt->mgr, &r->run.cfg, &ops, r, &r->e)) != ERPS_OK)
         (void)refuse(err, errlen, rc, "%s", erps_strerror(rc));
     if (rc != ERPS_OK) {
         r->e = NULL;
@@ -276,8 +283,11 @@ static erps_err_t ring_start(struct rt_ring *r, const erps_ring_config_t *n, cha
         (void)platform_down(r);
         return rc;
     }
-    set_signal_fail(r, ERPS_PORT0);
-    set_signal_fail(r, ERPS_PORT1);
+    for (int p = 0; p < 2; p++) {
+        if (r->cc[p] && r->cc[p]->signal_fail) /* it is shared and runs already */
+            r->reasons[p] |= ERPS_SF_CC;
+        set_signal_fail(r, (erps_port_t)p);
+    }
     (void)erps_start(r->e, rt->now); /* can only fail for a ring that runs already */
     return ERPS_OK;
 }
@@ -347,6 +357,8 @@ static const char *needs_restart(const struct rt_ring *r, const erps_ring_config
         return "failure of protocol";
     if (x->history_depth != y->history_depth)
         return "history";
+    if (!rt_cc_same_config(&r->run.cc, &n->cc))
+        return "continuity-check";
     return NULL;
 }
 
@@ -406,6 +418,7 @@ static erps_err_t change_running(struct rt_ring *r, const erps_ring_config_t *n,
     run->log_level = c->log_level;
     run->debug = c->debug;
     r->run.shutdown = n->shutdown;
+    r->run.cc = n->cc;
     return ERPS_OK;
 }
 
@@ -488,7 +501,7 @@ erps_err_t rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsigned fl
 {
     if (err && errlen)
         err[0] = '\0';
-    erps_err_t rc = check_basic(c, err, errlen);
+    erps_err_t rc = check_basic(rt, c, err, errlen);
     if (rc != ERPS_OK)
         return rc;
     struct rt_ring *r = rt_ring_find(rt, c->cfg.name);
@@ -544,17 +557,42 @@ erps_err_t rt_rings_close(erps_rt_t *rt)
 
 /* ---- signal fail ------------------------------------------------------------------------------------- */
 
-void rt_rings_port_event(erps_rt_t *rt, const struct rt_port_event *ev)
+void rt_rings_port_event(erps_rt_t *rt, const struct rt_event *ev)
 {
     for (size_t i = 0; i < rt->n_rings; i++) {
         struct rt_ring *r = rt->rings[i];
         for (int p = 0; r->e && p < 2; p++) {
             if (r->run.cfg.port[p].handle != ev->port)
                 continue;
-            r->reasons[p] = (r->reasons[p] & ERPS_SF_CC) | ev->reasons;
+            r->reasons[p] = (r->reasons[p] & ERPS_SF_CC) | ev->state;
             set_signal_fail(r, (erps_port_t)p);
         }
     }
+}
+
+static void cc_event(struct rt_ring *r, erps_port_t p, const struct rt_cc *s)
+{
+    bool before = (r->reasons[p] & ERPS_SF_CC) != 0u;
+    r->reasons[p] = (r->reasons[p] & ~ERPS_SF_CC) | (s->signal_fail ? ERPS_SF_CC : 0u);
+    set_signal_fail(r, p);
+    char text[96];
+    (void)erps_cc_state_format(s->state, text, sizeof text);
+    rt_log(r->rt, before == s->signal_fail ? ERPS_LOG_INFO : ERPS_LOG_NOTICE, ERPS_CAT_CC, r->run.cfg.name,
+           "port %d: continuity check: %s%s", (int)p, text, s->signal_fail ? " (signal fail)" : "");
+    erps_event_t ev = erps__event(ERPS_EV_CC);
+    ev.time = r->rt->now;
+    ev.u.cc.port = p;
+    ev.u.cc.state = s->state;
+    ev.u.cc.signal_fail = s->signal_fail;
+    op_notify(r, &ev);
+}
+
+void rt_rings_cc_event(erps_rt_t *rt, const struct rt_cc *s)
+{
+    for (size_t i = 0; i < rt->n_rings; i++)
+        for (int p = 0; rt->rings[i]->e && p < 2; p++)
+            if (rt->rings[i]->cc[p] == s)
+                cc_event(rt->rings[i], (erps_port_t)p, s);
 }
 
 /* ---- status ---------------------------------------------------------------------------------------------- */
@@ -569,6 +607,8 @@ void rt_ring_get_status(const struct rt_ring *r, erps_ring_status_t *out)
     (void)erps_get_counters(r->e, &out->counters);
     out->sf_reasons[0] = r->reasons[0];
     out->sf_reasons[1] = r->reasons[1];
+    rt_cc_get_status(r->cc[0], &out->cc[0]);
+    rt_cc_get_status(r->cc[1], &out->cc[1]);
 }
 
 const char *rt_port_name(const erps_rt_t *rt, uint32_t port)

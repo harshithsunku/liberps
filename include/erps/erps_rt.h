@@ -127,8 +127,8 @@ typedef struct {
  *
  * Order of the calls. A ring starts: port_lookup, system_mac, ring_up, port_link, cc_create for port 0
  * and 1, then set_port_state and the rest as the protocol needs them. It ends: set_port_state for each port
- * that is not yet as erps_shutdown_t says, cc_delete, ring_down. A restart is an end, always with both ports blocked, and a
- * start.
+ * that is not yet as erps_shutdown_t says, cc_delete, ring_down. A restart is an end, always with both
+ * ports blocked, and a start.
  */
 typedef struct {
     uint32_t abi;   /**< ERPS_PLATFORM_ABI */
@@ -284,7 +284,8 @@ ERPS_API erps_time_t erps_rt_next_deadline(erps_rt_t *rt);
  * A frame received on @p port: Ethernet header with the VLAN tag, if there was one, no FCS. Pass
  * everything with EtherType 0x8902. The frame is copied. ERPS_OK: it is in the queue; whether it belongs
  * to a ring is found out later (see raps_unmatched in erps_rt_stats_t). ERPS_E_DROPPED: neither R-APS nor
- * CCM, or an R-APS longer than 240 octets (ERPS_PORT_FRAME_MAX when the library was built). ERPS_E_NOSPACE: the queue is full.
+ * CCM, or an R-APS longer than 240 octets (ERPS_PORT_FRAME_MAX when the library was built).
+ * ERPS_E_NOSPACE: the queue is full.
  * All are counted.
  */
 ERPS_API erps_err_t erps_rt_rx(erps_rt_t *rt, uint32_t port, const uint8_t *frame, size_t len);

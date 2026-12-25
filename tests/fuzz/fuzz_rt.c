@@ -5,6 +5,7 @@
  *   - a ring port opens only while the hardware has confirmed every block that the ring wants
  *   - when failures end, the hardware soon has what the ring wants
  *   - a ring that has ended with the setting "block" leaves both ports blocked
+ *   - every continuity check session in hardware is deleted once, and a silent peer is a signal fail
  */
 #include "erps/erps_pdu.h"
 #include "erps/erps_rt.h"
@@ -20,10 +21,13 @@ enum { RINGS = 3, PORTS = 8 };
 
 static struct {
     erps_time_t now;
-    unsigned fail_state, fail_up, fail_other; /* the next calls */
+    unsigned fail_state, fail_up, fail_other, fail_cc; /* the next calls */
     unsigned hw[RINGS][PORTS];                /* ERPS_BLOCK_* in the hardware */
     const erps_ring_t *ring[RINGS];           /* running */
     int link[PORTS];
+    uint32_t cc[2 * RINGS]; /* sessions in hardware */
+    uint32_t cc_last;
+    unsigned cc_state;
     erps_rt_t *rt;
 } f;
 
@@ -126,6 +130,51 @@ static void f_log(void *ctx, const erps_log_record_t *rec)
     (void)ctx, (void)rec;
 }
 
+static uint32_t *f_session(uint32_t id)
+{
+    for (int i = 0; i < 2 * RINGS; i++)
+        if (f.cc[i] == id)
+            return &f.cc[i];
+    abort();
+}
+
+static int f_cc_create(void *ctx, const erps_cc_session_t *s)
+{
+    (void)ctx;
+    if (s->id <= f.cc_last || s->port >= PORTS || !s->interval_us)
+        abort();
+    f.cc_last = s->id;
+    if (erps_rt_cc_event(f.rt, s->id, f.cc_state) != ERPS_OK) /* before this function returns */
+        abort();
+    if (fails(&f.fail_cc))
+        return -1;
+    *f_session(0) = s->id;
+    return 0;
+}
+
+static void f_cc_delete(void *ctx, uint32_t id)
+{
+    (void)ctx;
+    *f_session(id) = 0;
+    if (erps_rt_cc_event(f.rt, id, 0) != ERPS_E_NOTFOUND)
+        abort();
+}
+
+static int f_cc_rdi(void *ctx, uint32_t id, bool rdi)
+{
+    (void)ctx, (void)rdi;
+    (void)f_session(id);
+    return fails(&f.fail_cc) ? -1 : 0;
+}
+
+static int f_cc_get(void *ctx, uint32_t id, unsigned *state)
+{
+    (void)ctx;
+    (void)f_session(id);
+    *state = f.cc_state;
+    return fails(&f.fail_cc) ? -1 : 0;
+}
+
 /* Bytes of the input, 0 when it has ended. */
 struct input {
     const uint8_t *p, *end;
@@ -158,6 +207,38 @@ static void make_ring(struct input *in, erps_ring_config_t *c, int number)
     c->shutdown = d >> 7 ? ERPS_SHUTDOWN_KEEP : ERPS_SHUTDOWN_BLOCK;
     c->enabled = b >> 7 == 0;
     erps_vlans_add(&c->vlans, 10u + (unsigned)number);
+    uint8_t e = next(in);
+    c->cc.mode = (erps_cc_mode_t)(e & 3);
+    for (int p = 0; p < 2; p++) {
+        c->cc.port[p].meg_id[0] = 1;
+        c->cc.port[p].mep = 1;
+        c->cc.port[p].peer = 2;
+        c->cc.port[p].interval = (erps_cc_interval_t)(1 + ((e >> 2) & 3));
+        c->cc.port[p].level = (e >> 4) & 1;
+        c->cc.port[p].vid = e >> 7 ? 200 : 0;
+    }
+}
+
+/* A CCM that is right or nearly so. */
+static void send_ccm(struct input *in, uint8_t arg)
+{
+    uint8_t frame[93] = { 0 }, a = next(in);
+    size_t n = 12;
+    if (a >> 7) {
+        frame[n] = 0x81;
+        frame[n + 2] = 0xE0;
+        frame[n + 3] = 200;
+        n += 4;
+    }
+    frame[n] = 0x89;
+    frame[n + 1] = 0x02;
+    frame[n + 2] = (uint8_t)((a & 3) << 5);
+    frame[n + 3] = 1;
+    frame[n + 4] = (uint8_t)((a & 4) << 5 | (1 + ((a >> 3) & 3)));
+    frame[n + 5] = 70;
+    frame[n + 11] = a & 0x20 ? 1 : 2;
+    frame[n + 12] = a & 0x40 ? 9 : 1;
+    (void)erps_rt_rx(f.rt, arg % PORTS, frame, arg & 0x40 ? n + 77 : n + 30);
 }
 
 static void send_frame(struct input *in)
@@ -192,11 +273,30 @@ static void check_hardware(void)
                 abort();
 }
 
+/* All peers have been silent for longer than any session here waits. */
+static void check_silence(void)
+{
+    for (int r = 0; r < RINGS; r++) {
+        erps_ring_status_t st;
+        if (!f.ring[r])
+            continue;
+        if (erps_rt_ring_status(f.rt, f.ring[r]->config->cfg.name, &st) != ERPS_OK)
+            abort();
+        for (int p = 0; p < 2; p++) {
+            bool runs = st.cc[p].runs_in != ERPS_CC_OFF, failed = (st.sf_reasons[p] & ERPS_SF_CC) != 0;
+            if (failed != runs || st.cc[p].signal_fail != failed)
+                abort();
+        }
+    }
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     static const erps_platform_t p = { .abi = ERPS_PLATFORM_ABI, .tx = f_tx, .set_port_state = f_state,
                                        .flush_fdb = f_flush, .ring_up = f_up, .ring_down = f_down,
-                                       .port_link = f_link, .notify = f_notify, .log = f_log, .now = f_now };
+                                       .port_link = f_link, .cc_create = f_cc_create,
+                                       .cc_delete = f_cc_delete, .cc_set_rdi = f_cc_rdi, .cc_get = f_cc_get,
+                                       .notify = f_notify, .log = f_log, .now = f_now };
     static const erps_rt_opts_t o = { .rx_frames = 4, .max_ports = 6, .log_entries = 4 };
     struct input in = { data, data + size };
     memset(&f, 0, sizeof f);
@@ -209,7 +309,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         uint8_t op = next(&in), arg = next(&in);
         char name[4] = { 'R', (char)('0' + arg % RINGS), '\0' };
         erps_ring_config_t c;
-        switch (op % 12) {
+        switch (op % 16) {
         case 0:
         case 1:
             send_frame(&in);
@@ -244,6 +344,17 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             f.fail_up = (arg >> 3) & 1u;
             f.fail_other = arg >> 4;
             break;
+        case 11:
+        case 12:
+            send_ccm(&in, arg);
+            break;
+        case 13:
+            f.cc_state = arg;
+            f.fail_cc = next(&in) & 3u;
+            break;
+        case 14:
+            (void)erps_rt_cc_event(f.rt, f.cc[arg % (2 * RINGS)], next(&in));
+            break;
         default:
             f.link[arg % PORTS] = (int)(arg >> 6) - 1;
             erps_rt_resync(f.rt);
@@ -254,12 +365,14 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         if (erps_rt_process(f.rt) != ERPS_OK)
             abort();
     }
-    f.fail_state = f.fail_up = f.fail_other = 0;
-    for (int i = 0; i < 4; i++) {
+    f.fail_state = f.fail_up = f.fail_other = f.fail_cc = 0;
+    f.cc_state = ERPS_CC_PENDING; /* no peer says anything any more */
+    for (int i = 0; i < 80; i++) {
         (void)erps_rt_process(f.rt);
         f.now += ERPS_MSEC(110);
     }
     check_hardware();
+    check_silence();
     erps_shutdown_t action[RINGS] = { ERPS_SHUTDOWN_KEEP, ERPS_SHUTDOWN_KEEP, ERPS_SHUTDOWN_KEEP };
     uint32_t port[RINGS][2] = { { 0 } };
     for (int r = 0; r < RINGS; r++) {
@@ -271,6 +384,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     }
     if (erps_rt_destroy(f.rt) != ERPS_OK)
         abort();
+    for (int i = 0; i < 2 * RINGS; i++)
+        if (f.cc[i])
+            abort();
     for (int r = 0; r < RINGS; r++)
         if (f.ring[r] ||
             (action[r] == ERPS_SHUTDOWN_BLOCK && !(f.hw[r][port[r][0]] & f.hw[r][port[r][1]] & ERPS_BLOCK_TRAFFIC)))

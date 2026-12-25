@@ -223,6 +223,79 @@ static void *ask_until_nobody_answers(void *arg)
     return NULL;
 }
 
+/* Events of the ASIC from other threads, for sessions that come and go. */
+static void *cc_events(void *arg)
+{
+    struct shared *s = arg;
+    while (!stopped(s)) {
+        uint32_t id = 1u + (uint32_t)(s->done % 64u);
+        erps_err_t rc = erps_rt_cc_event(s->n->rt, id, s->done & 1u ? ERPS_CC_LOC : 0u);
+        CHECK(rc == ERPS_OK || rc == ERPS_E_NOTFOUND);
+        s->refused += rc != ERPS_OK;
+        s->done++;
+    }
+    return NULL;
+}
+
+static void *cc_configure(void *arg)
+{
+    struct shared *s = arg;
+    while (!stopped(s)) {
+        erps_ring_config_t c = nos_ring("T1", 10, 11);
+        nos_ring_cc(&c, s->done & 1u ? ERPS_CC_AUTO : ERPS_CC_SOFTWARE);
+        CHECK_EQ(erps_rt_ring_apply(s->n->rt, &c, 0, NULL, 0), ERPS_OK);
+        CHECK_EQ(erps_rt_ring_delete(s->n->rt, "T1"), ERPS_OK);
+        s->done++;
+    }
+    return NULL;
+}
+
+TEST(thread_continuity_check_events)
+{
+    enum { THREADS = 4 };
+    void *(*const job[THREADS])(void *) = { cc_events, cc_events, cc_configure, send_frames };
+    erps_platform_t p = nos_platform();
+    nos_add_asic(&p);
+    p.now = NULL;
+    p.cc_get = NULL;
+    struct nos *n = nos_new(&p, NULL);
+    erps_ring_config_t c = nos_ring("R1", 1, 2);
+    nos_ring_cc(&c, ERPS_CC_HARDWARE);
+    REQUIRE(apply(n, &c, 0) == ERPS_OK);
+    REQUIRE(erps_rt_start(n->rt) == ERPS_OK);
+    static struct shared s[THREADS];
+    pthread_t t[THREADS];
+    for (int i = 0; i < THREADS; i++) {
+        memset(&s[i], 0, sizeof s[i]);
+        s[i].n = n;
+        s[i].id = i;
+        pthread_mutex_init(&s[i].lock, NULL);
+        REQUIRE(pthread_create(&t[i], NULL, job[i], &s[i]) == 0);
+    }
+    sleep_ms(300);
+    for (int i = 0; i < THREADS; i++) {
+        pthread_mutex_lock(&s[i].lock);
+        s[i].stop = true;
+        pthread_mutex_unlock(&s[i].lock);
+    }
+    for (int i = 0; i < THREADS; i++) {
+        pthread_join(t[i], NULL);
+        CHECK(s[i].done > 0);
+        pthread_mutex_destroy(&s[i].lock);
+    }
+    /* the last word counts */
+    erps_ring_status_t st = status(n, "R1");
+    CHECK_EQ(erps_rt_cc_event(n->rt, st.cc[0].id, 0), ERPS_OK);
+    CHECK_EQ(erps_rt_cc_event(n->rt, st.cc[1].id, ERPS_CC_LOC), ERPS_OK);
+    for (int i = 0; i < 1000 && (st.cc[0].state != 0 || st.cc[1].state != ERPS_CC_LOC); i++) {
+        sleep_ms(5);
+        st = status(n, "R1");
+    }
+    CHECK_EQ(st.sf_reasons[0], 0);
+    CHECK_EQ(st.sf_reasons[1], ERPS_SF_CC);
+    nos_end(n);
+}
+
 TEST(thread_waiting_calls_end_with_the_runtime)
 {
     for (int round = 0; round < 20; round++) {

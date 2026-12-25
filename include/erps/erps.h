@@ -318,6 +318,7 @@ typedef enum {
     ERPS_EV_CMD_REJECTED,     /**< operator command rejected */
     ERPS_EV_SF,               /**< local SF declared / cleared (after hold-off) */
     ERPS_EV_PLATFORM_ERROR,   /**< a platform callback failed */
+    ERPS_EV_CC,               /**< state of the continuity check changed (runtime only, erps_rt.h) */
     ERPS_EV_COUNT
 } erps_event_type_t;
 
@@ -331,6 +332,7 @@ typedef struct {
         struct { erps_cmd_t cmd; erps_port_t port; erps_reject_t reason; } reject;
         struct { erps_port_t port; bool sf; } sf;
         struct { const char *op; int rc; erps_port_t port; } platform;
+        struct { erps_port_t port; unsigned state; bool signal_fail; } cc; /**< state: ERPS_CC_* */
     } u;
 } erps_event_t;
 

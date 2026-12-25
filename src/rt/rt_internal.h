@@ -5,6 +5,7 @@
  *   rt.c            create, destroy, run, process; synchronous calls from other threads
  *   inbox.c         what other threads leave for the ERPS thread: frames, link states, wake-up
  *   rings.c         ring table: apply, enable, disable, signal fail, status
+ *   cc.c            continuity check: sessions in software (../cc/) or in hardware
  *   log.c           messages: output and the log kept for "show erps log"
  *   port_posix.c    defaults of the operating system macros
  *   linux/loop.c    waiting in epoll;  linux/ctl.c  control socket;  linux/main.c  erps_main()
@@ -18,6 +19,7 @@
 #define ERPS_RT_INTERNAL_H
 
 #define ERPS_PORT_USE_OS 1
+#include "cc/cc_internal.h"
 #include "core/erps_internal.h"
 #include "erps/erps_mgr.h"
 #include "erps/erps_rt.h"
@@ -45,23 +47,53 @@ struct rt_queue {
     uint64_t accepted, full;
 };
 
-/* State of a port as the other threads report it. A failure is latched in fell until the ERPS thread
- * has seen it, so a short one is not lost, and the times are kept for the hold-off timer. */
-struct rt_port {
-    uint32_t port;
-    uint32_t users;   /* ring ports that are this port */
+/* A state as the other threads report it. A failure is latched in fell until the ERPS thread has seen it,
+ * so a short one is not lost, and the times are kept for the hold-off timer. */
+struct rt_latch {
     uint32_t reports; /* how many, to find out whether one came in between */
-    uint8_t reasons;  /* ERPS_SF_LINK, ERPS_SF_EXTERNAL: present state */
-    uint8_t fell;     /* the same bits: raised since the last look */
+    uint8_t state;    /* present state, a bit mask */
+    uint8_t fell;     /* the same bits: failures since the last look */
     bool changed;
     erps_time_t fell_at;    /* the first of them */
     erps_time_t changed_at; /* last change */
 };
 
-struct rt_port_event {
+struct rt_port {
+    uint32_t port;
+    uint32_t users;     /* ring ports that are this port */
+    struct rt_latch in; /* ERPS_SF_LINK, ERPS_SF_EXTERNAL */
+};
+
+#define RT_CC_ALL 0xFFu   /* every ERPS_CC_* bit */
+#define RT_CC_WRONG 0x3Eu /* every ERPS_CC_WRONG_* bit */
+
+/* A continuity check session. The ring ports with the same MEPs share it. */
+struct rt_cc {
+    struct rt_cc *next;    /* the list changes under the lock; the ERPS thread reads it without */
+    erps_cc_session_t cfg; /* without cfg.ring */
+    bool hardware;         /* written under the lock */
+    struct rt_latch in;    /* under lock; hardware: ERPS_CC_* as reported */
+
+    unsigned users;
+    unsigned state; /* ERPS_CC_* */
+    bool signal_fail;
+    erps_time_t since;
+    uint64_t failures;
+    /* hardware */
+    bool rdi, rdi_done; /* wanted; what the hardware has */
+    bool get_failed;
+    erps_time_t pending_until; /* then it counts as failed */
+    /* software */
+    struct erps_mep mep;
+    uint64_t tx, tx_errors;
+};
+
+/* A change of a port (cc == NULL) or of a session in hardware. */
+struct rt_event {
     erps_time_t when;
     uint32_t port;
-    unsigned reasons; /* new state */
+    struct rt_cc *cc;
+    unsigned state; /* new state */
 };
 
 /* A synchronous call, on the stack of the caller. */
@@ -83,6 +115,7 @@ struct rt_ring {
     erps_ring_t pub;        /* the view of the platform; pub.config == &run */
     erps_t *e;              /* NULL while disabled */
     unsigned reasons[2];    /* ERPS_SF_* per ring port */
+    struct rt_cc *cc[2];    /* NULL: no continuity check */
 };
 
 struct rt_log_entry {
@@ -115,7 +148,8 @@ struct erps_rt {
         struct rt_queue raps, ccm;
         struct rt_port *ports;
         uint32_t n_ports, max_ports;
-        bool ports_changed;
+        struct rt_cc *cc;
+        bool states_changed; /* of a port or a session */
         bool resync;
         bool quit;
         bool woken;  /* the ERPS thread has been signalled, or is awake and will look again */
@@ -124,7 +158,7 @@ struct erps_rt {
         unsigned own_calls;          /* calls that it is carrying out itself */
         bool wanted;                 /* another thread waits for the end of these to become the owner */
         struct rt_request *calls, *last_call;
-        uint64_t rx_other, rx_too_long;
+        uint64_t rx_other, rx_too_long, stale_cc_events;
     } in;
 
     /* ERPS thread only */
@@ -142,6 +176,10 @@ struct erps_rt {
     uint32_t log_size;
     uint64_t log_next; /* number of messages so far */
     struct rt_monitor *monitors;
+
+    uint32_t last_cc_id;
+    erps_time_t cc_at;     /* the next thing to do for a session */
+    erps_time_t cc_get_at; /* ask the hardware for the state of its sessions */
 
     erps_time_t resync_at; /* ask again for link states that were unknown */
     unsigned resync_tries;
@@ -170,6 +208,19 @@ void rt_call_end(erps_rt_t *rt, const char *name, erps_time_t begin);
 /* A link state is unknown: ask again soon. */
 void rt_ask_again(erps_rt_t *rt);
 
+/* Write a reason and return @rc. */
+ERPS_PORT_PRINTF(4, 5) static inline erps_err_t refuse(char *err, size_t errlen, erps_err_t rc,
+                                                      const char *fmt, ...)
+{
+    if (err && errlen) {
+        va_list ap;
+        va_start(ap, fmt);
+        (void)ERPS_PORT_VSNPRINTF(err, errlen, fmt, ap);
+        va_end(ap);
+    }
+    return rc;
+}
+
 /* ---- inbox.c --------------------------------------------------------------------------------- */
 erps_err_t rt_inbox_open(erps_rt_t *rt, uint32_t frames, uint32_t max_ports);
 void rt_inbox_close(erps_rt_t *rt);
@@ -179,12 +230,14 @@ void rt_signal(erps_rt_t *rt);
 void rt_awake(erps_rt_t *rt);
 const struct rt_frame *rt_queue_first(const struct rt_queue *q, uint32_t end);
 void rt_queue_drop_first(erps_rt_t *rt, struct rt_queue *q);
-/* The earliest change of a port that is not later than @limit, or false. */
-bool rt_ports_next(erps_rt_t *rt, erps_time_t limit, struct rt_port_event *out);
+/* Lock held. New state; the bits of @failures in it are latched. True: something is new. */
+bool rt_latch_set(erps_rt_t *rt, struct rt_latch *l, unsigned state, unsigned failures, erps_time_t when);
+/* The earliest change of a state that is not later than @limit, or false. */
+bool rt_event_next(erps_rt_t *rt, erps_time_t limit, struct rt_event *out);
 /* A ring port starts to use @port: reserve its place and find out its present ERPS_SF_*. */
 erps_err_t rt_port_use(erps_rt_t *rt, uint32_t port, unsigned *reasons);
 void rt_port_release(erps_rt_t *rt, uint32_t port);
-/* Ask port_link() for all ports of rings. rt_ports_next() returns those with news. False: some answers
+/* Ask port_link() for all ports of rings. rt_event_next() returns those with news. False: some answers
  * were "unknown". */
 bool rt_ports_refresh(erps_rt_t *rt);
 
@@ -194,7 +247,9 @@ erps_err_t rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsigned fl
                          size_t errlen);
 erps_err_t rt_ring_remove(erps_rt_t *rt, struct rt_ring *r, char *err, size_t errlen);
 erps_err_t rt_rings_close(erps_rt_t *rt);
-void rt_rings_port_event(erps_rt_t *rt, const struct rt_port_event *ev);
+void rt_rings_port_event(erps_rt_t *rt, const struct rt_event *ev);
+/* The state of session @s has changed. */
+void rt_rings_cc_event(erps_rt_t *rt, const struct rt_cc *s);
 void rt_ring_get_status(const struct rt_ring *r, erps_ring_status_t *out);
 void rt_get_stats(erps_rt_t *rt, erps_rt_stats_t *out);
 void rt_clear_stats(erps_rt_t *rt);
@@ -202,6 +257,27 @@ void rt_clear_stats(erps_rt_t *rt);
 const char *rt_port_name(const erps_rt_t *rt, uint32_t port);
 /* erps_strerror() with a full sentence for the errors of rt_call(). */
 const char *rt_strerror(erps_err_t rc);
+
+/* ---- cc.c ------------------------------------------------------------------------------------ */
+/* Check the settings of ring @c, which are complete if @all. */
+erps_err_t rt_cc_validate(const erps_rt_t *rt, const erps_ring_config_t *c, bool all, char *err,
+                          size_t errlen);
+bool rt_cc_same_config(const erps_cc_config_t *a, const erps_cc_config_t *b);
+/* Port @pa of ring @a and port @pb of ring @b are the same port: can both rings run? */
+erps_err_t rt_cc_check_shared(const erps_ring_config_t *a, int pa, const erps_ring_config_t *b, int pb, char *err,
+                              size_t errlen);
+/* The session for port @p of ring @r, which starts: *out = NULL if it has none. */
+erps_err_t rt_cc_open(struct rt_ring *r, erps_port_t p, struct rt_cc **out, char *err, size_t errlen);
+void rt_cc_release(erps_rt_t *rt, struct rt_cc *s); /* s may be NULL */
+void rt_cc_rx(erps_rt_t *rt, const struct rt_frame *f);
+void rt_cc_event(erps_rt_t *rt, struct rt_cc *s, unsigned state);
+/* Timers and transmission. All frames that arrived until @looked have been handled. */
+void rt_cc_run(erps_rt_t *rt, erps_time_t looked);
+/* Read the states from the hardware. */
+void rt_cc_refresh(erps_rt_t *rt);
+void rt_cc_set_rdi(erps_rt_t *rt, struct rt_cc *s, bool rdi); /* s may be NULL */
+void rt_cc_get_status(const struct rt_cc *s, erps_cc_status_t *out); /* s may be NULL */
+void rt_cc_clear_counters(struct rt_cc *s); /* s may be NULL */
 
 /* ---- log.c ----------------------------------------------------------------------------------- */
 erps_err_t rt_log_open(erps_rt_t *rt, uint32_t entries);

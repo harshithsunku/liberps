@@ -31,7 +31,8 @@ enum key {
     KEY_FOP_TO,
     KEY_FOP_TIMEOUT,
     KEY_RELAXED,
-    KEY_SHUTDOWN
+    KEY_SHUTDOWN,
+    KEY_CC
 };
 
 enum value { NONE, NUMBER, DURATION, ONOFF, TEXT };
@@ -67,6 +68,7 @@ static const struct keyword {
     { "fop-timeout", KEY_FOP_TIMEOUT, DURATION, 0, 0 },
     { "relaxed-timers", KEY_RELAXED, ONOFF, 0, 0 },
     { "shutdown-action", KEY_SHUTDOWN, TEXT, 0, 0 },
+    { "continuity-check", KEY_CC, NONE, 0, 0 },
 };
 
 static const struct keyword *find_keyword(const char *word)
@@ -156,6 +158,85 @@ static erps_err_t set_text(struct cli *c, erps_ring_config_t *r, const struct ke
     }
 }
 
+/* ---- continuity-check ... ------------------------------------------------------------------------------- */
+
+/* One setting, t[0], of the port @p. Returns the number of words used, or 0 after a message. */
+static int set_cc_port(struct cli *c, erps_cc_port_config_t *p, char **t, int n)
+{
+    static const struct {
+        const char *word, *values;
+    } words[] = { { "interval", "3.33ms, 10ms, 100ms, 1s, 10s, 1min or 10min" },
+                  { "level", "0..7" },
+                  { "vlan", "1..4094 or untagged" },
+                  { "priority", "0..7" },
+                  { "mep", "1..8191" },
+                  { "peer", "1..8191" },
+                  { "meg-id", "icc <1-13 letters or digits>, ieee [<domain>/]<name>, or hex <digits>" } };
+    enum { INTERVAL, LEVEL, VLAN, PRIORITY, MEP, PEER, MEG_ID, COUNT };
+    int k = 0;
+    while (k < COUNT && !cli_is(t[0], words[k].word))
+        k++;
+    if (k == COUNT) {
+        (void)cli_fail(c, ERPS_E_INVAL, "continuity-check: unknown keyword '%s' (try 'help')", t[0]);
+        return 0;
+    }
+    uint32_t v = 0;
+    const char *text = n > 1 ? t[1] : NULL;
+    bool ok = false;
+    switch (k) {
+    case INTERVAL: ok = cli_parse_cc_interval(text, &p->interval); break;
+    case LEVEL: ok = cli_parse_uint(text, 0, 7, &v); break;
+    case VLAN: ok = cli_is(text, "untagged") || cli_parse_uint(text, 1, 4094, &v); break;
+    case PRIORITY: ok = cli_parse_uint(text, 0, 7, &v); break;
+    case MEG_ID: ok = n > 2 && cli_parse_meg_id(text, t[2], p->meg_id); break;
+    default: ok = cli_parse_uint(text, 1, 8191, &v); break;
+    }
+    if (!ok) {
+        (void)cli_fail(c, ERPS_E_INVAL, "continuity-check %s: expected %s", words[k].word, words[k].values);
+        return 0;
+    }
+    switch (k) {
+    case LEVEL: p->level = (uint8_t)v; break;
+    case VLAN: p->vid = (uint16_t)v; break;
+    case PRIORITY: p->pcp = (uint8_t)v; break;
+    case MEP: p->mep = (uint16_t)v; break;
+    case PEER: p->peer = (uint16_t)v; break;
+    default: break; /* done above */
+    }
+    return k == MEG_ID ? 3 : 2;
+}
+
+/* The words behind "continuity-check", up to the end of the line. Without "port <0|1>" a setting is for both
+ * ports. */
+static erps_err_t set_cc(struct cli *c, erps_cc_config_t *cc, char **t, int n)
+{
+    int first = 0, last = 1;
+    if (n == 0)
+        return cli_fail(c, ERPS_E_INVAL, "continuity-check: missing keyword (try 'help')");
+    for (int i = 0; i < n;) {
+        const char *v = i + 1 < n ? t[i + 1] : NULL;
+        erps_port_t port;
+        if (cli_is(t[i], "mode")) {
+            if (!cli_parse_cc_mode(v, &cc->mode))
+                return cli_fail(c, ERPS_E_INVAL,
+                                "continuity-check mode: expected off, software, hardware or auto");
+            i += 2;
+        } else if (cli_is(t[i], "port")) {
+            if (!cli_parse_port(v, &port))
+                return cli_fail(c, ERPS_E_INVAL, "continuity-check port: expected 0 or 1");
+            first = last = port == ERPS_PORT1;
+            i += 2;
+        } else {
+            int used = 0;
+            for (int p = first; p <= last; p++)
+                if ((used = set_cc_port(c, &cc->port[p], t + i, n - i)) == 0)
+                    return ERPS_E_INVAL;
+            i += used;
+        }
+    }
+    return ERPS_OK;
+}
+
 /* ---- keywords whose value is a number ------------------------------------------------------------------ */
 
 static void set_value(erps_config_t *cfg, enum key key, uint32_t v)
@@ -187,6 +268,8 @@ static erps_err_t set_words(struct cli *c, erps_ring_config_t *r, char **t, int 
         const struct keyword *k = find_keyword(t[i]);
         if (!k)
             return cli_fail(c, ERPS_E_INVAL, "unknown keyword '%s' (try 'help')", t[i]);
+        if (k->key == KEY_CC)
+            return set_cc(c, &r->cc, t + i + 1, n - i - 1);
         const char *v = NULL;
         if (k->value != NONE) {
             if (++i == n)
@@ -315,6 +398,37 @@ static void vlan_line(void *ctx, const char *piece, bool first)
     cli_out(v->c, "erps ring %s protected-vlans %s%s\n", v->ring, first ? "" : "add ", piece);
 }
 
+static void cc_config(struct cli *c, const char *ring, const erps_cc_config_t *cc)
+{
+    erps_ring_config_t standard;
+    erps_ring_config_init(&standard);
+    for (int i = 0; i < 2; i++) {
+        const erps_cc_port_config_t *p = &cc->port[i], *s = &standard.cc.port[i];
+        bool meg = memcmp(p->meg_id, s->meg_id, ERPS_MEG_ID_LEN) != 0;
+        if (!meg && !p->mep && !p->peer && p->interval == s->interval && p->level == s->level && !p->vid &&
+            p->pcp == s->pcp)
+            continue;
+        cli_out(c, "erps ring %s continuity-check port %d interval %s level %u", ring, i,
+                erps_cc_interval_str(p->interval), p->level);
+        if (p->vid)
+            cli_out(c, " vlan %u", p->vid);
+        if (p->pcp != s->pcp)
+            cli_out(c, " priority %u", p->pcp);
+        if (meg) {
+            char id[112];
+            (void)erps_meg_id_format(p->meg_id, id, sizeof id);
+            cli_out(c, " meg-id %s", id);
+        }
+        if (p->mep)
+            cli_out(c, " mep %u", p->mep);
+        if (p->peer)
+            cli_out(c, " peer %u", p->peer);
+        cli_out(c, "\n");
+    }
+    if (cc->mode != ERPS_CC_OFF)
+        cli_out(c, "erps ring %s continuity-check mode %s\n", ring, erps_cc_mode_str(cc->mode));
+}
+
 static void ring_config(struct cli *c, const struct rt_ring *r)
 {
     const erps_config_t *cfg = &r->cfg.cfg;
@@ -363,6 +477,7 @@ static void ring_config(struct cli *c, const struct rt_ring *r)
     }
     if (r->cfg.shutdown != ERPS_SHUTDOWN_BLOCK)
         cli_out(c, "erps ring %s shutdown-action %s\n", name, cli_shutdown_str(r->cfg.shutdown));
+    cc_config(c, name, &r->cfg.cc);
     if (r->cfg.enabled)
         cli_out(c, "erps ring %s enable\n", name);
     cli_out(c, "!\n");

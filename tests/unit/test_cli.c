@@ -596,6 +596,6 @@ TEST(cli_shows_failed_ports)
     CHECK_EQ(run(n, "show erps json"), ERPS_OK);
     CHECK(says(n, "{\"name\":\"eth1\",\"blocked\":true,\"signal_fail\":true}"));
     CHECK_EQ(run(n, "show erps ring R1"), ERPS_OK);
-    CHECK(says(n, "Port 0 (eth1) has failed: link down reported by the platform"));
+    CHECK(says(n, "Port 0 (eth1) has failed: link down, reported by the platform"));
     nos_end(n);
 }

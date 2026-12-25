@@ -2556,3 +2556,65 @@ TEST(rtc_destroy_while_thread_waits)
     g_wd_ctx = NULL;
     fp_destroy(&p);
 }
+
+TEST(rtc_cc_offload_and_events)
+{
+    struct fake_plat p;
+    erps_platform_t plat;
+    fp_init(&p, &plat);
+    erps_rt_t *rt = NULL;
+    REQUIRE(erps_rt_create(&plat, &p, NULL, &rt) == ERPS_OK);
+
+    /* ERPS_CC_HARDWARE fails if cc_check fails */
+    erps_ring_config_t rc;
+    mk_ring_cfg(&rc, "R1", 1, 100, 10);
+    rc.cc.mode = ERPS_CC_HARDWARE;
+    rc.cc.port[0].meg_id[0] = 0x01;
+    rc.cc.port[0].meg_id[1] = 0x20;
+    rc.cc.port[0].meg_id[2] = 0x01;
+    rc.cc.port[0].meg_id[3] = '1';
+    rc.cc.port[0].mep = 1;
+    rc.cc.port[0].peer = 2;
+    rc.cc.port[0].interval = ERPS_CC_100MS;
+    rc.cc.port[1].meg_id[0] = 0x01;
+    rc.cc.port[1].meg_id[1] = 0x20;
+    rc.cc.port[1].meg_id[2] = 0x01;
+    rc.cc.port[1].meg_id[3] = '2';
+    rc.cc.port[1].mep = 3;
+    rc.cc.port[1].peer = 4;
+    rc.cc.port[1].interval = ERPS_CC_100MS;
+
+    p.fail_cc_check = 1;
+    CHECK_NE(erps_rt_ring_apply(rt, &rc, 0, NULL, 0), ERPS_OK);
+
+    /* ERPS_CC_AUTO: port 0 falls back to software, port 1 uses hardware */
+    rc.cc.mode = ERPS_CC_AUTO;
+    p.fail_cc_check_port = 0;
+    erps_err_t rc_auto = erps_rt_ring_apply(rt, &rc, 0, NULL, 0);
+    p.fail_cc_check_port = -1;
+    CHECK_EQ(rc_auto, ERPS_OK);
+    if (rc_auto == ERPS_OK) {
+        erps_ring_status_t st;
+        CHECK_EQ(erps_rt_ring_status(rt, "R1", &st), ERPS_OK);
+        CHECK_EQ(st.cc[0].runs_in, ERPS_CC_SOFTWARE);
+        CHECK_EQ(st.cc[1].runs_in, ERPS_CC_HARDWARE);
+        uint32_t hw_id = st.cc[1].id;
+        CHECK_NE(hw_id, 0);
+
+        /* Resync polls cc_get() and detects LOC when cc_get returns ERPS_CC_LOC */
+        unsigned before_cc_get = p.cnt_cc_get;
+        for (size_t i = 0; i < FP_MAX_CC; i++) {
+            if (p.ccs[i].active && p.ccs[i].s.id == hw_id)
+                p.ccs[i].get_state = ERPS_CC_LOC;
+        }
+        erps_rt_resync(rt);
+        CHECK_EQ(erps_rt_process(rt), ERPS_OK);
+        CHECK(p.cnt_cc_get > before_cc_get);
+        CHECK_EQ(erps_rt_ring_status(rt, "R1", &st), ERPS_OK);
+        CHECK(st.sf_reasons[1] & ERPS_SF_CC);
+        CHECK(st.cc[1].signal_fail);
+    }
+
+    CHECK_EQ(erps_rt_destroy(rt), ERPS_OK);
+    fp_destroy(&p);
+}
