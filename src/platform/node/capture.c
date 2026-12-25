@@ -3,8 +3,10 @@
 #include "node.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 static void put_block(FILE *f, uint32_t type, const void *body, size_t len)
 {
@@ -33,9 +35,15 @@ int node_capture_open(struct node *n, const char *path)
     const uint32_t section[4] = { 0x1A2B3C4Du, 1u << 0, UINT32_MAX, UINT32_MAX };
     uint8_t body[16];
     const uint16_t version[2] = { 1, 0 };
-    n->capture.file = fopen(path, "wb");
-    if (!n->capture.file)
+    const int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644); /* fopen() would take 0666 */
+    if (fd < 0)
         return -errno;
+    n->capture.file = fdopen(fd, "wb");
+    if (!n->capture.file) {
+        const int error = errno;
+        (void)close(fd);
+        return -error;
+    }
     (void)pthread_mutex_init(&n->capture.lock, NULL);
     memcpy(body, section, sizeof body);
     memcpy(body + 4, version, 4);

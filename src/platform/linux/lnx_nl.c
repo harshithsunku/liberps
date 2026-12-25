@@ -143,14 +143,87 @@ uint64_t lnx_now_us(void)
     return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
 }
 
-/* Send @len octets: one request, or many with NL_BATCH. */
-static int nl_request_inner(lnx_t *l, struct nlmsghdr *h, size_t len, enum lnx_nl_mode mode,
-                            lnx_nl_reply_fn callback, void *ctx)
+/* What is known about the answer to a request. */
+struct answer {
+    enum lnx_nl_mode mode;
+    lnx_nl_reply_fn callback;
+    void *ctx;
+    uint32_t seq;
+    int error;  /* the first one, of a callback or of one request of a batch: the answer goes on after it */
+    int result; /* of the request, when the answer is complete */
+};
+
+/* The answer ends here. */
+static bool complete(struct answer *a, int result)
 {
-    l->nl_seq++;
+    a->result = result;
+    return true;
+}
+
+/* One message of the answer. True: it was the last one. */
+static bool read_message(struct answer *a, const struct nlmsghdr *m)
+{
+    if (m->nlmsg_type == NLMSG_ERROR) { /* also says "no error" */
+        /* NLMSG_DATA() would cast away the const */
+        const struct nlmsgerr *e = (const struct nlmsgerr *)(const void *)((const uint8_t *)m + NLMSG_HDRLEN);
+        if (m->nlmsg_len < NLMSG_LENGTH(sizeof *e))
+            return complete(a, -EPROTO);
+        if (a->mode != NL_BATCH || (e->msg.nlmsg_flags & NLM_F_ACK))
+            return complete(a, a->error ? a->error : e->error);
+        /* one of many has failed; an interface that is gone has nothing to do */
+        if (!a->error && e->error != -ENODEV)
+            a->error = e->error;
+        return false;
+    }
+    if (m->nlmsg_type == NLMSG_DONE)
+        return complete(a, m->nlmsg_flags & NLM_F_DUMP_INTR ? -EINTR : a->error);
+    const int rc = a->callback && !a->error ? a->callback(m, a->ctx) : 0;
+    if (rc < 0 && a->mode != NL_DUMP)
+        return complete(a, rc);
+    if (rc < 0)
+        a->error = rc; /* read the rest: it would be in the way of the next answer */
+    return a->mode == NL_SINGLE && complete(a, 0);
+}
+
+/* The messages of one datagram. True: the answer is complete, or cannot be understood. */
+static bool read_datagram(struct answer *a, const uint8_t *data, size_t remain)
+{
+    while (remain >= sizeof(struct nlmsghdr)) {
+        const struct nlmsghdr *m = (const struct nlmsghdr *)data;
+        const size_t step = lnx_nl_step(m, remain);
+        if (!step || m->nlmsg_seq != a->seq)
+            return complete(a, -EPROTO);
+        if (read_message(a, m))
+            return true;
+        data += step;
+        remain -= step;
+    }
+    return remain != 0 && complete(a, -EPROTO);
+}
+
+/* Wait until there is something to read. 0, or a negative errno. */
+static int wait_for_answer(int fd, uint64_t until)
+{
+    for (;;) {
+        const uint64_t now = lnx_now_us();
+        if (now >= until)
+            return -ETIMEDOUT;
+        struct pollfd p = { .fd = fd, .events = POLLIN };
+        const int ready = poll(&p, 1, (int)((until - now + 999u) / 1000u));
+        if (ready > 0)
+            return p.revents & (POLLERR | POLLHUP | POLLNVAL) ? -EIO : 0;
+        if (ready < 0 && errno != EINTR)
+            return -errno;
+    }
+}
+
+/* Send @len octets, one request, or many with NL_BATCH, and read the answer. */
+static int request(lnx_t *l, struct nlmsghdr *h, size_t len, struct answer *a)
+{
+    a->seq = ++l->nl_seq;
     for (size_t at = 0; at < len;) {
         struct nlmsghdr *m = (struct nlmsghdr *)((uint8_t *)h + at);
-        m->nlmsg_seq = l->nl_seq;
+        m->nlmsg_seq = a->seq;
         at += NLMSG_ALIGN(m->nlmsg_len);
     }
     struct sockaddr_nl addr;
@@ -165,93 +238,28 @@ static int nl_request_inner(lnx_t *l, struct nlmsghdr *h, size_t len, enum lnx_n
     if ((size_t)sent != len)
         return -EIO;
     const uint64_t until = lnx_now_us() + 5000000u;
-    int callback_error = 0;
-    for (;;) {
-        const uint64_t now = lnx_now_us();
-        if (now >= until)
-            return -ETIMEDOUT;
-        int wait_ms = (int)((until - now + 999u) / 1000u);
-        struct pollfd pfd = { .fd = l->nl_fd, .events = POLLIN };
-        int ready;
-        do {
-            ready = poll(&pfd, 1, wait_ms);
-        } while (ready < 0 && errno == EINTR);
-        if (ready < 0)
-            return -errno;
-        if (!ready)
-            return -ETIMEDOUT;
-        if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))
-            return -EIO;
+    bool done = false;
+    while (!done) {
         uint8_t *data = NULL;
-        size_t remain = 0;
+        size_t length = 0;
         struct sockaddr_nl sender = { 0 };
-        int rc = lnx_nl_receive(l->nl_fd, false, &data, &remain, &sender);
+        int rc = wait_for_answer(l->nl_fd, until);
+        if (rc == 0)
+            rc = lnx_nl_receive(l->nl_fd, false, &data, &length, &sender);
         if (rc < 0)
             return rc;
-        if (sender.nl_pid != 0) {
-            free(data);
-            return -EPROTO;
-        }
-        for (uint8_t *cursor = data; remain >= sizeof(struct nlmsghdr);) {
-            struct nlmsghdr *m = (struct nlmsghdr *)cursor;
-            size_t step = lnx_nl_step(m, remain);
-            if (!step) {
-                free(data);
-                return -EPROTO;
-            }
-            if (m->nlmsg_seq != h->nlmsg_seq) {
-                free(data);
-                return -EPROTO;
-            }
-            if (m->nlmsg_type == NLMSG_ERROR) {
-                if (m->nlmsg_len < NLMSG_LENGTH(sizeof(struct nlmsgerr))) {
-                    free(data);
-                    return -EPROTO;
-                }
-                const struct nlmsgerr *e = NLMSG_DATA(m);
-                rc = e->error;
-                if (mode == NL_BATCH && !(e->msg.nlmsg_flags & NLM_F_ACK)) {
-                    /* one of many has failed; an interface that is gone has nothing to do */
-                    callback_error = callback_error || rc == -ENODEV ? callback_error : rc;
-                    cursor += step;
-                    remain -= step;
-                    continue;
-                }
-                free(data);
-                return callback_error ? callback_error : rc;
-            }
-            if (m->nlmsg_type == NLMSG_DONE) {
-                rc = (m->nlmsg_flags & NLM_F_DUMP_INTR) ? -EINTR : 0;
-                free(data);
-                return rc ? rc : callback_error;
-            }
-            if (callback && !callback_error) {
-                rc = callback(m, ctx);
-                if (rc < 0) {
-                    if (mode != NL_DUMP) {
-                        free(data);
-                        return rc;
-                    }
-                    callback_error = rc;
-                }
-            }
-            if (mode == NL_SINGLE) {
-                free(data);
-                return 0;
-            }
-            cursor += step;
-            remain -= step;
-        }
+        /* only the kernel has the port number 0 */
+        done = sender.nl_pid != 0 ? complete(a, -EPROTO) : read_datagram(a, data, length);
         free(data);
-        if (remain != 0)
-            return -EPROTO;
     }
+    return a->result;
 }
 
 int lnx_nl_request(lnx_t *l, struct nlmsghdr *h, size_t len, enum lnx_nl_mode mode, lnx_nl_reply_fn callback,
                    void *ctx)
 {
-    int rc = nl_request_inner(l, h, len, mode, callback, ctx);
+    struct answer a = { .mode = mode, .callback = callback, .ctx = ctx };
+    int rc = request(l, h, len, &a);
     /* A timed-out or malformed multipart reply can leave old sequence numbers queued. */
     if (rc == -ETIMEDOUT || rc == -EPROTO || rc == -EMSGSIZE || rc == -EIO ||
         rc == -EBADF) {

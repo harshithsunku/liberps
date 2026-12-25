@@ -100,8 +100,11 @@ EOF
 config 1 w e software
 config 2 w2 e2 auto
 config 3 w e hardware
+old_umask=$(umask)
+umask 0 # the capture file must not be open to everybody even then
 "$node" --capture "$tmp/1.pcapng" --host h=if:h1 w=if:w1 e=if:e1 -c "$tmp/1.conf" -s "$tmp/1.sock" >"$tmp/1.log" 2>&1 &
 pid[1]=$!
+umask "$old_umask"
 "$daemon" -c "$tmp/2.conf" -s "$tmp/2.sock" >"$tmp/2.log" 2>&1 &
 pid[2]=$!
 "$node" --asic --host h=if:h3 w=if:w3 e=if:e3 -c "$tmp/3.conf" -s "$tmp/3.sock" >"$tmp/3.log" 2>&1 &
@@ -205,6 +208,7 @@ for port in "we":
             assert vlan in kinds.get((port, direction, what), ()), f"{port} {direction} {what}: {kinds}"
 assert not any(port == "h" and what != "data" for port, _, what in kinds if _ == 2), "control frames to the host"
 EOF
+check "only its owner can write to the capture file" test "$(stat -c %a "$tmp/1.pcapng")" = 644
 check "the capture file is right, with frames of every kind in both directions" python3 -I "$tmp/pcapng.py" "$tmp/1.pcapng"
 for n in 2 3; do kill -TERM "${pid[$n]}"; done
 for n in 2 3; do

@@ -276,22 +276,23 @@ static void set_value(erps_config_t *cfg, enum key key, uint32_t v)
 /* Read keywords and values from t[0..n-1] into @r. */
 static erps_err_t set_words(struct cli *c, erps_ring_config_t *r, char **t, int n)
 {
-    for (int i = 0; i < n; i++) {
-        const struct keyword *k = find_keyword(t[i]);
+    int i = 0; /* the word that is read next */
+    while (i < n) {
+        const struct keyword *k = find_keyword(t[i++]);
         if (!k)
-            return erpsi_cli_fail(c, ERPS_E_INVAL, "unknown keyword '%s' (try 'help')", t[i]);
+            return erpsi_cli_fail(c, ERPS_E_INVAL, "unknown keyword '%s' (try 'help')", t[i - 1]);
         if (k->key == KEY_CC)
-            return set_cc(c, &r->cc, t + i + 1, n - i - 1);
+            return set_cc(c, &r->cc, t + i, n - i);
         if (k->key == KEY_TIMERS) {
-            const struct keyword *next = i + 1 < n ? find_keyword(t[i + 1]) : NULL;
+            const struct keyword *next = i < n ? find_keyword(t[i]) : NULL;
             if (!next || (next->key != KEY_WTR && next->key != KEY_GUARD && next->key != KEY_HOLDOFF))
                 return erpsi_cli_fail(c, ERPS_E_INVAL, "timers: expected wtr, guard or holdoff");
         }
         const char *v = NULL;
         if (k->value != NONE) {
-            if (++i == n)
+            if (i == n)
                 return erpsi_cli_fail(c, ERPS_E_INVAL, "%s: missing value", k->word);
-            v = t[i];
+            v = t[i++];
         }
         uint32_t number = 0;
         bool on = false;
@@ -304,7 +305,7 @@ static erps_err_t set_words(struct cli *c, erps_ring_config_t *r, char **t, int 
         if (k->value == ONOFF && !erpsi_cli_parse_onoff(v, &on))
             return erpsi_cli_fail(c, ERPS_E_INVAL, "%s: expected on|off", k->word);
         if (k->key == KEY_VLANS) {
-            const char *list = i + 1 < n ? t[i + 1] : NULL;
+            const char *list = i < n ? t[i] : NULL;
             rc = set_vlans(c, &r->vlans, v, list);
             i += erpsi_cli_is(v, "add") || erpsi_cli_is(v, "remove");
         } else if (k->value == TEXT) {

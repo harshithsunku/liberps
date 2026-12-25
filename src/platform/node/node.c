@@ -398,9 +398,9 @@ static bool has_value(const char *option)
 /* Take the options that are ours out of argv. False: one is wrong. */
 static bool take_options(struct node *n, int *argc, char **argv, const char **capture)
 {
-    int kept = 1;
-    for (int i = 1; i < *argc; i++) {
-        const char *a = argv[i], *value = i + 1 < *argc ? argv[i + 1] : NULL;
+    int kept = 1, i = 1;
+    while (i < *argc) {
+        const char *a = argv[i++], *value = i < *argc ? argv[i] : NULL;
         // NOLINTNEXTLINE(clang-analyzer-core.NonNullParamChecker): only argv[argc] is NULL
         if (strcmp(a, "--asic") == 0) {
             n->has_asic = true;
@@ -413,9 +413,9 @@ static bool take_options(struct node *n, int *argc, char **argv, const char **ca
             *capture = a[2] == 'c' ? value : *capture;
             i++;
         } else if (a[0] == '-') { /* for erps_main() */
-            argv[kept++] = argv[i];
+            argv[kept++] = argv[i - 1];
             if (value && has_value(a))
-                argv[kept++] = argv[++i];
+                argv[kept++] = argv[i++];
         } else if (!add_port(n, a, false)) {
             return false;
         }

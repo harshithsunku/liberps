@@ -126,7 +126,9 @@ void erpsi_cli_format_vlans(const erps_vlans_t *s, void (*emit)(void *ctx, const
     char piece[1024];
     size_t len = 0;
     bool first = true;
-    for (unsigned v = 1; v <= 4094u; v++) {
+    unsigned next = 1;
+    while (next <= 4094u) {
+        const unsigned v = next++;
         if (!erps_vlans_has(s, v))
             continue;
         unsigned last = v;
@@ -144,7 +146,7 @@ void erpsi_cli_format_vlans(const erps_vlans_t *s, void (*emit)(void *ctx, const
             piece[len++] = ',';
         ERPS_PORT_MEMCPY(piece + len, range, n + 1u);
         len += n;
-        v = last;
+        next = last + 1u;
     }
     if (len)
         emit(ctx, piece, first);

@@ -17,6 +17,7 @@
 
 static struct {
     unsigned lines, worst_level, mallocs, frees, copies, sets, prints, panics;
+    unsigned print_fails;   /* the call with this number, 0 = none */
     int os_objects;         /* mutexes, events and threads that exist */
     int fail_os_in;         /* 0 = never */
     unsigned mallocs_later; /* allocations while a ring only runs */
@@ -86,6 +87,11 @@ int nos_snprintf(char *buf, size_t size, const char *fmt, ...)
 int nos_vsnprintf(char *buf, size_t size, const char *fmt, va_list ap)
 {
     nos.prints++;
+    if (nos.prints == nos.print_fails) {
+        if (size)
+            buf[0] = '\0';
+        return -1;
+    }
     return vsnprintf(buf, size, fmt, ap);
 }
 
@@ -148,6 +154,23 @@ TEST(port_macros_are_used)
     CHECK_EQ(erps_get_history(e, h, 16), 8); /* ERPS_HISTORY_MAX */
     erps_mgr_destroy(m);
     CHECK_EQ(nos.mallocs, nos.frees);
+}
+
+/* A print function may report an error. Nobody may take that for a length. */
+TEST(port_print_fails)
+{
+    static const char all[] = "loc,wrong-level,wrong-meg,wrong-mep,wrong-interval,wrong-priority,rdi,pending";
+    for (unsigned at = 1; at <= 10; at++) {
+        char text[96] = "?";
+        nos.prints = 0;
+        nos.print_fails = at;
+        const int n = erps_cc_state_format(0xFF, text, sizeof text);
+        nos.print_fails = 0;
+        const size_t len = strlen(text);
+        CHECK_EQ(n, at == 9 ? -1 : (int)len);
+        CHECK(strncmp(text, all, len) == 0); /* what came before the error */
+        CHECK(at < 10 || len == sizeof all - 1u);
+    }
 }
 
 /* Fail the first, second, third ... allocation: an error each time, and nothing is lost. */

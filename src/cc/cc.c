@@ -48,9 +48,16 @@ int erps_cc_state_format(unsigned state, char *buf, size_t len)
     size_t n = 0;
     if (!buf && len)
         return -1;
-    for (unsigned i = 0; i < sizeof name / sizeof name[0]; i++)
-        if (state & (1u << i))
-            n += (size_t)ERPS_PORT_SNPRINTF(text + n, sizeof text - n, "%s%s", n ? "," : "", name[i]);
+    for (unsigned i = 0; i < sizeof name / sizeof name[0]; i++) {
+        if (!(state & (1u << i)))
+            continue;
+        const int more = ERPS_PORT_SNPRINTF(text + n, sizeof text - n, "%s%s", n ? "," : "", name[i]);
+        if (more < 0 || (size_t)more >= sizeof text - n) {
+            text[n] = '\0';
+            break;
+        }
+        n += (size_t)more;
+    }
     return ERPS_PORT_SNPRINTF(buf, len, "%s", text);
 }
 
