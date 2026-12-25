@@ -9,7 +9,7 @@ Every check is one `make` target and needs no root. The CI of the project runs a
 
 | Command | What it proves | Result |
 |---|---|---|
-| `make test` | More than 260 unit tests and 25 scenarios: every row of Table 10-2 with both branches, timers, priorities, flush logic, runtime, continuity check, commands. Then 300 random rings | pass |
+| `make test` | More than 290 unit tests and 25 scenarios: every row of Table 10-2 with both branches, timers, priorities, flush logic, runtime, continuity check, commands. Then 300 random rings | pass |
 | `make check` | The same with gcc and clang, plain and with AddressSanitizer and UndefinedBehaviorSanitizer; the threads of the runtime under ThreadSanitizer | pass |
 | `make check-cxx` | The library compiled as C++17 with g++ and clang++, same tests | pass |
 | `make check-cross` | The same tests on PowerPC (32-bit) and s390x (64-bit), both **big endian**, and on 32-bit and 64-bit ARM, under QEMU in Docker | pass |
@@ -20,7 +20,7 @@ Every check is one `make` target and needs no root. The CI of the project runs a
 | `make lab-check` | Rings of up to 16 processes on one computer: cut links, kill nodes, lose CCM in one direction, forced switch. Numbered frames measure how long traffic is interrupted, and find any loop | pass |
 | `make check-examples` | Every program in [examples/](../examples) breaks cables in a ring and checks the result | pass |
 | `make check-onefile` | The library as one file `liberps.c`, same tests | pass |
-| `make check-use` | A small program outside of this repository uses the library as one file, with CMake (subdirectory and installed), with pkg-config, as C++, and with a porting header of its own | pass |
+| `make check-use` | A small program outside of this repository uses the library as one file, with CMake (subdirectory and installed), with pkg-config, as C++, and with a porting header of its own. The code of the guides compiles, and [Integrate in 7 steps](SEVEN-STEPS.md) is done as it is written, with three simulated switches | pass |
 | `make bench` | Prints the cost of the receive, poll and switching paths and the size of the structures | – |
 
 It also runs CodeQL, and more random rings.

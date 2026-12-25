@@ -2,72 +2,67 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C API — liberps</title>
 <meta name="description" content="The headers of liberps, the runtime at a glance, the protocol core alone, and the changes since 0.1.">
 <meta property="og:title" content="C API — liberps">
 <meta property="og:description" content="The headers of liberps, the runtime at a glance, the protocol core alone, and the changes since 0.1.">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="liberps">
 <meta property="og:url" content="https://harshithsunku.github.io/liberps/api.html">
-<meta name="theme-color" content="#0f161d">
-<script>try{var t=localStorage.getItem("liberps-theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<meta property="og:image" content="https://harshithsunku.github.io/liberps/assets/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A ring of switches with one blocked link">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f4f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f161d" media="(prefers-color-scheme: dark)">
+<script>var d=document.documentElement;d.classList.add("js");try{var t=localStorage.getItem("liberps-theme");if(t==="dark"||t==="light")d.setAttribute("data-theme",t);if(localStorage.getItem("liberps-motion")==="off")d.classList.add("still")}catch(e){}</script>
+<link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/styles.css">
+<link rel="stylesheet" href="assets/styles.css?4adc6953">
+<link rel="stylesheet" href="assets/draw.css?ca44115b">
 </head>
 <body>
+<a class="skip" href="#content">Skip to the text</a>
 <header class="topbar">
-  <div class="frame">
+  <div class="bar">
+    <details class="menu">
+      <summary aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+      <nav aria-label="All pages"><h2>Start</h2><ul><li><a href="./">Home</a></li><li><a href="getting-started.html">Try it on a PC</a></li><li><a href="seven-steps.html">Integrate in 7 steps</a></li></ul><h2>Integrate</h2><ul><li><a href="integration.html">Integration guide</a></li><li><a href="offload.html">CCM in the ASIC</a></li><li><a href="hardware-lab.html">Simulator and lab</a></li><li><a href="api.html" aria-current="page">C API</a></li></ul><h2>Use</h2><ul><li><a href="cli.html">Commands</a></li><li><a href="linux.html">Linux bridges</a></li></ul><h2>Inside</h2><ul><li><a href="architecture.html">Design</a></li><li><a href="conformance.html">Conformance</a></li><li><a href="quality.html">Testing</a></li></ul></nav>
+    </details>
     <a class="brand" href="./"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="44 13" transform="rotate(-62 13 13)" style="color:var(--link)"/><path d="M8.6 4.6 L11.4 6.9" stroke="var(--block)" stroke-width="3" stroke-linecap="round"/></svg><span>liberps</span></a>
-    <nav class="nav" aria-label="Documentation">
-      <a href="getting-started.html">Get started</a>
-      <a href="integration.html">Integration</a>
-      <a href="offload.html">CCM offload</a>
-      <a href="hardware-lab.html">Lab</a>
-      <a href="cli.html">Commands</a>
-      <a href="linux.html">Linux</a>
-      <a href="api.html" aria-current="page">C API</a>
-      <a href="architecture.html">Design</a>
-      <a href="conformance.html">Conformance</a>
-      <a href="quality.html">Testing</a>
-    </nav>
-    <div class="bar-right">
-      <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
-      <button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle light or dark theme">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-      </button>
-    </div>
+    <span class="version">0.2.0</span>
+    <nav class="main-links" aria-label="Main pages"><a href="getting-started.html">Try it</a><a href="seven-steps.html">Integrate</a><a href="cli.html">Commands</a><a href="architecture.html">Design</a></nav>
+    <button class="search-open" type="button" aria-label="Search" aria-keyshortcuts="/" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Search</span><kbd>/</kbd></button>
+    <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
+    <button class="theme" type="button" aria-label="Light or dark colours" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg></button>
   </div>
 </header>
-<main class="frame">
-<div class="page-head">
-  <p class="eyebrow">C API</p>
-  <h1>C API</h1>
-  <p class="lead">The comments in the headers are the reference. This page says which header is for what, and explains the protocol core, which you need only if you do not use the runtime.</p>
-</div>
-
-<section>
-<nav class="toc" aria-label="On this page"><a href="#the-runtime-at-a-glance">The runtime at a glance</a><a href="#the-core">The core</a><a href="#versions">Versions</a></nav>
+<div class="shell">
+<nav class="side" aria-label="All pages"><h2>Start</h2><ul><li><a href="./">Home</a></li><li><a href="getting-started.html">Try it on a PC</a></li><li><a href="seven-steps.html">Integrate in 7 steps</a></li></ul><h2>Integrate</h2><ul><li><a href="integration.html">Integration guide</a></li><li><a href="offload.html">CCM in the ASIC</a></li><li><a href="hardware-lab.html">Simulator and lab</a></li><li><a href="api.html" aria-current="page">C API</a></li></ul><h2>Use</h2><ul><li><a href="cli.html">Commands</a></li><li><a href="linux.html">Linux bridges</a></li></ul><h2>Inside</h2><ul><li><a href="architecture.html">Design</a></li><li><a href="conformance.html">Conformance</a></li><li><a href="quality.html">Testing</a></li></ul></nav>
+<main id="content" class="doc">
+<details class="toc"><summary>On this page</summary><nav aria-label="On this page"><a class="l2" href="#the-runtime-at-a-glance">The runtime at a glance</a><a class="l2" href="#the-core">The core</a><a class="l3" href="#callbacks-erps_ops_t">Callbacks: erps_ops_t</a><a class="l3" href="#life-of-an-instance">Life of an instance</a><a class="l3" href="#drive-it">Drive it</a><a class="l3" href="#look-inside">Look inside</a><a class="l2" href="#versions">Versions</a><a class="l3" href="#from-01-to-02">From 0.1 to 0.2</a></nav></details>
+<header class="page-head">
+<p class="eyebrow">Integrate</p>
+<h1>C API</h1>
+<p class="lead">The comments in the headers are the reference. This page says which header is for what, and explains the protocol core, which you need only if you do not use the runtime.</p>
+</header>
 <div class="tw"><table>
-<thead><tr><th>Header</th><th>What it is</th><th>Who needs it</th></tr></thead>
+<thead><tr><th scope="col">Header</th><th scope="col">What it is</th><th scope="col">Who needs it</th></tr></thead>
 <tbody>
-<tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/include/erps/erps_rt.h">erps_rt.h</a></td><td class="wrap"><strong>runtime</strong>: rings, threads, queues, timers, commands, log, <code>erps_main()</code></td><td class="wrap">everybody who connects a NOS: start with <a href="integration.html">Integration</a></td></tr>
-<tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/include/erps/erps_cc.h">erps_cc.h</a></td><td class="wrap">continuity check: configuration, sessions for the ASIC, status</td><td class="wrap">included by <code>erps_rt.h</code>. See <a href="offload.html">CCM offload</a></td></tr>
+<tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/include/erps/erps_rt.h">erps_rt.h</a></td><td class="wrap"><strong>runtime</strong>: rings, threads, queues, timers, commands, log, <code>erps_main()</code></td><td class="wrap">everybody who connects a NOS: start with <a href="integration.html">Integration guide</a></td></tr>
+<tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/include/erps/erps_cc.h">erps_cc.h</a></td><td class="wrap">continuity check: configuration, sessions for the ASIC, status</td><td class="wrap">included by <code>erps_rt.h</code>. See <a href="offload.html">CCM in the ASIC</a></td></tr>
 <tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/include/erps/erps_port.h">erps_port.h</a></td><td>macros that a NOS may replace</td><td>the library sources only</td></tr>
 <tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/include/erps/erps.h">erps.h</a></td><td class="wrap"><strong>core</strong>: one ring at one node as a state machine; also the configuration and status types</td><td class="wrap">those who have an event loop, timers and a CLI of their own and want only the protocol</td></tr>
 <tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/include/erps/erps_mgr.h">erps_mgr.h</a></td><td class="wrap">several core instances: who gets a frame, who is due</td><td>the same</td></tr>
 <tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/include/erps/erps_pdu.h">erps_pdu.h</a></td><td>encode and decode R-APS</td><td>tools, tests</td></tr>
 <tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/include/erps/erps_sim.h">erps_sim.h</a></td><td class="wrap">the ring simulator, in its own library <code>liberps-sim.a</code></td><td>tests</td></tr>
 </tbody></table></div>
-<p class="read">All headers can be used from C and C++. Functions return <code>ERPS_OK</code> or a negative <code>erps_err_t</code>; <code>erps_strerror()</code> gives a text.</p>
-</section>
-
-<section id="the-runtime-at-a-glance">
-<header><h2>The runtime at a glance</h2></header>
+<p>All headers can be used from C and C++. Functions return <code>ERPS_OK</code> or a negative <code>erps_err_t</code>; <code>erps_strerror()</code> gives a text.</p>
+<h2 id="the-runtime-at-a-glance">The runtime at a glance<a class="anchor" href="#the-runtime-at-a-glance" aria-label="Link to: The runtime at a glance">#</a></h2>
 <div class="tw"><table>
-<thead><tr><th>Task</th><th>Functions</th><th>Threads</th></tr></thead>
+<thead><tr><th scope="col">Task</th><th scope="col">Functions</th><th scope="col">Threads</th></tr></thead>
 <tbody>
 <tr><td>begin, end</td><td><code>erps_rt_create</code>, <code>erps_rt_destroy</code></td><td>one</td></tr>
 <tr><td>who runs it</td><td class="wrap"><code>erps_rt_start</code>/<code>_stop</code>, or <code>erps_rt_run</code>/<code>_quit</code>, or <code>erps_rt_process</code> with <code>erps_rt_fd</code> or <code>erps_rt_next_deadline</code>, or <code>erps_main</code></td><td>one</td></tr>
@@ -77,14 +72,11 @@
 <tr><td>look inside</td><td class="wrap"><code>erps_rt_get_stats</code>, <code>erps_rt_log</code>, <code>erps_rt_self_test</code></td><td>see the header</td></tr>
 <tr><td>Linux</td><td class="wrap"><code>erps_rt_fd_add</code>, <code>_mod</code>, <code>_del</code>, <code>erps_rt_listen</code></td><td>the ERPS thread</td></tr>
 </tbody></table></div>
-</section>
-
-<section id="the-core">
-<header><h2>The core</h2></header>
-<p class="read">One <code>erps_t</code> is one ERP control process of the standard: one ring at one node (Figure 10-1). It has no thread, no clock, no I/O, and allocates nothing after its creation. You give it frames, signal fail, commands and the time; it calls your functions. <a href="https://github.com/harshithsunku/liberps/blob/main/examples/two_nodes.c">examples/two_nodes.c</a> is a complete program.</p>
-<h3 id="callbacks-erps_ops_t">Callbacks: <code>erps_ops_t</code></h3>
+<h2 id="the-core">The core<a class="anchor" href="#the-core" aria-label="Link to: The core">#</a></h2>
+<p>One <code>erps_t</code> is one ERP control process of the standard: one ring at one node (Figure 10-1). It has no thread, no clock, no I/O, and allocates nothing after its creation. You give it frames, signal fail, commands and the time; it calls your functions. <a href="https://github.com/harshithsunku/liberps/blob/main/examples/two_nodes.c">examples/two_nodes.c</a> is a complete program.</p>
+<h3 id="callbacks-erps_ops_t">Callbacks: <code>erps_ops_t</code><a class="anchor" href="#callbacks-erps_ops_t" aria-label="Link to: Callbacks: erps_ops_t">#</a></h3>
 <div class="tw"><table>
-<thead><tr><th>Callback</th><th>When</th><th>What to do</th></tr></thead>
+<thead><tr><th scope="col">Callback</th><th scope="col">When</th><th scope="col">What to do</th></tr></thead>
 <tbody>
 <tr><td><code>tx(user, port, frame, len)</code></td><td>R-APS to send</td><td class="wrap">send the complete tagged Ethernet frame (no FCS) out of the ring port, also if it is blocked</td></tr>
 <tr><td><code>set_port_state(user, port, mask)</code></td><td>block or open a ring port</td><td class="wrap"><code>mask</code> is 0 or <code>ERPS_BLOCK_TRAFFIC|ERPS_BLOCK_RAPS</code>: protected VLANs (§9.4), forwarding of the R-APS VLAN (§9.5)</td></tr>
@@ -92,57 +84,54 @@
 <tr><td><code>notify(user, ev)</code>, optional</td><td>state changes, alarms, errors</td><td>SNMP traps, state database</td></tr>
 <tr><td class="wrap"><code>log_record(user, rec)</code> or <code>log(user, level, msg)</code>, optional</td><td>messages</td><td class="wrap">without either they go to <code>ERPS_PORT_LOG</code></td></tr>
 </tbody></table></div>
-<p class="read">0 means done. A <code>set_port_state</code> that failed is repeated every 100 ms, blocks first; until all blocks are confirmed no other port opens and no new R-APS information leaves, because either could close a loop. A failed <code>flush_fdb</code> is repeated too. A failed <code>tx</code> is counted. Return 0 when asked to block a port that does not exist any more: it forwards nothing.</p>
-<h3 id="life-of-an-instance">Life of an instance</h3>
-<pre class="code">erps_config_t cfg;
-erps_config_init(&amp;cfg);                      <span class="c">/* the defaults of G.8032 */</span>
-snprintf(cfg.name, sizeof cfg.name, "R1");
-cfg.ring_id  = 1;
-cfg.raps_vid = 100;
-memcpy(cfg.node_id, system_mac, 6);
-cfg.role     = ERPS_ROLE_RPL_OWNER;          <span class="c">/* or _RPL_NEIGHBOUR, _NONE */</span>
-cfg.rpl_port = ERPS_PORT1;
+<p>0 means done. A <code>set_port_state</code> that failed is repeated every 100 ms, blocks first; until all blocks are confirmed no other port opens and no new R-APS information leaves, because either could close a loop. A failed <code>flush_fdb</code> is repeated too. A failed <code>tx</code> is counted. Return 0 when asked to block a port that does not exist any more: it forwards nothing.</p>
+<h3 id="life-of-an-instance">Life of an instance<a class="anchor" href="#life-of-an-instance" aria-label="Link to: Life of an instance">#</a></h3>
+<pre class="code"><span class="t">erps_config_t</span> cfg;
+<span class="m">erps_config_init</span>(&amp;cfg);                      <span class="c">/* the defaults of G.8032 */</span>
+snprintf(cfg.name, <span class="k">sizeof</span> cfg.name, <span class="s">"R1"</span>);
+cfg.ring_id  = <span class="n">1</span>;
+cfg.raps_vid = <span class="n">100</span>;
+memcpy(cfg.node_id, system_mac, <span class="n">6</span>);
+cfg.role     = <span class="m">ERPS_ROLE_RPL_OWNER</span>;          <span class="c">/* or _RPL_NEIGHBOUR, _NONE */</span>
+cfg.rpl_port = <span class="m">ERPS_PORT1</span>;
 
-char why[160];
-if (erps_config_validate(&amp;cfg, why, sizeof why) != ERPS_OK)
+<span class="k">char</span> why[<span class="n">160</span>];
+<span class="k">if</span> (<span class="m">erps_config_validate</span>(&amp;cfg, why, <span class="k">sizeof</span> why) != <span class="m">ERPS_OK</span>)
     puts(why);
 
-erps_t *e;
-erps_create(&amp;cfg, &amp;ops, my_ctx, &amp;e);         <span class="c">/* or erps_init_static(): no malloc at all */</span>
-erps_start(e, now());                        <span class="c">/* row 1 of Table 10-2: one port blocked, R-APS leave */</span>
+<span class="t">erps_t</span> *e;
+<span class="m">erps_create</span>(&amp;cfg, &amp;ops, my_ctx, &amp;e);         <span class="c">/* or erps_init_static(): no malloc at all */</span>
+<span class="m">erps_start</span>(e, now());                        <span class="c">/* row 1 of Table 10-2 */</span>
 ...
-erps_stop(e, now(), true);                   <span class="c">/* true: leave both ports blocked */</span>
-erps_destroy(e);</pre>
-<p class="read">While it runs, <code>erps_set_timers()</code>, <code>erps_set_revertive()</code>, <code>erps_set_log_level()</code> and <code>erps_set_debug()</code> change settings. All others need a new instance.</p>
-<h3 id="drive-it">Drive it</h3>
-<pre class="code">erps_rx_frame(e, p, frame, len, now());               <span class="c">/* an R-APS has arrived at ring port p */</span>
-erps_set_signal_fail(e, p, failed, now());            <span class="c">/* link or CCM: on every change, repeats do no harm */</span>
-erps_command(e, ERPS_CMD_FORCED_SWITCH, ERPS_PORT0, now(), &amp;why_not);
-if (now() &gt;= erps_next_deadline(e))                   <span class="c">/* set your timer to this time */</span>
-    erps_poll(e, now());</pre>
-<ul class="plain read">
+<span class="m">erps_stop</span>(e, now(), <span class="k">true</span>);                   <span class="c">/* true: leave both ports blocked */</span>
+<span class="m">erps_destroy</span>(e);</pre>
+<p>While it runs, <code>erps_set_timers()</code>, <code>erps_set_revertive()</code>, <code>erps_set_log_level()</code> and <code>erps_set_debug()</code> change settings. All others need a new instance.</p>
+<h3 id="drive-it">Drive it<a class="anchor" href="#drive-it" aria-label="Link to: Drive it">#</a></h3>
+<pre class="code"><span class="m">erps_rx_frame</span>(e, p, frame, len, now());               <span class="c">/* an R-APS from ring port p */</span>
+<span class="m">erps_set_signal_fail</span>(e, p, failed, now());            <span class="c">/* link or CCM, on every change */</span>
+<span class="m">erps_command</span>(e, <span class="m">ERPS_CMD_FORCED_SWITCH</span>, <span class="m">ERPS_PORT0</span>, now(), &amp;why_not);
+<span class="k">if</span> (now() &gt;= <span class="m">erps_next_deadline</span>(e))                   <span class="c">/* set your timer to this time */</span>
+    <span class="m">erps_poll</span>(e, now());</pre>
+<ul>
 <li><strong>Time</strong> is a monotonic clock in microseconds with any origin. If it goes back, the last value counts, and <code>clock_backwards</code> is increased.</li>
 <li><strong><code>erps_rx_pdu()</code></strong> is for platforms that have removed the Ethernet header.</li>
 <li><code>ERPS_E_DROPPED</code> means that the frame was not valid for this ring. <code>erps_counters_t.port[p].rx_drop[]</code> counts the reasons.</li>
 <li><strong>Several rings:</strong> <code>erps_mgr_rx_frame()</code> finds the ring by port, VLAN and ring ID, <code>erps_mgr_set_signal_fail()</code> tells all rings on a port, <code>erps_mgr_poll()</code> polls those that are due.</li>
 </ul>
-<p class="read"><strong>Threads.</strong> An instance is not thread-safe: one thread at a time. Different instances are independent. Callbacks run inside the call that caused them and must not call the same instance; that returns <code>ERPS_E_BUSY</code>. <code>erps_destroy()</code> is allowed in a callback, and is carried out when the outer call returns.</p>
-<h3 id="look-inside">Look inside</h3>
-<pre class="code">erps_status_t st;   erps_get_status(e, &amp;st);                 <span class="c">/* state, ports, timers, what is sent, alarms */</span>
-erps_counters_t c;  erps_get_counters(e, &amp;c);                <span class="c">/* messages of each kind, drops by reason, ... */</span>
-erps_trace_t h[32]; size_t n = erps_get_history(e, h, 32);   <span class="c">/* the last rows of Table 10-2 */</span>
-erps_dump(e, ERPS_DUMP_ALL, ERPS_FMT_JSON, buf, sizeof buf); <span class="c">/* all of it as text or JSON */</span></pre>
-<p class="read"><code>erps_get_row_coverage()</code> tells which of the 71 rows have run since the start, for conformance tests on a target.</p>
-<p class="read">If the library finds its own state impossible (a bug, or memory that something else has overwritten), it counts <code>internal_errors</code>, calls <code>ERPS_PORT_PANIC</code>, and starts the ring again from row 1 with one port blocked. This counter must stay 0.</p>
-</section>
-
-<section id="versions">
-<header><h2>Versions</h2></header>
-<p class="read"><code>ERPS_VERSION_MAJOR</code>, <code>_MINOR</code>, <code>_PATCH</code> are those of the headers, <code>erps_version()</code> is that of the library. Before 1.0 a new minor version may change the ABI, so the shared library is called <code>liberps.so.0.2</code>. <code>erps_rt_create()</code> compares the sizes of all structures (<code>ERPS_PLATFORM_ABI</code>) and refuses a library that does not fit your headers.</p>
-<h3 id="from-01-to-02">From 0.1 to 0.2</h3>
-<p class="read"><code>erps.h</code>, <code>erps_mgr.h</code>, <code>erps_pdu.h</code> and <code>erps_sim.h</code>: your source compiles without changes. <code>erps_cli.h</code> is gone. The runtime replaces it, together with the event loop, the timers and the queues that you had to write around it:</p>
+<p><strong>Threads.</strong> An instance is not thread-safe: one thread at a time. Different instances are independent. Callbacks run inside the call that caused them and must not call the same instance; that returns <code>ERPS_E_BUSY</code>. <code>erps_destroy()</code> is allowed in a callback, and is carried out when the outer call returns.</p>
+<h3 id="look-inside">Look inside<a class="anchor" href="#look-inside" aria-label="Link to: Look inside">#</a></h3>
+<pre class="code"><span class="t">erps_status_t</span> st;   <span class="m">erps_get_status</span>(e, &amp;st);                 <span class="c">/* state, ports, alarms */</span>
+<span class="t">erps_counters_t</span> c;  <span class="m">erps_get_counters</span>(e, &amp;c);                <span class="c">/* messages, drops, ... */</span>
+<span class="t">erps_trace_t</span> h[<span class="n">32</span>]; <span class="t">size_t</span> n = <span class="m">erps_get_history</span>(e, h, <span class="n">32</span>);   <span class="c">/* the last rows used */</span>
+<span class="m">erps_dump</span>(e, <span class="m">ERPS_DUMP_ALL</span>, <span class="m">ERPS_FMT_JSON</span>, buf, <span class="k">sizeof</span> buf); <span class="c">/* all, text or JSON */</span></pre>
+<p><code>erps_get_row_coverage()</code> tells which of the 71 rows have run since the start, for conformance tests on a target.</p>
+<p>If the library finds its own state impossible (a bug, or memory that something else has overwritten), it counts <code>internal_errors</code>, calls <code>ERPS_PORT_PANIC</code>, and starts the ring again from row 1 with one port blocked. This counter must stay 0.</p>
+<h2 id="versions">Versions<a class="anchor" href="#versions" aria-label="Link to: Versions">#</a></h2>
+<p><code>ERPS_VERSION_MAJOR</code>, <code>_MINOR</code>, <code>_PATCH</code> are those of the headers, <code>erps_version()</code> is that of the library. Before 1.0 a new minor version may change the ABI, so the shared library is called <code>liberps.so.0.2</code>. <code>erps_rt_create()</code> compares the sizes of all structures (<code>ERPS_PLATFORM_ABI</code>) and refuses a library that does not fit your headers.</p>
+<h3 id="from-01-to-02">From 0.1 to 0.2<a class="anchor" href="#from-01-to-02" aria-label="Link to: From 0.1 to 0.2">#</a></h3>
+<p><code>erps.h</code>, <code>erps_mgr.h</code>, <code>erps_pdu.h</code> and <code>erps_sim.h</code>: your source compiles without changes. <code>erps_cli.h</code> is gone. The runtime replaces it, together with the event loop, the timers and the queues that you had to write around it:</p>
 <div class="tw"><table>
-<thead><tr><th>0.1</th><th>0.2</th></tr></thead>
+<thead><tr><th scope="col">0.1</th><th scope="col">0.2</th></tr></thead>
 <tbody>
 <tr><td class="wrap"><code>erps_cli_create()</code> with <code>erps_cli_platform_t</code></td><td class="wrap"><code>erps_rt_create()</code> with <code>erps_platform_t</code></td></tr>
 <tr><td class="wrap"><code>instance_bind</code>, <code>instance_unbind</code>, <code>erps_ops_t</code></td><td class="wrap"><code>tx</code>, <code>set_port_state</code>, <code>flush_fdb</code>, <code>ring_up</code>, <code>ring_down</code> in the same table</td></tr>
@@ -151,21 +140,31 @@ erps_dump(e, ERPS_DUMP_ALL, ERPS_FMT_JSON, buf, sizeof buf); <span class="c">/* 
 <tr><td class="wrap"><code>erps_cli_attach()</code> for your own instances</td><td class="wrap">none: the runtime owns all its rings</td></tr>
 <tr><td class="wrap">your timer, your lock, your frame queue</td><td>nothing</td></tr>
 </tbody></table></div>
-<p class="read">The commands are the same, so configuration files keep working. What behaves differently in the core:</p>
-<ul class="plain read">
+<p>The commands are the same, so configuration files keep working. What behaves differently in the core:</p>
+<ul>
 <li>Without a log callback, messages go to <code>ERPS_PORT_LOG</code>, by default stderr. In 0.1 they were lost.</li>
 <li>A port opens only when the platform has confirmed every block, and <code>set_port_state</code> must return 0 for a port that is gone.</li>
 <li>With <code>sw_raps_forwarding</code>, an R-APS that opens the blocked port is forwarded too. In 0.1 it ended there, and the next node waited up to 5 s for the next one.</li>
 <li>Names of rings and ports are visible ASCII characters without spaces, quotes and backslashes.</li>
 </ul>
-</section>
+<p class="edit"><a href="https://github.com/harshithsunku/liberps/edit/main/docs/API.md">Edit this page</a> · <a href="https://github.com/harshithsunku/liberps/issues/new/choose">Report a problem</a></p>
+<nav class="neighbours" aria-label="Previous and next page"><a class="prev" href="hardware-lab.html"><span>Previous</span>Simulator and lab</a><a class="next" href="cli.html"><span>Next</span>Commands</a></nav>
 </main>
+<nav class="onpage" aria-label="Sections of this page"><h2>On this page</h2><a class="l2" href="#the-runtime-at-a-glance">The runtime at a glance</a><a class="l2" href="#the-core">The core</a><a class="l3" href="#callbacks-erps_ops_t">Callbacks: erps_ops_t</a><a class="l3" href="#life-of-an-instance">Life of an instance</a><a class="l3" href="#drive-it">Drive it</a><a class="l3" href="#look-inside">Look inside</a><a class="l2" href="#versions">Versions</a><a class="l3" href="#from-01-to-02">From 0.1 to 0.2</a></nav>
+</div>
 <footer class="site">
-  <div class="frame">
-    <span>liberps · Apache-2.0 · <a href="https://github.com/harshithsunku/liberps">source on GitHub</a></span>
-    <span>G.8032/Y.1344 is © ITU. These pages are original documentation of this implementation.</span>
+  <div>
+    <p><strong>liberps</strong> 0.2.0 · © 2026 harshithsunku and liberps contributors · <a href="https://github.com/harshithsunku/liberps/blob/main/LICENSE">Apache-2.0</a></p>
+    <p>ITU-T G.8032 is © ITU. These pages are original documentation of this implementation.</p>
   </div>
+  <nav aria-label="Project">
+    <a href="https://github.com/harshithsunku/liberps">Source</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/CHANGELOG.md">Changes</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/CONTRIBUTING.md">Contribute</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/SECURITY.md">Security</a>
+    <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
+  </nav>
 </footer>
-<script src="assets/docs.js"></script>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?16a722b4" defer></script>
 </body>
 </html>

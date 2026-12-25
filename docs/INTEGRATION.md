@@ -3,13 +3,16 @@
 This guide takes you from the source to a ring on your switch: get the library into your build, write one table of
 functions for your switch SDK, choose who runs it, test it with one cable, configure a ring.
 
+**First time? Take [the seven steps](SEVEN-STEPS.md) first.** They show the shortest way, with what you should see after each step.
+This guide is the reference behind them, with every choice, rule and exception.
+
 The reference for every function is the comment next to it in [erps_rt.h](../include/erps/erps_rt.h). The programs in
 [examples/nos/](../examples/nos/) do everything described here with a small imaginary SDK. They run on any PC
 (`make examples`), and [nos_platform.c](../examples/nos/nos_platform.c) is written to be copied.
 
 | You want to | Read |
 |---|---|
-| connect the library, first time | sections 1 to 6, in this order |
+| connect the library, first time | [SEVEN-STEPS.md](SEVEN-STEPS.md) |
 | let the ASIC send and check CCM | [OFFLOAD.md](OFFLOAD.md) |
 | test with a real switch and a Linux PC | [HARDWARE-LAB.md](HARDWARE-LAB.md) |
 | run it on Linux bridges, no code to write | [LINUX.md](LINUX.md) |
@@ -17,22 +20,13 @@ The reference for every function is the comment next to it in [erps_rt.h](../inc
 
 ## The pieces
 
-```
-  your CLI, config database          packet Rx, link events, OAM events of your SDK
-            │ any thread                            │ any thread
-            ▼                                       ▼
-  erps_rt_exec, erps_rt_ring_apply       erps_rt_rx, erps_rt_link, erps_rt_cc_event
-            └──────────────────┬────────────────────┘
-                     ERPS thread: rings, timers, state machines, R-APS, CCM in software
-                               │ one call at a time, no lock held
-                               ▼
-        erps_platform_t: tx, set_port_state, flush_fdb, and optional functions
-                               │
-                           your switch SDK
-```
+![The pieces](assets/draw/pieces.svg)
 
-You write the lowest part: a table with **three functions that are required** and about a dozen that are optional.
-Everything between the lines is the library: queues, timers, several rings, commands, log, debug output.
+You write the green part: a table with **three functions that are required** and about a dozen that are optional.
+
+- **From above, any thread may call:** your CLI and configuration database use `erps_rt_exec()` and `erps_rt_ring_apply()`, the
+  callbacks of your SDK use `erps_rt_rx()`, `erps_rt_link()` and `erps_rt_cc_event()`.
+- **Below, one thread calls you:** the ERPS thread, one function at a time, with no lock held.
 
 ## 1. Get it into your build
 
@@ -59,7 +53,8 @@ static int nos_tx(void *ctx, uint32_t port, const uint8_t *frame, size_t len)
     return sdk_packet_tx(port, frame, len);        /* 0 = sent */
 }
 
-static int nos_set_port_state(void *ctx, const erps_ring_t *ring, uint32_t port, unsigned block)
+static int nos_set_port_state(void *ctx, const erps_ring_t *ring, uint32_t port,
+                              unsigned block)
 {
     for (unsigned vlan = 1; vlan <= 4094; vlan++)
         if (erps_vlans_has(&ring->config->vlans, vlan))
@@ -70,10 +65,11 @@ static int nos_set_port_state(void *ctx, const erps_ring_t *ring, uint32_t port,
 
 static int nos_flush_fdb(void *ctx, const erps_ring_t *ring)
 {
-    return sdk_fdb_flush(ring->config->cfg.port[0].handle, ring->config->cfg.port[1].handle, &ring->config->vlans);
+    const erps_port_cfg_t *port = ring->config->cfg.port;
+    return sdk_fdb_flush(port[0].handle, port[1].handle, &ring->config->vlans);
 }
 
-/* Not required, but you want these: with them, configurations say "eth1" and need no node ID. */
+/* Not required, but useful: configurations can say "eth1" and need no node ID. */
 
 static int nos_port_lookup(void *ctx, const char *name, uint32_t *port, uint8_t mac[6])
 {
@@ -125,6 +121,8 @@ it also when the port is blocked. If the link is down the frame is lost, and tha
 `block` is 0, or both of these bits: `ERPS_BLOCK_TRAFFIC` for the protected VLANs of the ring, `ERPS_BLOCK_RAPS` for the
 forwarding of the R-APS VLAN between the ring ports. The second one matters only if the switch forwards R-APS itself.
 
+![Block, confirm, open](assets/draw/order.svg)
+
 **`flush_fdb`** forgets the MAC addresses learned on the two ring ports in the protected VLANs.
 
 ### Who forwards R-APS
@@ -172,6 +170,8 @@ the VLANs or refuse with a reason, as it suits you. Only the self-test needs a V
 One thread at a time runs the rings, the *ERPS thread*. The table above and the commands are the same in all four cases,
 so you can change your mind later.
 
+![Four ways to run it](assets/draw/run-modes.svg)
+
 **A thread of its own, inside your process.** The usual choice.
 
 ```c
@@ -186,13 +186,13 @@ erps_rt_destroy(rt);                     /* ends its thread too */
 your SDK needs.
 
 ```c
-void *erps_task(void *rt) { erps_rt_run(rt); return NULL; }      /* until erps_rt_quit(rt) */
+void *erps_task(void *rt) { erps_rt_run(rt); return NULL; } /* until erps_rt_quit() */
 ```
 
 **Your event loop, no extra thread.** On Linux the runtime is one file descriptor, timers included:
 
 ```c
-struct pollfd p = { .fd = erps_rt_fd(rt), .events = POLLIN };    /* or epoll, libevent, select */
+struct pollfd p = { .fd = erps_rt_fd(rt), .events = POLLIN }; /* or epoll, select */
 if (poll(&p, 1, -1) > 0)
     erps_rt_process(rt);
 ```
@@ -230,11 +230,13 @@ options:
 
 These functions may be called from any thread, also from a callback of your SDK. They never wait.
 
+![Events go up, calls go down](assets/draw/events.svg)
+
 ```c
-erps_rt_rx(rt, port, frame, len);        /* every frame with EtherType 0x8902, with its VLAN tag if it had one */
+erps_rt_rx(rt, port, frame, len);        /* every 0x8902 frame, with its VLAN tag */
 erps_rt_link(rt, port, up);              /* every change of the link state */
 erps_rt_cc_event(rt, id, set, clear);    /* CCM in hardware only: see OFFLOAD.md */
-erps_rt_sf(rt, port, failed);            /* only if something else of yours finds failures, e.g. your own CFM */
+erps_rt_sf(rt, port, failed);            /* only for failures that you find yourself */
 erps_rt_resync(rt);                      /* your SDK says that events were lost */
 ```
 
@@ -245,7 +247,7 @@ If your SDK has taken the VLAN tag out of the frame and tells the VLAN separatel
 after the EtherType:
 
 ```c
-erps_rx_meta_t meta = { .vid = pkt->vlan, .pcp = pkt->priority };     /* vid 0: it had no tag */
+erps_rx_meta_t meta = { .vid = pkt->vlan, .pcp = pkt->priority }; /* vid 0: no tag */
 memcpy(meta.dst, pkt->data, 6);
 memcpy(meta.src, pkt->data + 6, 6);
 erps_rt_rx_pdu(rt, pkt->port, &meta, pkt->data + 14, pkt->len - 14);
@@ -258,9 +260,13 @@ erps_rt_rx_pdu(rt, pkt->port, &meta, pkt->data + 14, pkt->len - 14);
 Before you configure a ring, let the library test your functions. Connect two ports of the switch with one cable. A second
 switch is not needed.
 
+![The self-test](assets/draw/self-test.svg)
+
 ```c
-const erps_self_test_t t = { "eth1", "eth2", 100, 10, ERPS_CC_10MS };  /* ports, R-APS VLAN, a VLAN, CCM interval */
-int failures = erps_rt_self_test(rt, &t, print, NULL);                  /* instead of erps_rt_start() */
+/* ports, VLAN for R-APS, protected VLAN, CCM interval. The VLANs must not be in use. */
+const erps_self_test_t t = { "eth1", "eth2", 100, 10, ERPS_CC_10MS };
+/* instead of erps_rt_start() */
+int failures = erps_rt_self_test(rt, &t, print, NULL);
 ```
 
 As a process: `my_erpsd --self-test eth1,eth2`. The test checks clock, link state, R-APS on both ports (also the blocked
@@ -308,19 +314,19 @@ changes it, enables it or disables it.
 ```c
 erps_ring_config_t c;
 char why[160];
-erps_ring_config_init(&c);                                   /* the defaults of G.8032 */
+erps_ring_config_init(&c);                   /* the defaults of G.8032 */
 snprintf(c.cfg.name, sizeof c.cfg.name, "R1");
 snprintf(c.cfg.port[0].name, sizeof c.cfg.port[0].name, "eth1");
 snprintf(c.cfg.port[1].name, sizeof c.cfg.port[1].name, "eth2");
 c.cfg.ring_id = 1;
 c.cfg.raps_vid = 100;
-c.cfg.role = ERPS_ROLE_RPL_OWNER;                            /* on one node of the ring */
+c.cfg.role = ERPS_ROLE_RPL_OWNER;            /* on one node of the ring */
 c.cfg.rpl_port = ERPS_PORT0;
 for (unsigned v = 10; v <= 20; v++)
     erps_vlans_add(&c.vlans, v);
 c.enabled = true;
 if (erps_rt_ring_apply(rt, &c, ERPS_APPLY_RESTART, why, sizeof why) != ERPS_OK)
-    log_error("%s", why);                                    /* "there is no port eth2" */
+    log_error("%s", why);                    /* "there is no port eth2" */
 ```
 
 What must be the same on all nodes, and what must not:

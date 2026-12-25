@@ -87,15 +87,7 @@ slow reaction is the computer's fault, not that of the ring.
 
 A PC or a VM with two network ports becomes the rest of the ring:
 
-```
-            ┌───────────── real switch ─────────────┐
-            │ ring port 1               ring port 2 │
-            └─────┬───────────────────────────┬─────┘
-                  │ cable                     │ cable
-                 eth1                        eth2
-        node B:  w ─── e ──── udp ──── w ─── e  : node C (RPL owner)
-                     Linux PC or VM
-```
+![A real switch in a virtual ring](assets/draw/lab.svg)
 
 ```sh
 # node B

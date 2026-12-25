@@ -2,84 +2,81 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simulator and hardware lab — liberps</title>
 <meta name="description" content="Rings of virtual switches on one PC, virtual nodes in a ring with real switches, and a test for a switch of any make.">
 <meta property="og:title" content="Simulator and hardware lab — liberps">
 <meta property="og:description" content="Rings of virtual switches on one PC, virtual nodes in a ring with real switches, and a test for a switch of any make.">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="liberps">
 <meta property="og:url" content="https://harshithsunku.github.io/liberps/hardware-lab.html">
-<meta name="theme-color" content="#0f161d">
-<script>try{var t=localStorage.getItem("liberps-theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<meta property="og:image" content="https://harshithsunku.github.io/liberps/assets/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A ring of switches with one blocked link">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f4f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f161d" media="(prefers-color-scheme: dark)">
+<script>var d=document.documentElement;d.classList.add("js");try{var t=localStorage.getItem("liberps-theme");if(t==="dark"||t==="light")d.setAttribute("data-theme",t);if(localStorage.getItem("liberps-motion")==="off")d.classList.add("still")}catch(e){}</script>
+<link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/styles.css">
+<link rel="stylesheet" href="assets/styles.css?4adc6953">
+<link rel="stylesheet" href="assets/draw.css?ca44115b">
 </head>
 <body>
+<a class="skip" href="#content">Skip to the text</a>
 <header class="topbar">
-  <div class="frame">
+  <div class="bar">
+    <details class="menu">
+      <summary aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+      <nav aria-label="All pages"><h2>Start</h2><ul><li><a href="./">Home</a></li><li><a href="getting-started.html">Try it on a PC</a></li><li><a href="seven-steps.html">Integrate in 7 steps</a></li></ul><h2>Integrate</h2><ul><li><a href="integration.html">Integration guide</a></li><li><a href="offload.html">CCM in the ASIC</a></li><li><a href="hardware-lab.html" aria-current="page">Simulator and lab</a></li><li><a href="api.html">C API</a></li></ul><h2>Use</h2><ul><li><a href="cli.html">Commands</a></li><li><a href="linux.html">Linux bridges</a></li></ul><h2>Inside</h2><ul><li><a href="architecture.html">Design</a></li><li><a href="conformance.html">Conformance</a></li><li><a href="quality.html">Testing</a></li></ul></nav>
+    </details>
     <a class="brand" href="./"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="44 13" transform="rotate(-62 13 13)" style="color:var(--link)"/><path d="M8.6 4.6 L11.4 6.9" stroke="var(--block)" stroke-width="3" stroke-linecap="round"/></svg><span>liberps</span></a>
-    <nav class="nav" aria-label="Documentation">
-      <a href="getting-started.html">Get started</a>
-      <a href="integration.html">Integration</a>
-      <a href="offload.html">CCM offload</a>
-      <a href="hardware-lab.html" aria-current="page">Lab</a>
-      <a href="cli.html">Commands</a>
-      <a href="linux.html">Linux</a>
-      <a href="api.html">C API</a>
-      <a href="architecture.html">Design</a>
-      <a href="conformance.html">Conformance</a>
-      <a href="quality.html">Testing</a>
-    </nav>
-    <div class="bar-right">
-      <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
-      <button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle light or dark theme">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-      </button>
-    </div>
+    <span class="version">0.2.0</span>
+    <nav class="main-links" aria-label="Main pages"><a href="getting-started.html">Try it</a><a href="seven-steps.html">Integrate</a><a href="cli.html">Commands</a><a href="architecture.html">Design</a></nav>
+    <button class="search-open" type="button" aria-label="Search" aria-keyshortcuts="/" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Search</span><kbd>/</kbd></button>
+    <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
+    <button class="theme" type="button" aria-label="Light or dark colours" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg></button>
   </div>
 </header>
-<main class="frame">
-<div class="page-head">
-  <p class="eyebrow">Lab</p>
-  <h1>Simulator and hardware lab</h1>
-  <p class="lead">Three programs, from no hardware at all to a real switch:</p>
-</div>
-
-<section>
-<nav class="toc" aria-label="On this page"><a href="#1-a-ring-on-your-pc">1. A ring on your PC</a><a href="#2-one-node-by-hand">2. One node by hand</a><a href="#3-a-real-switch-in-a-virtual-ring">3. A real switch in a virtual ring</a><a href="#4-test-a-switch-erps-hwtest">4. Test a switch: erps-hwtest</a><a href="#5-order-of-a-test-on-new-hardware">5. Order of a test on new hardware</a></nav>
+<div class="shell">
+<nav class="side" aria-label="All pages"><h2>Start</h2><ul><li><a href="./">Home</a></li><li><a href="getting-started.html">Try it on a PC</a></li><li><a href="seven-steps.html">Integrate in 7 steps</a></li></ul><h2>Integrate</h2><ul><li><a href="integration.html">Integration guide</a></li><li><a href="offload.html">CCM in the ASIC</a></li><li><a href="hardware-lab.html" aria-current="page">Simulator and lab</a></li><li><a href="api.html">C API</a></li></ul><h2>Use</h2><ul><li><a href="cli.html">Commands</a></li><li><a href="linux.html">Linux bridges</a></li></ul><h2>Inside</h2><ul><li><a href="architecture.html">Design</a></li><li><a href="conformance.html">Conformance</a></li><li><a href="quality.html">Testing</a></li></ul></nav>
+<main id="content" class="doc">
+<details class="toc"><summary>On this page</summary><nav aria-label="On this page"><a class="l2" href="#1-a-ring-on-your-pc">1. A ring on your PC</a><a class="l2" href="#2-one-node-by-hand">2. One node by hand</a><a class="l2" href="#3-a-real-switch-in-a-virtual-ring">3. A real switch in a virtual ring</a><a class="l2" href="#4-test-a-switch-erps-hwtest">4. Test a switch: erps-hwtest</a><a class="l2" href="#5-order-of-a-test-on-new-hardware">5. Order of a test on new hardware</a></nav></details>
+<header class="page-head">
+<p class="eyebrow">Integrate</p>
+<h1>Simulator and hardware lab</h1>
+<p class="lead">Three programs, from no hardware at all to a real switch:</p>
+</header>
 <div class="tw"><table>
-<thead><tr><th>Program</th><th>What it is</th><th>Use it to</th></tr></thead>
+<thead><tr><th scope="col">Program</th><th scope="col">What it is</th><th scope="col">Use it to</th></tr></thead>
 <tbody>
 <tr><td><code>erps-lab</code></td><td class="wrap">a ring of processes on one computer, with one command</td><td class="wrap">see a ring work, break links, measure interruptions</td></tr>
 <tr><td><code>erps-node</code></td><td class="wrap">one node of a ring as a process: protocol, switch, ports</td><td class="wrap">build your own topology; put a virtual node next to a real switch</td></tr>
 <tr><td><code>erps-hwtest</code></td><td class="wrap">plays the rest of the ring for one real switch</td><td class="wrap">test a switch of any make, with pass or fail</td></tr>
 </tbody></table></div>
-<p class="read"><code>erps-node</code> runs the same runtime and the same commands as <code>erpsd</code> and your NOS. Only its platform table is different: a small switch with VLANs, MAC learning and blocking, and a simulated ASIC that can send and check CCM.</p>
-<p class="read">There is a fourth one, <code>erps-sim</code>, which simulates rings in virtual time inside one process: hours in milliseconds. It is for tests of the protocol, not of integrations.</p>
-</section>
-
-<section id="1-a-ring-on-your-pc">
-<header><h2>1. A ring on your PC</h2></header>
-<p class="read">Needs Linux and Python 3, no root.</p>
-<pre class="code">$ make
-$ tools/erps-lab start 4 --cc hardware
-$ tools/erps-lab status
-node 1   Idle           w: blocked                          e: open
-node 2   Idle           w: open                             e: open
-node 3   Idle           w: open                             e: open
-node 4   Idle           w: open                             e: blocked</pre>
-<p class="read">Link <em>i</em> goes from port <code>e</code> of node <em>i</em> to port <code>w</code> of the next node. The last link, from node 4 to node 1, is the ring protection link: blocked at both ends while the ring is whole.</p>
-<p class="read">Now a link that loses everything while both ends still show "up", with test frames running (one per millisecond):</p>
-<pre class="code">$ tools/erps-lab traffic 3 --from 2 &amp; sleep 1; tools/erps-lab cut 2 --silent; wait
-node 2 to 1: received 3000, lost 0, twice 0, longest interruption 0 frames, 0.0 ms
-node 2 to 3: received 2970, lost 30, twice 0, longest interruption 30 frames, 31.1 ms
-node 2 to 4: received 2970, lost 30, twice 0, longest interruption 30 frames, 31.0 ms</pre>
-<p class="read">31 ms are the 3.5 intervals of 10 ms that the continuity check needs. "Twice" is a frame that arrived two times: with a loop this number explodes. Frames missing before the first one or after the last one that arrived are named separately, and a node that has received nothing says so.</p>
+<p><code>erps-node</code> runs the same runtime and the same commands as <code>erpsd</code> and your NOS. Only its platform table is different: a small switch with VLANs, MAC learning and blocking, and a simulated ASIC that can send and check CCM.</p>
+<p>There is a fourth one, <code>erps-sim</code>, which simulates rings in virtual time inside one process: hours in milliseconds. It is for tests of the protocol, not of integrations.</p>
+<h2 id="1-a-ring-on-your-pc">1. A ring on your PC<a class="anchor" href="#1-a-ring-on-your-pc" aria-label="Link to: 1. A ring on your PC">#</a></h2>
+<p>Needs Linux and Python 3, no root.</p>
+<pre class="code" data-copy="make
+tools/erps-lab start 4 --cc hardware
+tools/erps-lab status"><span class="u">$</span> <b>make</b>
+<span class="u">$</span> <b>tools/erps-lab start 4 --cc hardware</b>
+<span class="u">$</span> <b>tools/erps-lab status</b>
+<span class="k">node</span> 1   Idle           w: blocked                          e: open
+<span class="k">node</span> 2   Idle           w: open                             e: open
+<span class="k">node</span> 3   Idle           w: open                             e: open
+<span class="k">node</span> 4   Idle           w: open                             e: blocked</pre>
+<p>Link <em>i</em> goes from port <code>e</code> of node <em>i</em> to port <code>w</code> of the next node. The last link, from node 4 to node 1, is the ring protection link: blocked at both ends while the ring is whole.</p>
+<p>Now a link that loses everything while both ends still show "up", with test frames running (one per millisecond):</p>
+<pre class="code" data-copy="tools/erps-lab traffic 3 --from 2 &amp; sleep 1; tools/erps-lab cut 2 --silent; wait"><span class="u">$</span> <b>tools/erps-lab traffic 3 --from 2 &amp; sleep 1; tools/erps-lab cut 2 --silent; wait</b>
+<span class="k">node</span> 2 to 1: received 3000, lost 0, twice 0, longest interruption 0 frames, 0.0 ms
+<span class="k">node</span> 2 to 3: received 2970, lost 30, twice 0, longest interruption 30 frames, 31.1 ms
+<span class="k">node</span> 2 to 4: received 2970, lost 30, twice 0, longest interruption 30 frames, 31.0 ms</pre>
+<p>31 ms are the 3.5 intervals of 10 ms that the continuity check needs. "Twice" is a frame that arrived two times: with a loop this number explodes. Frames missing before the first one or after the last one that arrived are named separately, and a node that has received nothing says so.</p>
 <div class="tw"><table>
-<thead><tr><th>Command</th><th></th></tr></thead>
+<thead><tr><th scope="col">Command</th><td></td></tr></thead>
 <tbody>
 <tr><td><code>cut 2</code>, <code>heal 2</code>, <code>heal</code></td><td class="wrap">pull out the cable of link 2, repair it, repair all</td></tr>
 <tr><td><code>cut 2 --silent --from 3</code></td><td class="wrap">only the frames that node 3 sends into it are lost</td></tr>
@@ -88,115 +85,160 @@ node 2 to 4: received 2970, lost 30, twice 0, longest interruption 30 frames, 31
 <tr><td><code>start 4 --cc mixed</code></td><td class="wrap">software at one end of each link, ASIC at the other</td></tr>
 <tr><td><code>start 4 --capture</code></td><td class="wrap">write the frames of each node for Wireshark</td></tr>
 </tbody></table></div>
-<p class="read"><code>make lab-check</code> runs 4 and 16 nodes through many failures and checks that nothing is lost for longer than allowed.</p>
-</section>
-
-<section id="2-one-node-by-hand">
-<header><h2>2. One node by hand</h2></header>
+<p><code>make lab-check</code> runs 4 and 16 nodes through many failures and checks that nothing is lost for longer than allowed.</p>
+<h2 id="2-one-node-by-hand">2. One node by hand<a class="anchor" href="#2-one-node-by-hand" aria-label="Link to: 2. One node by hand">#</a></h2>
 <pre class="code">erps-node [--asic] &lt;port&gt;=&lt;link&gt; &lt;port&gt;=&lt;link&gt; [options of erpsd]</pre>
 <div class="tw"><table>
-<thead><tr><th>Link</th><th>Connects to</th></tr></thead>
+<thead><tr><th scope="col">Link</th><th scope="col">Connects to</th></tr></thead>
 <tbody>
 <tr><td><code>e=udp:40001:40002</code></td><td class="wrap">another <code>erps-node</code> on this computer: we receive on UDP port 40001 and send to 40002</td></tr>
 <tr><td><code>e=udp:40001:192.0.2.7:40001</code></td><td class="wrap">an <code>erps-node</code> on another computer or VM</td></tr>
 <tr><td><code>e=if:eth1</code></td><td class="wrap">a network interface with real frames: a cable, a switch. Needs root or <code>CAP_NET_RAW</code></td></tr>
 </tbody></table></div>
-<p class="read">All options of <code>erpsd</code> work: <code>-c</code> for a configuration file, <code>-s</code> for the control socket, <code>--self-test</code>. <code>--host h=if:eth3</code> adds a port that is not part of the ring, for a computer that uses the network. <code>help</code> shows the additional commands:</p>
-<pre class="code">node port e down                          pull out the cable
-node port e loss 100 0                    lose everything that arrives; the link stays up
-node traffic vlan 10                      send test frames
-node asic refuse on                       the chip refuses sessions
-node asic lose 3                          it loses the next three events
-node asic delay 200                       it delivers events 200 ms late
-show node</pre>
-<p class="read"><code>show node</code> counts the frames, and says for how long the computer did not let the node run. If that is many milliseconds, a slow reaction is the computer's fault, not that of the ring.</p>
-</section>
-
-<section id="3-a-real-switch-in-a-virtual-ring">
-<header><h2>3. A real switch in a virtual ring</h2></header>
-<p class="read">A PC or a VM with two network ports becomes the rest of the ring:</p>
-<pre class="code">            ┌───────────── real switch ─────────────┐
-            │ ring port 1               ring port 2 │
-            └─────┬───────────────────────────┬─────┘
-                  │ cable                     │ cable
-                 eth1                        eth2
-        node B:  w ─── e ──── udp ──── w ─── e  : node C (RPL owner)
-                     Linux PC or VM</pre>
+<p>All options of <code>erpsd</code> work: <code>-c</code> for a configuration file, <code>-s</code> for the control socket, <code>--self-test</code>. <code>--host h=if:eth3</code> adds a port that is not part of the ring, for a computer that uses the network. <code>help</code> shows the additional commands:</p>
+<pre class="code"><span class="k">node</span> port e down                          pull out the cable
+<span class="k">node</span> port e loss 100 0                    lose everything that arrives; the link stays up
+<span class="k">node</span> traffic vlan 10                      send test frames
+<span class="k">node</span> asic refuse on                       the chip refuses sessions
+<span class="k">node</span> asic lose 3                          it loses the next three events
+<span class="k">node</span> asic delay 200                       it delivers events 200 ms late
+<span class="k">show</span> node</pre>
+<p><code>show node</code> counts the frames, and says for how long the computer did not let the node run. If that is many milliseconds, a slow reaction is the computer's fault, not that of the ring.</p>
+<h2 id="3-a-real-switch-in-a-virtual-ring">3. A real switch in a virtual ring<a class="anchor" href="#3-a-real-switch-in-a-virtual-ring" aria-label="Link to: 3. A real switch in a virtual ring">#</a></h2>
+<p>A PC or a VM with two network ports becomes the rest of the ring:</p>
+<figure class="fig">
+<svg class="drawing" viewBox="-318 -90 730 406" style="--w:730px" role="img" aria-label="A real switch in a virtual ring. A Linux computer with two network ports. In it two virtual nodes, B and C. Two cables connect its ports with the two ring ports of a real switch, so the three of them are a ring.">
+<path class="d-glass" d="M0 -10L233.8 125L103.9 200L-129.9 65Z"/>
+<path class="d-glass" d="M-129.9 65L-129.9 -9L0 -84L233.8 51L233.8 125"/>
+<path class="d-glass" d="M0 -10L0 -84"/>
+<path class="d-s" d="M-24.2 31L50.2 74L-3.5 105L-77.9 62Z"/>
+<path class="d-nos-l d-e" d="M-77.9 57L-3.5 100L-3.5 76L-77.9 33Z"/>
+<path class="d-nos-r d-e" d="M-3.5 100L50.2 69L50.2 45L-3.5 76Z"/>
+<path class="d-nos-t d-e" d="M-24.2 2L50.2 45L-3.5 76L-77.9 33Z"/>
+<text class="d-f d-nos-i" transform="matrix(0.866 0.500 -0.866 0.500 -18.2 41.5)" text-anchor="middle">node B</text>
+<path class="d-s" d="M95.3 100L169.7 143L116 174L41.6 131Z"/>
+<path class="d-nos-l d-e" d="M41.6 126L116 169L116 145L41.6 102Z"/>
+<path class="d-nos-r d-e" d="M116 169L169.7 138L169.7 114L116 145Z"/>
+<path class="d-nos-t d-e" d="M95.3 71L169.7 114L116 145L41.6 102Z"/>
+<text class="d-f d-nos-i" transform="matrix(0.866 0.500 -0.866 0.500 101.3 110.5)" text-anchor="middle">node C</text>
+<path class="d-cable-o" d="M24.2 74L69.3 100"/>
+<path class="d-cable" d="M24.2 74L69.3 100"/>
+<text class="d-f d-muted" transform="matrix(0.866 0.500 -0.866 0.500 55.4 82)" text-anchor="middle">udp</text>
+<path class="d-s" d="M-233.8 160L-52 265L-129.9 310L-311.8 205Z"/>
+<path class="d-nos-l d-e" d="M-311.8 200L-129.9 305L-129.9 275L-311.8 170Z"/>
+<path class="d-nos-r d-e" d="M-129.9 305L-52 260L-52 230L-129.9 275Z"/>
+<path class="d-nos-t d-e" d="M-233.8 125L-52 230L-129.9 275L-311.8 170Z"/>
+<path class="d-cable-o" d="M-40.7 68.5L-203.5 158.5"/>
+<path class="d-cable" d="M-40.7 68.5L-203.5 158.5"/>
+<path class="d-frames d-l-ok" d="M-40.7 68.5L-203.5 158.5"/>
+<path class="d-cable-o" d="M78.8 137.5L-84 227.5"/>
+<path class="d-cable" d="M78.8 137.5L-84 227.5"/>
+<path class="d-frames d-l-ok d-back" d="M78.8 137.5L-84 227.5"/>
+<path class="d-nos-l d-e" d="M-311.8 200L-129.9 305L-129.9 275L-311.8 170Z"/>
+<path class="d-nos-r d-e" d="M-129.9 305L-52 260L-52 230L-129.9 275Z"/>
+<path class="d-nos-t d-e" d="M-233.8 125L-52 230L-129.9 275L-311.8 170Z"/>
+<path class="d-thin" d="M-223.2 197.1L-228.4 202.1"/>
+<path class="d-thin" d="M-133.8 203.2L-128.6 208.2"/>
+<path class="d-thin" d="M-208.9 205.4L-214.1 210.4"/>
+<path class="d-thin" d="M-145.1 209.8L-139.9 214.8"/>
+<path class="d-thin" d="M-194.6 213.6L-199.8 218.6"/>
+<path class="d-thin" d="M-156.3 216.2L-151.1 221.2"/>
+<path class="d-thin" d="M-180.3 221.9L-185.5 226.9"/>
+<path class="d-thin" d="M-167.6 222.8L-162.4 227.8"/>
+<path class="d-chip-l d-e" d="M-230.4 195L-173.2 228L-173.2 219L-230.4 186Z"/>
+<path class="d-chip-r d-e" d="M-173.2 228L-128.2 202L-128.2 193L-173.2 219Z"/>
+<path class="d-chip-t d-e" d="M-185.3 160L-128.2 193L-173.2 219L-230.4 186Z"/>
+<text class="d-f d-chip-i" transform="matrix(0.866 0.500 -0.866 0.500 -183.6 192)" text-anchor="middle">ASIC</text>
+<text class="d-n d-nos-i" transform="matrix(0.866 0.500 0.000 1.000 -301.4 197)">your switch</text>
+<path class="d-thin" d="M207.8 80L245.8 55L260.8 55"/>
+<circle class="d-muted" cx="207.8" cy="80" r="2.6"/>
+<text class="d-b" x="267.8" y="60">Linux PC or VM</text>
+<text class="d-c" x="267.8" y="78">erps-node, twice</text>
+<path class="d-thin" d="M-6.1 184.5L63.9 201.5L78.9 201.5"/>
+<circle class="d-muted" cx="-6.1" cy="184.5" r="2.6"/>
+<text class="d-b" x="85.9" y="206.5">Two cables</text>
+<text class="d-c" x="85.9" y="224.5">eth1 and eth2</text>
+</svg>
+</figure>
 <pre class="code"><span class="c"># node B</span>
 erps-node w=if:eth1 e=udp:40001:40002 -s /tmp/b.sock -c b.conf
 <span class="c"># node C</span>
 erps-node w=udp:40002:40001 e=if:eth2 -s /tmp/c.sock -c c.conf</pre>
-<p class="read"><code>b.conf</code>, and <code>c.conf</code> with another <code>node-id</code> and the role line:</p>
-<pre class="code">erps ring R1 ring-id 1 raps-vid 100 port0 w port1 e protected-vlans 10
-erps ring R1 node-id 02:00:00:00:00:0b
+<p><code>b.conf</code>, and <code>c.conf</code> with another <code>node-id</code> and the role line:</p>
+<pre class="code"><span class="k">erps</span> ring R1 ring-id 1 raps-vid 100 port0 w port1 e protected-vlans 10
+<span class="k">erps</span> ring R1 node-id 02:00:00:00:00:0b
 ! only in c.conf:  erps ring R1 role owner rpl-port 0
-erps ring R1 enable</pre>
-<p class="read"><strong>The network ports of the PC</strong></p>
-<ul class="plain read">
+<span class="k">erps</span> ring R1 enable</pre>
+<p><strong>The network ports of the PC</strong></p>
+<ul>
 <li>Give them no IP address and put them in no bridge: <code>ip addr flush dev eth1; ip link set eth1 up promisc on</code>.</li>
 <li>Switch off what combines or changes frames: <code>ethtool -K eth1 gro off lro off rxvlan off txvlan off</code>.</li>
 <li>NetworkManager or systemd-networkd must leave them alone.</li>
 <li>Between virtual interfaces (veth), frames of a program may have unfinished checksums: <code>ethtool -K &lt;veth&gt; tx off</code> at the computer that sends them.</li>
 </ul>
-<p class="read"><strong>In a VM</strong> the hypervisor has to pass everything on:</p>
-<ul class="plain read">
+<p><strong>In a VM</strong> the hypervisor has to pass everything on:</p>
+<ul>
 <li>Best is a network card that belongs to the VM (PCI passthrough, SR-IOV with a trusted virtual function).</li>
 <li>With a Linux bridge on the host: one bridge for each cable, with only the physical port and the port of the VM in it, and <code>vlan_filtering</code> 0. Then it forwards R-APS and CCM; with VLAN filtering it would drop the R-APS VLAN.</li>
 <li>With another virtual switch on the host: allow promiscuous mode and foreign source addresses ("forged transmits", "MAC address changes") for the port of the VM, and pass all VLANs with their tags.</li>
 <li>The link state of the cable does not reach the VM in most setups. Use the continuity check.</li>
 <li>Look first whether both kinds of frames arrive: <code>erps-hwtest listen</code>, or <code>tcpdump -e -i eth1 ether proto 0x8902 or vlan</code>.</li>
 </ul>
-<p class="read"><strong>Times.</strong> A VM is not a real-time system. With 10 ms CCM a pause of 35 ms looks like a failure; use 100 ms for functional tests. The simulated ASIC of <code>erps-node --asic</code> tells late timers apart from lost CCM and is less sensitive. For times that you want to quote, measure with a traffic generator.</p>
-</section>
-
-<section id="4-test-a-switch-erps-hwtest">
-<header><h2>4. Test a switch: erps-hwtest</h2></header>
-<p class="read">The same cables, but instead of real nodes a test program that knows what the switch has to do. It needs only Python 3 and <code>CAP_NET_RAW</code>; copy the one file <a href="https://github.com/harshithsunku/liberps/blob/main/tests/hw/erps-hwtest">erps-hwtest</a> to the PC.</p>
-<p class="read"><strong>Only listen</strong>, which is safe in a network in use:</p>
-<pre class="code">$ erps-hwtest listen --west eth1 --east eth2
+<p><strong>Times.</strong> A VM is not a real-time system. With 10 ms CCM a pause of 35 ms looks like a failure; use 100 ms for functional tests. The simulated ASIC of <code>erps-node --asic</code> tells late timers apart from lost CCM and is less sensitive. For times that you want to quote, measure with a traffic generator.</p>
+<h2 id="4-test-a-switch-erps-hwtest">4. Test a switch: erps-hwtest<a class="anchor" href="#4-test-a-switch-erps-hwtest" aria-label="Link to: 4. Test a switch: erps-hwtest">#</a></h2>
+<p>The same cables, but instead of real nodes a test program that knows what the switch has to do. It needs only Python 3 and <code>CAP_NET_RAW</code>; copy the one file <a href="https://github.com/harshithsunku/liberps/blob/main/tests/hw/erps-hwtest">erps-hwtest</a> to the PC.</p>
+<p><strong>Only listen</strong>, which is safe in a network in use:</p>
+<pre class="code" data-copy="erps-hwtest listen --west eth1 --east eth2"><span class="u">$</span> <b>erps-hwtest listen --west eth1 --east eth2</b>
     0.0020 west  R-APS(NR,RB) ring 1 node 02:00:00:00:ee:01 level 7 version 1 VLAN 100 priority 7
     0.0395 west  CCM MEP 2 MEG b'\x01 \rWEST' interval 100ms level 0 no VLAN</pre>
-<p class="read"><strong>Test.</strong> Configure the switch as a node without a role, with the ring ID, R-APS VLAN and protected VLAN that you give to the program (defaults 1, 100, 10), and with a continuity check named as in the options:</p>
-<pre class="code">erps ring R1 ring-id 1 raps-vid 100 port0 eth1 port1 eth2 protected-vlans 10
-erps ring R1 continuity-check port 0 meg-id icc WEST mep 2 peer 1 interval 100ms
-erps ring R1 continuity-check port 1 meg-id icc EAST mep 4 peer 3 interval 100ms
-erps ring R1 continuity-check mode hardware
-erps ring R1 enable</pre>
-<pre class="code">$ erps-hwtest run --west eth1 --east eth2 --allow-inject --ccm-west WEST:1:2 --ccm-east EAST:3:4
-ok    idle
-ok    forward
-ok    switch     SF after: west 269 ms, east 338 ms
-ok    format     version 1, priority 7, burst in 6.6 ms
-ok    recover
-ok    foreign
-ok    forced
-ok    ccm        one every 100.0 ms, 100.0 ms
-ok    rdi
-ok    wrong-meg
-ok    wrong-mep
+<p><strong>Test.</strong> Configure the switch as a node without a role, with the ring ID, R-APS VLAN and protected VLAN that you give to the program (defaults 1, 100, 10), and with a continuity check named as in the options:</p>
+<pre class="code"><span class="k">erps</span> ring R1 ring-id 1 raps-vid 100 port0 eth1 port1 eth2 protected-vlans 10
+<span class="k">erps</span> ring R1 continuity-check port 0 meg-id icc WEST mep 2 peer 1 interval 100ms
+<span class="k">erps</span> ring R1 continuity-check port 1 meg-id icc EAST mep 4 peer 3 interval 100ms
+<span class="k">erps</span> ring R1 continuity-check mode hardware
+<span class="k">erps</span> ring R1 enable</pre>
+<pre class="code" data-copy="erps-hwtest run --west eth1 --east eth2 --allow-inject --ccm-west WEST:1:2 --ccm-east EAST:3:4"><span class="u">$</span> <b>erps-hwtest run --west eth1 --east eth2 --allow-inject --ccm-west WEST:1:2 --ccm-east EAST:3:4</b>
+<span class="ok">ok</span>    idle
+<span class="ok">ok</span>    forward
+<span class="ok">ok</span>    switch     SF after: west 269 ms, east 338 ms
+<span class="ok">ok</span>    format     version 1, priority 7, burst in 6.6 ms
+<span class="ok">ok</span>    recover
+<span class="ok">ok</span>    foreign
+<span class="ok">ok</span>    forced
+<span class="ok">ok</span>    ccm        one every 100.0 ms, 100.0 ms
+<span class="ok">ok</span>    rdi
+<span class="ok">ok</span>    wrong-meg
+<span class="ok">ok</span>    wrong-mep
 erps-hwtest: 11 of 11 tests passed</pre>
-<p class="read">The time after "SF after" contains the 3.5 intervals that the switch needs to notice the failure. <code>--limit</code> (default 50 ms) is what it may need after that. <code>erps-hwtest list</code> says what each test does. Name some at the end of the line to run only these.</p>
-<p class="read">Without a continuity check, leave out <code>--ccm-west</code> and <code>--ccm-east</code>: the test then switches its own network port off to break the link, which needs <code>CAP_NET_ADMIN</code>. If this computer is so slow at that that the time of the switch cannot be measured, the test says so.</p>
-<div class="note"><p class="read"><strong>Never run it in a network in use.</strong> It says that links have failed, and other switches of the ring would open their ports. That is why nothing is sent without <code>--allow-inject</code>.</p></div>
-<p class="read">The program does not use liberps, so it also tests switches with other implementations of G.8032, before you connect them to yours.</p>
-</section>
-
-<section id="5-order-of-a-test-on-new-hardware">
-<header><h2>5. Order of a test on new hardware</h2></header>
-<ol class="plain read">
-<li><code>--self-test</code> on the switch with one cable (<a href="integration.html#5-test-it-with-one-cable">Integration</a>).</li>
+<p>The time after "SF after" contains the 3.5 intervals that the switch needs to notice the failure. <code>--limit</code> (default 50 ms) is what it may need after that. <code>erps-hwtest list</code> says what each test does. Name some at the end of the line to run only these.</p>
+<p>Without a continuity check, leave out <code>--ccm-west</code> and <code>--ccm-east</code>: the test then switches its own network port off to break the link, which needs <code>CAP_NET_ADMIN</code>. If this computer is so slow at that that the time of the switch cannot be measured, the test says so.</p>
+<div class="note"><p><strong>Never run it in a network in use.</strong> It says that links have failed, and other switches of the ring would open their ports. That is why nothing is sent without <code>--allow-inject</code>.</p></div>
+<p>The program does not use liberps, so it also tests switches with other implementations of G.8032, before you connect them to yours.</p>
+<h2 id="5-order-of-a-test-on-new-hardware">5. Order of a test on new hardware<a class="anchor" href="#5-order-of-a-test-on-new-hardware" aria-label="Link to: 5. Order of a test on new hardware">#</a></h2>
+<ol>
+<li><code>--self-test</code> on the switch with one cable (<a href="integration.html#5-test-it-with-one-cable">Integration guide</a>).</li>
 <li><code>erps-hwtest run</code> against it, first without CCM, then with.</li>
 <li>The virtual ring of section 3: forced and manual switch, cable out and in, power off, all with traffic. Look at <code>show erps ring R1 history</code> on both sides.</li>
 <li>A ring of real switches, and a traffic generator for the interruption times.</li>
 </ol>
-</section>
+<p class="edit"><a href="https://github.com/harshithsunku/liberps/edit/main/docs/HARDWARE-LAB.md">Edit this page</a> · <a href="https://github.com/harshithsunku/liberps/issues/new/choose">Report a problem</a></p>
+<nav class="neighbours" aria-label="Previous and next page"><a class="prev" href="offload.html"><span>Previous</span>CCM in the ASIC</a><a class="next" href="api.html"><span>Next</span>C API</a></nav>
 </main>
+<nav class="onpage" aria-label="Sections of this page"><h2>On this page</h2><a class="l2" href="#1-a-ring-on-your-pc">1. A ring on your PC</a><a class="l2" href="#2-one-node-by-hand">2. One node by hand</a><a class="l2" href="#3-a-real-switch-in-a-virtual-ring">3. A real switch in a virtual ring</a><a class="l2" href="#4-test-a-switch-erps-hwtest">4. Test a switch: erps-hwtest</a><a class="l2" href="#5-order-of-a-test-on-new-hardware">5. Order of a test on new hardware</a></nav>
+</div>
 <footer class="site">
-  <div class="frame">
-    <span>liberps · Apache-2.0 · <a href="https://github.com/harshithsunku/liberps">source on GitHub</a></span>
-    <span>G.8032/Y.1344 is © ITU. These pages are original documentation of this implementation.</span>
+  <div>
+    <p><strong>liberps</strong> 0.2.0 · © 2026 harshithsunku and liberps contributors · <a href="https://github.com/harshithsunku/liberps/blob/main/LICENSE">Apache-2.0</a></p>
+    <p>ITU-T G.8032 is © ITU. These pages are original documentation of this implementation.</p>
   </div>
+  <nav aria-label="Project">
+    <a href="https://github.com/harshithsunku/liberps">Source</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/CHANGELOG.md">Changes</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/CONTRIBUTING.md">Contribute</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/SECURITY.md">Security</a>
+    <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
+  </nav>
 </footer>
-<script src="assets/docs.js"></script>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?16a722b4" defer></script>
 </body>
 </html>

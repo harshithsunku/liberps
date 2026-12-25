@@ -10,6 +10,8 @@ milliseconds, and never before the failed one is out of use. ERPS, ITU-T G.8032/
 implements it for a **single ring**, complete with everything a network operating system needs around it: threads, timers, link
 supervision, commands and debug output.
 
+![A ring of seven switches: a cable breaks, and the frames go the other way round](docs/assets/draw/ring.svg)
+
 You write three functions for your switch and choose who runs the library. The rest is there.
 
 ```c
@@ -32,7 +34,7 @@ erps_rt_link(rt, port, up);
 erps_rt_exec(rt, "show erps", print, session);
 ```
 
-**[Connect it to your NOS →](docs/INTEGRATION.md)** · [Documentation site](https://harshithsunku.github.io/liberps/) ·
+**[Integrate it in 7 steps →](docs/SEVEN-STEPS.md)** · [Documentation site](https://harshithsunku.github.io/liberps/) ·
 [Commands](docs/COMMANDS.md) · [CCM in the ASIC](docs/OFFLOAD.md) · [Simulator and hardware lab](docs/HARDWARE-LAB.md)
 
 ## See it work
@@ -41,7 +43,7 @@ Four switches as four processes on your Linux PC. No root, no hardware:
 
 ```
 $ make
-$ tools/erps-lab start 4 --cc hardware     # CCM by a simulated ASIC; "software": by the library
+$ tools/erps-lab start 4 --cc hardware     # or software: CCM by the library
 $ tools/erps-lab status
 node 1   Idle           w: blocked                          e: open
 node 2   Idle           w: open                             e: open
@@ -55,6 +57,8 @@ Link 2 lost every frame while both of its ends still showed "up". The continuity
 the ring opened its other way.
 
 ## What you get
+
+![The pieces: your NOS, the library, your table of functions, your switch](docs/assets/draw/pieces.svg)
 
 **Runs the way your NOS works.** The same table of functions, four ways to run it:
 
@@ -120,7 +124,7 @@ milliseconds? See [HARDWARE-LAB.md](docs/HARDWARE-LAB.md).
 
 | | |
 |---|---|
-| **Tests** | more than 260 unit tests, 25 scenarios from the Recommendation, 300,000 random rings with failing links, nodes and hardware: never a loop |
+| **Tests** | 290 unit tests, 25 scenarios from the Recommendation, 300,000 random rings with failing links, nodes and hardware: never a loop |
 | **Compilers and CPUs** | gcc and clang, C11 and C++17; x86-64, 32-bit and 64-bit ARM, PowerPC and s390x (big endian) |
 | **Analysis** | AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer, six fuzzers, gcc `-fanalyzer`, clang-tidy, cppcheck: no findings |
 | **Coverage** | core 96 %, continuity check 99 %, runtime 97 %, commands 98 % of the lines |
@@ -132,7 +136,8 @@ milliseconds? See [HARDWARE-LAB.md](docs/HARDWARE-LAB.md).
 
 | Document | For |
 |---|---|
-| [INTEGRATION.md](docs/INTEGRATION.md) | connecting the library to a NOS, from the build to the first ring |
+| [SEVEN-STEPS.md](docs/SEVEN-STEPS.md) | the shortest way into your NOS, step by step |
+| [INTEGRATION.md](docs/INTEGRATION.md) | the reference for an integration: every choice, rule and exception |
 | [OFFLOAD.md](docs/OFFLOAD.md) | continuity check in the ASIC |
 | [HARDWARE-LAB.md](docs/HARDWARE-LAB.md) | virtual rings, and tests of real switches |
 | [COMMANDS.md](docs/COMMANDS.md) | every command |
@@ -156,6 +161,12 @@ src/platform/        linux/ bridges · node/ simulated switch · sim/ ring simul
 apps/  tools/        erpsd, erpsctl, erps-node, erps-sim · erps-lab, amalgamation
 tests/               see TESTING.md
 ```
+
+## Contribute
+
+[CONTRIBUTING.md](CONTRIBUTING.md) shows how to build, test and extend liberps. [SECURITY.md](SECURITY.md) says how to report a
+fault that others could exploit, and what the protocol itself cannot protect against. [CHANGELOG.md](CHANGELOG.md) has the
+versions.
 
 ## License
 

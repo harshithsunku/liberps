@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-364 -56 702 353" width="702" height="353" role="img" aria-labelledby="t d">
+<title id="t">The self-test</title>
+<desc id="d">One switch, and one cable between its two ring ports. Continuity check messages and R-APS go through the cable in both directions. One of the two ports is always blocked for traffic, so the cable makes no loop.</desc>
+<style>svg{--paper:#f4f6f8;--ink:#15212c;--muted:#566776;--rule:#c3ced7;--link:#2d5f88;--block:#b86e00;--amber:#8a5300;--fail:#c0392b;--ok:#2c7a4b;--ground:#e3e9ee;--edge:#8fa0ae;--shade:#15212c;--nos-t:#ffffff;--nos-l:#e0e7ed;--nos-r:#cdd7df;--nos-i:#15212c;--lib-t:#8dbbe2;--lib-l:#3a72a1;--lib-r:#2a587f;--lib-i:#ffffff;--you-t:#9fd6b5;--you-l:#2f8052;--you-r:#23653f;--you-i:#ffffff;--chip-t:#4b5c6b;--chip-l:#33414e;--chip-r:#26313b;--chip-i:#ffffff;--stop-t:#f2b65a;--stop-l:#d38510;--stop-r:#b86e00;--stop-i:#ffffff;}@media (prefers-color-scheme:dark){svg{--paper:#0f161d;--ink:#e2e8ee;--muted:#93a3b2;--rule:#33424f;--link:#74a9d8;--block:#e8a23c;--amber:#e8a23c;--fail:#ec6b5d;--ok:#63c08b;--ground:#17222c;--edge:#50626f;--shade:#000000;--nos-t:#3a4a58;--nos-l:#273541;--nos-r:#1e2a34;--nos-i:#e2e8ee;--lib-t:#6fa6d6;--lib-l:#2f638f;--lib-r:#234d70;--lib-i:#ffffff;--you-t:#6cc492;--you-l:#2a7449;--you-r:#1f5a38;--you-i:#ffffff;--chip-t:#5c6f7f;--chip-l:#3f4f5c;--chip-r:#303d48;--chip-i:#ffffff;--stop-t:#ffd089;--stop-l:#e8a23c;--stop-r:#c17f1f;--stop-i:#15212c;}}
+.d-nos-t{fill:var(--nos-t)}.d-nos-i{fill:var(--nos-i)}.d-nos-l{fill:var(--nos-l)}.d-nos-r{fill:var(--nos-r)}.d-lib-t{fill:var(--lib-t)}.d-lib-i{fill:var(--lib-i)}.d-lib-l{fill:var(--lib-l)}.d-lib-r{fill:var(--lib-r)}.d-you-t{fill:var(--you-t)}.d-you-i{fill:var(--you-i)}.d-you-l{fill:var(--you-l)}.d-you-r{fill:var(--you-r)}.d-chip-t{fill:var(--chip-t)}.d-chip-i{fill:var(--chip-i)}.d-chip-l{fill:var(--chip-l)}.d-chip-r{fill:var(--chip-r)}.d-stop-t{fill:var(--stop-t)}.d-stop-i{fill:var(--stop-i)}.d-stop-l{fill:var(--stop-l)}.d-stop-r{fill:var(--stop-r)}
+.d-e{stroke:var(--edge);stroke-width:.8;stroke-linejoin:round}
+.d-g{fill:var(--ground)}
+.d-s{fill:var(--shade);opacity:.13}
+.d-glass{fill:var(--link);fill-opacity:.07;stroke:var(--link);stroke-opacity:.55;stroke-width:1.2;stroke-dasharray:5 4;stroke-linejoin:round}
+.d-cable-o{fill:none;stroke:var(--shade);stroke-opacity:.28;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+.d-cable{fill:none;stroke:var(--link);stroke-width:4.4;stroke-linecap:round;stroke-linejoin:round}
+.d-cable-f{fill:none;stroke:var(--fail);stroke-width:4;stroke-dasharray:7 8;stroke-linecap:round}
+.d-thin{fill:none;stroke:var(--muted);stroke-width:1.3}
+.d-dash{stroke-dasharray:4 4}
+.d-arrow{fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linejoin:round}
+.d-tip{fill:var(--ink)}
+.d-link{fill:var(--link)}.d-ok{fill:var(--ok)}.d-fail{fill:var(--fail)}.d-block{fill:var(--block)}.d-amber{fill:var(--amber)}.d-paper{fill:var(--paper)}
+.d-muted{fill:var(--muted)}.d-ink{fill:var(--ink)}
+.d-l-link{stroke:var(--link)}.d-l-ok{stroke:var(--ok)}.d-l-fail{stroke:var(--fail)}.d-l-block{stroke:var(--block)}
+.d-frames{fill:none;stroke-width:7;stroke-linecap:round;stroke-dasharray:.1 34;animation:d-go 1.1s linear infinite}
+.d-back{animation-direction:reverse}
+.d-slow{animation-duration:2.2s}
+@keyframes d-go{from{stroke-dashoffset:34.1}to{stroke-dashoffset:0}}
+.d-card{fill:var(--paper);stroke:var(--rule);stroke-width:1.2}
+.d-t{font:400 14px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;fill:var(--ink)}
+.d-b{font:600 16px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;fill:var(--ink)}
+.d-m{font:400 13px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;fill:var(--muted)}
+.d-c{font:400 12.5px "Spline Sans Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;fill:var(--ink)}
+.d-f{font:600 15px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif}
+.d-n{font:700 17px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif}
+@media (prefers-reduced-motion:reduce){.d-frames{animation:none}}
+</style>
+<rect class="d-paper" x="-364" y="-56" width="702" height="353" rx="10"/>
+<path class="d-s" d="M0 5L259.8 155L155.9 215L-103.9 65Z"/>
+<path class="d-nos-l d-e" d="M-103.9 60L155.9 210L155.9 176L-103.9 26Z"/>
+<path class="d-nos-r d-e" d="M155.9 210L259.8 150L259.8 116L155.9 176Z"/>
+<path class="d-nos-t d-e" d="M0 -34L259.8 116L155.9 176L-103.9 26Z"/>
+<path class="d-chip-r" d="M-80.7 63.2L-69.4 69.7L-69.4 59.3L-80.7 52.8Z"/>
+<path class="d-chip-r" d="M-51.8 79.9L-40.6 86.4L-40.6 76L-51.8 69.5Z"/>
+<circle class="d-ok" cx="-46.2" cy="68.7" r="2"/>
+<path class="d-chip-r" d="M-22.9 96.5L-11.7 103L-11.7 92.7L-22.9 86.2Z"/>
+<path class="d-chip-r" d="M5.9 113.2L17.2 119.7L17.2 109.3L5.9 102.8Z"/>
+<path class="d-chip-r" d="M34.8 129.9L46 136.4L46 126L34.8 119.5Z"/>
+<path class="d-chip-r" d="M63.7 146.6L74.9 153.1L74.9 142.7L63.7 136.2Z"/>
+<circle class="d-ok" cx="69.3" cy="135.4" r="2"/>
+<path class="d-chip-r" d="M92.5 163.2L103.8 169.7L103.8 159.3L92.5 152.8Z"/>
+<path class="d-chip-r" d="M121.4 179.9L132.6 186.4L132.6 176L121.4 169.5Z"/>
+<path class="d-thin" d="M26 69L20.8 74"/>
+<path class="d-thin" d="M132.1 77.8L137.3 82.8"/>
+<path class="d-thin" d="M43.3 79L38.1 84"/>
+<path class="d-thin" d="M119.1 85.2L124.3 90.2"/>
+<path class="d-thin" d="M60.6 89L55.4 94"/>
+<path class="d-thin" d="M106.1 92.8L111.3 97.8"/>
+<path class="d-thin" d="M77.9 99L72.7 104"/>
+<path class="d-thin" d="M93.1 100.2L98.3 105.2"/>
+<path class="d-chip-l d-e" d="M17.3 66L86.6 106L86.6 97L17.3 57Z"/>
+<path class="d-chip-r d-e" d="M86.6 106L138.6 76L138.6 67L86.6 97Z"/>
+<path class="d-chip-t d-e" d="M69.3 27L138.6 67L86.6 97L17.3 57Z"/>
+<text class="d-f d-chip-i" transform="matrix(0.866 0.500 -0.866 0.500 73.6 64.5)" text-anchor="middle">ASIC</text>
+<path class="d-cable-o" d="M-46.2 77.9L-86 112.3L-86 124.3L8.7 179L29.4 179L69.3 144.6"/>
+<path class="d-cable" d="M-46.2 77.9L-86 112.3L-86 124.3L8.7 179L29.4 179L69.3 144.6"/>
+<path class="d-frames d-l-ok" d="M-46.2 77.9L-86 112.3L-86 124.3L8.7 179L29.4 179L69.3 144.6"/>
+<path class="d-stop-l d-e" d="M32 173L46.8 181.5L46.8 155.5L32 147Z"/>
+<path class="d-stop-r d-e" d="M46.8 181.5L61.5 173L61.5 147L46.8 155.5Z"/>
+<path class="d-stop-t d-e" d="M46.8 138.5L61.5 147L46.8 155.5L32 147Z"/>
+<path class="d-paper" d="M35 164.3L43.8 169.4L43.8 163.7L35 158.6Z"/>
+<path class="d-paper" d="M49.7 169.4L58.5 164.3L58.5 158.6L49.7 163.7Z"/>
+<path class="d-thin" d="M-72.2 102.3L-114.4 90L-129.4 90"/>
+<circle class="d-muted" cx="-72.2" cy="102.3" r="2.6"/>
+<text class="d-b" x="-136.4" y="95" text-anchor="end">port0</text>
+<text class="d-m" x="-136.4" y="113" text-anchor="end">open</text>
+<path class="d-thin" d="M50.2 165L119.3 229L134.3 229"/>
+<circle class="d-muted" cx="50.2" cy="165" r="2.6"/>
+<text class="d-b" x="141.3" y="234">port1</text>
+<text class="d-m" x="141.3" y="252">blocked for traffic,</text>
+<text class="d-m" x="141.3" y="270">open for control frames</text>
+<path class="d-thin" d="M-38.7 151.7L-76.7 194.7L-91.7 194.7"/>
+<circle class="d-muted" cx="-38.7" cy="151.7" r="2.6"/>
+<text class="d-b" x="-98.7" y="199.7" text-anchor="end">One cable</text>
+<text class="d-m" x="-98.7" y="217.7" text-anchor="end">CCM and R-APS in both directions</text>
+</svg>

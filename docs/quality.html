@@ -2,63 +2,58 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How liberps is tested</title>
 <meta name="description" content="All checks of liberps, what they prove and what they do not, what they have found, and how to repeat a failure.">
 <meta property="og:title" content="How liberps is tested">
 <meta property="og:description" content="All checks of liberps, what they prove and what they do not, what they have found, and how to repeat a failure.">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="liberps">
 <meta property="og:url" content="https://harshithsunku.github.io/liberps/quality.html">
-<meta name="theme-color" content="#0f161d">
-<script>try{var t=localStorage.getItem("liberps-theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<meta property="og:image" content="https://harshithsunku.github.io/liberps/assets/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A ring of switches with one blocked link">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f4f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f161d" media="(prefers-color-scheme: dark)">
+<script>var d=document.documentElement;d.classList.add("js");try{var t=localStorage.getItem("liberps-theme");if(t==="dark"||t==="light")d.setAttribute("data-theme",t);if(localStorage.getItem("liberps-motion")==="off")d.classList.add("still")}catch(e){}</script>
+<link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/styles.css">
+<link rel="stylesheet" href="assets/styles.css?4adc6953">
+<link rel="stylesheet" href="assets/draw.css?ca44115b">
 </head>
 <body>
+<a class="skip" href="#content">Skip to the text</a>
 <header class="topbar">
-  <div class="frame">
+  <div class="bar">
+    <details class="menu">
+      <summary aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+      <nav aria-label="All pages"><h2>Start</h2><ul><li><a href="./">Home</a></li><li><a href="getting-started.html">Try it on a PC</a></li><li><a href="seven-steps.html">Integrate in 7 steps</a></li></ul><h2>Integrate</h2><ul><li><a href="integration.html">Integration guide</a></li><li><a href="offload.html">CCM in the ASIC</a></li><li><a href="hardware-lab.html">Simulator and lab</a></li><li><a href="api.html">C API</a></li></ul><h2>Use</h2><ul><li><a href="cli.html">Commands</a></li><li><a href="linux.html">Linux bridges</a></li></ul><h2>Inside</h2><ul><li><a href="architecture.html">Design</a></li><li><a href="conformance.html">Conformance</a></li><li><a href="quality.html" aria-current="page">Testing</a></li></ul></nav>
+    </details>
     <a class="brand" href="./"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="44 13" transform="rotate(-62 13 13)" style="color:var(--link)"/><path d="M8.6 4.6 L11.4 6.9" stroke="var(--block)" stroke-width="3" stroke-linecap="round"/></svg><span>liberps</span></a>
-    <nav class="nav" aria-label="Documentation">
-      <a href="getting-started.html">Get started</a>
-      <a href="integration.html">Integration</a>
-      <a href="offload.html">CCM offload</a>
-      <a href="hardware-lab.html">Lab</a>
-      <a href="cli.html">Commands</a>
-      <a href="linux.html">Linux</a>
-      <a href="api.html">C API</a>
-      <a href="architecture.html">Design</a>
-      <a href="conformance.html">Conformance</a>
-      <a href="quality.html" aria-current="page">Testing</a>
-    </nav>
-    <div class="bar-right">
-      <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
-      <button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle light or dark theme">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-      </button>
-    </div>
+    <span class="version">0.2.0</span>
+    <nav class="main-links" aria-label="Main pages"><a href="getting-started.html">Try it</a><a href="seven-steps.html">Integrate</a><a href="cli.html">Commands</a><a href="architecture.html">Design</a></nav>
+    <button class="search-open" type="button" aria-label="Search" aria-keyshortcuts="/" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Search</span><kbd>/</kbd></button>
+    <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
+    <button class="theme" type="button" aria-label="Light or dark colours" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg></button>
   </div>
 </header>
-<main class="frame">
-<div class="page-head">
-  <p class="eyebrow">Testing</p>
-  <h1>How liberps is tested</h1>
-  <p class="lead">A ring protocol can go wrong in many ways: a row of the state table copied wrong, a race that nobody thought of, a switch chip that refuses a command, a malformed frame, a CPU with another byte order. Each check below looks for a different kind.</p>
-</div>
-
-<section>
-<nav class="toc" aria-label="On this page"><a href="#checks">Checks</a><a href="#random-rings">Random rings</a><a href="#one-ring-three-kinds-of-continuity-check">One ring, three kinds of continuity check</a><a href="#independent-reviews">Independent reviews</a><a href="#is-it-easy-to-connect">Is it easy to connect?</a><a href="#what-is-not-proved">What is not proved</a><a href="#reproduce-a-failure">Reproduce a failure</a><a href="#where-the-tests-are">Where the tests are</a></nav>
-<p class="read">Every check is one <code>make</code> target and needs no root. The CI of the project runs all of them for each push.</p>
-</section>
-
-<section id="checks">
-<header><h2>Checks</h2></header>
+<div class="shell">
+<nav class="side" aria-label="All pages"><h2>Start</h2><ul><li><a href="./">Home</a></li><li><a href="getting-started.html">Try it on a PC</a></li><li><a href="seven-steps.html">Integrate in 7 steps</a></li></ul><h2>Integrate</h2><ul><li><a href="integration.html">Integration guide</a></li><li><a href="offload.html">CCM in the ASIC</a></li><li><a href="hardware-lab.html">Simulator and lab</a></li><li><a href="api.html">C API</a></li></ul><h2>Use</h2><ul><li><a href="cli.html">Commands</a></li><li><a href="linux.html">Linux bridges</a></li></ul><h2>Inside</h2><ul><li><a href="architecture.html">Design</a></li><li><a href="conformance.html">Conformance</a></li><li><a href="quality.html" aria-current="page">Testing</a></li></ul></nav>
+<main id="content" class="doc">
+<details class="toc"><summary>On this page</summary><nav aria-label="On this page"><a class="l2" href="#checks">Checks</a><a class="l2" href="#random-rings">Random rings</a><a class="l2" href="#one-ring-three-kinds-of-continuity-check">One ring, three kinds of continuity check</a><a class="l2" href="#independent-reviews">Independent reviews</a><a class="l2" href="#is-it-easy-to-connect">Is it easy to connect?</a><a class="l2" href="#what-is-not-proved">What is not proved</a><a class="l2" href="#reproduce-a-failure">Reproduce a failure</a><a class="l2" href="#where-the-tests-are">Where the tests are</a></nav></details>
+<header class="page-head">
+<p class="eyebrow">Inside</p>
+<h1>How liberps is tested</h1>
+<p class="lead">A ring protocol can go wrong in many ways: a row of the state table copied wrong, a race that nobody thought of, a switch chip that refuses a command, a malformed frame, a CPU with another byte order. Each check below looks for a different kind.</p>
+</header>
+<p>Every check is one <code>make</code> target and needs no root. The CI of the project runs all of them for each push.</p>
+<h2 id="checks">Checks<a class="anchor" href="#checks" aria-label="Link to: Checks">#</a></h2>
 <div class="tw"><table>
-<thead><tr><th>Command</th><th>What it proves</th><th>Result</th></tr></thead>
+<thead><tr><th scope="col">Command</th><th scope="col">What it proves</th><th scope="col">Result</th></tr></thead>
 <tbody>
-<tr><td><code>make test</code></td><td class="wrap">More than 260 unit tests and 25 scenarios: every row of Table 10-2 with both branches, timers, priorities, flush logic, runtime, continuity check, commands. Then 300 random rings</td><td>pass</td></tr>
+<tr><td><code>make test</code></td><td class="wrap">More than 290 unit tests and 25 scenarios: every row of Table 10-2 with both branches, timers, priorities, flush logic, runtime, continuity check, commands. Then 300 random rings</td><td>pass</td></tr>
 <tr><td><code>make check</code></td><td class="wrap">The same with gcc and clang, plain and with AddressSanitizer and UndefinedBehaviorSanitizer; the threads of the runtime under ThreadSanitizer</td><td>pass</td></tr>
 <tr><td><code>make check-cxx</code></td><td class="wrap">The library compiled as C++17 with g++ and clang++, same tests</td><td>pass</td></tr>
 <tr><td><code>make check-cross</code></td><td class="wrap">The same tests on PowerPC (32-bit) and s390x (64-bit), both <strong>big endian</strong>, and on 32-bit and 64-bit ARM, under QEMU in Docker</td><td>pass</td></tr>
@@ -69,34 +64,25 @@
 <tr><td><code>make lab-check</code></td><td class="wrap">Rings of up to 16 processes on one computer: cut links, kill nodes, lose CCM in one direction, forced switch. Numbered frames measure how long traffic is interrupted, and find any loop</td><td>pass</td></tr>
 <tr><td><code>make check-examples</code></td><td class="wrap">Every program in <a href="https://github.com/harshithsunku/liberps/tree/main/examples">examples/</a> breaks cables in a ring and checks the result</td><td>pass</td></tr>
 <tr><td><code>make check-onefile</code></td><td class="wrap">The library as one file <code>liberps.c</code>, same tests</td><td>pass</td></tr>
-<tr><td><code>make check-use</code></td><td class="wrap">A small program outside of this repository uses the library as one file, with CMake (subdirectory and installed), with pkg-config, as C++, and with a porting header of its own</td><td>pass</td></tr>
+<tr><td><code>make check-use</code></td><td class="wrap">A small program outside of this repository uses the library as one file, with CMake (subdirectory and installed), with pkg-config, as C++, and with a porting header of its own. The code of the guides compiles, and <a href="seven-steps.html">Integrate in 7 steps</a> is done as it is written, with three simulated switches</td><td>pass</td></tr>
 <tr><td><code>make bench</code></td><td class="wrap">Prints the cost of the receive, poll and switching paths and the size of the structures</td><td>–</td></tr>
 </tbody></table></div>
-<p class="read">It also runs CodeQL, and more random rings.</p>
-</section>
-
-<section id="random-rings">
-<header><h2>Random rings</h2></header>
-<p class="read">The most useful test is <code>tests/chaos/test_chaos.c</code>. It makes a ring of 2 to 16 nodes with random roles, timers, delays and frame loss. Then links and nodes fail and come back, operators type commands, and the switch hardware refuses to block or unblock ports. Two things must always hold:</p>
-<ul class="plain read">
+<p>It also runs CodeQL, and more random rings.</p>
+<h2 id="random-rings">Random rings<a class="anchor" href="#random-rings" aria-label="Link to: Random rings">#</a></h2>
+<p>The most useful test is <code>tests/chaos/test_chaos.c</code>. It makes a ring of 2 to 16 nodes with random roles, timers, delays and frame loss. Then links and nodes fail and come back, operators type commands, and the switch hardware refuses to block or unblock ports. Two things must always hold:</p>
+<ul>
 <li><strong>No loop, at any moment.</strong> This is checked on the state of the simulated hardware, not on what the library believes.</li>
 <li><strong>When the faults are over, the ring becomes Idle,</strong> and only the ring protection link is blocked. (Rings that lose more than 10 % of all frames for ever are only checked for loops: there it is a matter of luck how long that takes.)</li>
 </ul>
-<p class="read"><code>make test</code> runs 300 rings. More of them:</p>
+<p><code>make test</code> runs 300 rings. More of them:</p>
 <pre class="code">ERPS_CHAOS_SEEDS=300000 build/cc/test-chaos</pre>
-</section>
-
-<section id="one-ring-three-kinds-of-continuity-check">
-<header><h2>One ring, three kinds of continuity check</h2></header>
-<p class="read"><code>tests/unit/test_cc_ring.c</code> plays the same story of failures in a ring of four switches: with CCM in the library, with CCM in a simulated switch chip, and with a mix of both. All three rings must do the same things at the same times. The simulated chip has CCM code of its own, written from the standard, so both also check each other's frames. The Linux kernel is a third, foreign implementation (<code>tests/linux/cc.sh</code>).</p>
-</section>
-
-<section id="independent-reviews">
-<header><h2>Independent reviews</h2></header>
-<p class="read">Two independent AI reviewers from different model families read the code against the Recommendation, without seeing each other's results. Everything they found was checked and fixed with a regression test, or answered with a reason. For version 0.2, each new part was reviewed by one that had not written it, and at the end the whole library once more.</p>
-<p class="read">What the reviews and tests found, by importance:</p>
+<h2 id="one-ring-three-kinds-of-continuity-check">One ring, three kinds of continuity check<a class="anchor" href="#one-ring-three-kinds-of-continuity-check" aria-label="Link to: One ring, three kinds of continuity check">#</a></h2>
+<p><code>tests/unit/test_cc_ring.c</code> plays the same story of failures in a ring of four switches: with CCM in the library, with CCM in a simulated switch chip, and with a mix of both. All three rings must do the same things at the same times. The simulated chip has CCM code of its own, written from the standard, so both also check each other's frames. The Linux kernel is a third, foreign implementation (<code>tests/linux/cc.sh</code>).</p>
+<h2 id="independent-reviews">Independent reviews<a class="anchor" href="#independent-reviews" aria-label="Link to: Independent reviews">#</a></h2>
+<p>Two independent AI reviewers from different model families read the code against the Recommendation, without seeing each other's results. Everything they found was checked and fixed with a regression test, or answered with a reason. For version 0.2, each new part was reviewed by one that had not written it, and at the end the whole library once more.</p>
+<p>What the reviews and tests found, by importance:</p>
 <div class="tw"><table>
-<thead><tr><th>Found by</th><th>Problem</th><th>Now</th></tr></thead>
+<thead><tr><th scope="col">Found by</th><th scope="col">Problem</th><th scope="col">Now</th></tr></thead>
 <tbody>
 <tr><td>Own review</td><td class="wrap">The hardware refused to block a port, and the other port was opened nevertheless: a loop until the next try</td><td class="wrap">A port opens only after the platform has confirmed every block</td></tr>
 <tr><td>Review of 0.1</td><td class="wrap">The same fault seen from outside: a port that was not blocked could be reported to the neighbours, and one of them opened its port</td><td class="wrap">New R-APS information waits for the blocks as well</td></tr>
@@ -120,38 +106,26 @@
 <tr><td>Test under load</td><td class="wrap">Continuity check in hardware: a healthy ring reported a failure for one second at its start if the platform functions were slow or the CCM interval was 1 s</td><td class="wrap">The start-up wait begins when the session exists, and an answer from before its end is asked for again</td></tr>
 <tr><td>Review of 0.1</td><td class="wrap">Proposal: row 71 only for nodes without a role at the ring protection link</td><td class="wrap">Not changed: it leaves two blocks and splits the ring (<a href="conformance.html#interpretations">interpretation 13</a>)</td></tr>
 </tbody></table></div>
-</section>
-
-<section id="is-it-easy-to-connect">
-<header><h2>Is it easy to connect?</h2></header>
-<p class="read">A test for the guide and the headers, not for the code. Two AI agents from different model families each got an imaginary switch SDK, a small NOS, the library as a binary with its headers, <a href="integration.html">Integration</a> and <a href="offload.html">CCM offload</a>, but no source code of liberps and no example. The SDK had the traps of real ones: "busy" from time to time, a default group that forwards, tags removed from frames, 8 sessions for CCM, and no event for the first one. Both had to connect the library twice, as a thread of the NOS and as a daemon of its own.</p>
-<p class="read">Both succeeded without help. Rings of three such switches, with links cut and repaired, passed a check that the two had not seen: without continuity check, in software, in hardware, and mixed. Where they had to guess or try, the guide now has the answer.</p>
-</section>
-
-<section id="what-is-not-proved">
-<header><h2>What is not proved</h2></header>
-<p class="read">These checks can show that no known fault is left, not that there is none. <strong>No switch chip was at hand:</strong> how your chip behaves, and whether a ring switches in less than 50 ms on it, must be measured on the device. Three tools help:</p>
-<ul class="plain read">
-<li><code>erps_rt_self_test()</code>, or your daemon with <code>--self-test</code>, tests the platform functions with one cable between the two ring ports (<a href="integration.html#5-test-it-with-one-cable">Integration</a>).</li>
-<li><code>tests/hw/erps-hwtest</code> tests a switch from outside, with a Linux computer as the rest of the ring (<a href="hardware-lab.html">Lab</a>).</li>
+<h2 id="is-it-easy-to-connect">Is it easy to connect?<a class="anchor" href="#is-it-easy-to-connect" aria-label="Link to: Is it easy to connect?">#</a></h2>
+<p>A test for the guide and the headers, not for the code. Two AI agents from different model families each got an imaginary switch SDK, a small NOS, the library as a binary with its headers, <a href="integration.html">Integration guide</a> and <a href="offload.html">CCM in the ASIC</a>, but no source code of liberps and no example. The SDK had the traps of real ones: "busy" from time to time, a default group that forwards, tags removed from frames, 8 sessions for CCM, and no event for the first one. Both had to connect the library twice, as a thread of the NOS and as a daemon of its own.</p>
+<p>Both succeeded without help. Rings of three such switches, with links cut and repaired, passed a check that the two had not seen: without continuity check, in software, in hardware, and mixed. Where they had to guess or try, the guide now has the answer.</p>
+<h2 id="what-is-not-proved">What is not proved<a class="anchor" href="#what-is-not-proved" aria-label="Link to: What is not proved">#</a></h2>
+<p>These checks can show that no known fault is left, not that there is none. <strong>No switch chip was at hand:</strong> how your chip behaves, and whether a ring switches in less than 50 ms on it, must be measured on the device. Three tools help:</p>
+<ul>
+<li><code>erps_rt_self_test()</code>, or your daemon with <code>--self-test</code>, tests the platform functions with one cable between the two ring ports (<a href="integration.html#5-test-it-with-one-cable">Integration guide</a>).</li>
+<li><code>tests/hw/erps-hwtest</code> tests a switch from outside, with a Linux computer as the rest of the ring (<a href="hardware-lab.html">Simulator and lab</a>).</li>
 <li><code>erps-node</code> is a complete second node for a ring with real switches.</li>
 </ul>
-</section>
-
-<section id="reproduce-a-failure">
-<header><h2>Reproduce a failure</h2></header>
-<ul class="plain read">
+<h2 id="reproduce-a-failure">Reproduce a failure<a class="anchor" href="#reproduce-a-failure" aria-label="Link to: Reproduce a failure">#</a></h2>
+<ul>
 <li><strong>Random rings:</strong> a failure prints its seed. <code>ERPS_CHAOS_SEED0=&lt;seed&gt; ERPS_CHAOS_SEEDS=1 ERPS_CHAOS_VERBOSE=1 build/cc/test-chaos</code> plays it again with all events.</li>
 <li><strong>One test:</strong> <code>build/cc/test-unit &lt;part of the name&gt;</code>, <code>-v</code> for more. For <code>test-scenario</code>, <code>ERPS_TEST_LOG=4</code> shows all messages and <code>ERPS_TEST_PCAP=file.pcap</code> writes the frames.</li>
 <li><strong>Fuzzing:</strong> the input of a crash is saved as <code>build/fuzz/crash-*</code>. Start the target with that file: <code>build/fuzz/fuzz_rx &lt;file&gt;</code>.</li>
 <li><strong>On a device:</strong> <code>show erps tech-support</code> prints everything at once. <code>show erps ring &lt;name&gt; history</code> has the last 128 rows of Table 10-2 that were executed, with the reason and the time of each.</li>
 </ul>
-</section>
-
-<section id="where-the-tests-are">
-<header><h2>Where the tests are</h2></header>
+<h2 id="where-the-tests-are">Where the tests are<a class="anchor" href="#where-the-tests-are" aria-label="Link to: Where the tests are">#</a></h2>
 <div class="tw"><table>
-<thead><tr><th>Directory</th><th>Content</th></tr></thead>
+<thead><tr><th scope="col">Directory</th><th scope="col">Content</th></tr></thead>
 <tbody>
 <tr><td><code>tests/unit/</code></td><td class="wrap"><code>test_fsm</code>, <code>test_core</code>, <code>test_pdu</code>, <code>test_mgr</code>, <code>test_audit</code>, <code>test_robust</code>, <code>test_log</code>: the core. <code>test_cc</code>, <code>test_cc_ring</code>, <code>test_rt_cc</code>: continuity check. <code>test_rt</code>, <code>test_rt_thread</code>, <code>test_rt_contract</code>, <code>test_selftest</code>: runtime. <code>test_cli</code>: commands. <code>test_linux</code>, <code>test_lnx_vlans</code>: Linux</td></tr>
 <tr><td><code>tests/scenario/</code></td><td class="wrap">Written from the Recommendation: Appendix III, operator commands, failures of nodes, races</td></tr>
@@ -160,14 +134,24 @@
 <tr><td class="wrap"><code>tests/linux/</code>, <code>tests/lab/</code>, <code>tests/hw/</code></td><td class="wrap">Real processes: <code>make e2e</code>, <code>make lab-check</code>, and the test of a real switch</td></tr>
 <tr><td class="wrap"><code>tests/build/</code>, <code>tests/examples/</code>, <code>tests/lint/</code>, <code>tests/bench/</code></td><td>The other targets above</td></tr>
 </tbody></table></div>
-</section>
+<p class="edit"><a href="https://github.com/harshithsunku/liberps/edit/main/docs/TESTING.md">Edit this page</a> · <a href="https://github.com/harshithsunku/liberps/issues/new/choose">Report a problem</a></p>
+<nav class="neighbours" aria-label="Previous and next page"><a class="prev" href="conformance.html"><span>Previous</span>Conformance</a></nav>
 </main>
+<nav class="onpage" aria-label="Sections of this page"><h2>On this page</h2><a class="l2" href="#checks">Checks</a><a class="l2" href="#random-rings">Random rings</a><a class="l2" href="#one-ring-three-kinds-of-continuity-check">One ring, three kinds of continuity check</a><a class="l2" href="#independent-reviews">Independent reviews</a><a class="l2" href="#is-it-easy-to-connect">Is it easy to connect?</a><a class="l2" href="#what-is-not-proved">What is not proved</a><a class="l2" href="#reproduce-a-failure">Reproduce a failure</a><a class="l2" href="#where-the-tests-are">Where the tests are</a></nav>
+</div>
 <footer class="site">
-  <div class="frame">
-    <span>liberps · Apache-2.0 · <a href="https://github.com/harshithsunku/liberps">source on GitHub</a></span>
-    <span>G.8032/Y.1344 is © ITU. These pages are original documentation of this implementation.</span>
+  <div>
+    <p><strong>liberps</strong> 0.2.0 · © 2026 harshithsunku and liberps contributors · <a href="https://github.com/harshithsunku/liberps/blob/main/LICENSE">Apache-2.0</a></p>
+    <p>ITU-T G.8032 is © ITU. These pages are original documentation of this implementation.</p>
   </div>
+  <nav aria-label="Project">
+    <a href="https://github.com/harshithsunku/liberps">Source</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/CHANGELOG.md">Changes</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/CONTRIBUTING.md">Contribute</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/SECURITY.md">Security</a>
+    <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
+  </nav>
 </footer>
-<script src="assets/docs.js"></script>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?16a722b4" defer></script>
 </body>
 </html>

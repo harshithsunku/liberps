@@ -9,7 +9,11 @@ This guide is for those who connect liberps to a switch chip that can send and c
 [erps_cc.h](../include/erps/erps_cc.h) and the part "continuity check in hardware" of
 [erps_rt.h](../include/erps/erps_rt.h).
 
+![A failure, step by step](assets/draw/timeline.svg)
+
 ## What runs where
+
+![Continuity check in software or in the ASIC](assets/draw/ccm.svg)
 
 | Message | Mode `software` | Mode `hardware` |
 |---|---|---|
@@ -130,7 +134,7 @@ their counterparts in yours. What a chip supports differs: check it with the doc
 ```c
 static int nos_cc_create(void *ctx, const erps_cc_session_t *s)
 {
-    struct my_session *m = my_session_add(ctx, s->id);   /* your table: id, group, local, remote */
+    struct my_session *m = my_session_add(ctx, s->id);   /* id, group, local, remote */
     sdk_oam_endpoint_t local = { 0 }, remote;
     if (m == NULL)
         return -1;
@@ -143,7 +147,7 @@ static int nos_cc_create(void *ctx, const erps_cc_session_t *s)
     local.port = s->port;
     local.vlan = s->vid != 0 ? s->vid : my_port_vlan(s->port);
     local.priority = s->pcp;
-    local.ccm_period_ms = s->interval_us / 1000;         /* 3 stands for 3.33 ms in most SDKs */
+    local.ccm_period_ms = s->interval_us / 1000;         /* 3 stands for 3.33 ms */
     memcpy(local.src_mac, s->src_mac, 6);
     memcpy(local.dst_mac, s->dst_mac, 6);
     if (sdk_oam_endpoint_create(&local, &m->local) != 0)
@@ -157,7 +161,7 @@ static int nos_cc_create(void *ctx, const erps_cc_session_t *s)
         goto fail;
     return 0;
 fail:
-    my_session_remove(ctx, s->id);                       /* destroys the group, and with it its endpoints */
+    my_session_remove(ctx, s->id);                       /* the group and its endpoints */
     return -1;
 }
 ```

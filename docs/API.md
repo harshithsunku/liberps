@@ -65,7 +65,7 @@ if (erps_config_validate(&cfg, why, sizeof why) != ERPS_OK)
 
 erps_t *e;
 erps_create(&cfg, &ops, my_ctx, &e);         /* or erps_init_static(): no malloc at all */
-erps_start(e, now());                        /* row 1 of Table 10-2: one port blocked, R-APS leave */
+erps_start(e, now());                        /* row 1 of Table 10-2 */
 ...
 erps_stop(e, now(), true);                   /* true: leave both ports blocked */
 erps_destroy(e);
@@ -77,8 +77,8 @@ others need a new instance.
 ### Drive it
 
 ```c
-erps_rx_frame(e, p, frame, len, now());               /* an R-APS has arrived at ring port p */
-erps_set_signal_fail(e, p, failed, now());            /* link or CCM: on every change, repeats do no harm */
+erps_rx_frame(e, p, frame, len, now());               /* an R-APS from ring port p */
+erps_set_signal_fail(e, p, failed, now());            /* link or CCM, on every change */
 erps_command(e, ERPS_CMD_FORCED_SWITCH, ERPS_PORT0, now(), &why_not);
 if (now() >= erps_next_deadline(e))                   /* set your timer to this time */
     erps_poll(e, now());
@@ -98,10 +98,10 @@ callback, and is carried out when the outer call returns.
 ### Look inside
 
 ```c
-erps_status_t st;   erps_get_status(e, &st);                 /* state, ports, timers, what is sent, alarms */
-erps_counters_t c;  erps_get_counters(e, &c);                /* messages of each kind, drops by reason, ... */
-erps_trace_t h[32]; size_t n = erps_get_history(e, h, 32);   /* the last rows of Table 10-2 */
-erps_dump(e, ERPS_DUMP_ALL, ERPS_FMT_JSON, buf, sizeof buf); /* all of it as text or JSON */
+erps_status_t st;   erps_get_status(e, &st);                 /* state, ports, alarms */
+erps_counters_t c;  erps_get_counters(e, &c);                /* messages, drops, ... */
+erps_trace_t h[32]; size_t n = erps_get_history(e, h, 32);   /* the last rows used */
+erps_dump(e, ERPS_DUMP_ALL, ERPS_FMT_JSON, buf, sizeof buf); /* all, text or JSON */
 ```
 
 `erps_get_row_coverage()` tells which of the 71 rows have run since the start, for conformance tests on a target.

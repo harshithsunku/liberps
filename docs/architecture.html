@@ -2,161 +2,307 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Design — liberps</title>
 <meta name="description" content="How liberps is built and why: layers, the runtime with one thread, the control process of G.8032, platforms.">
 <meta property="og:title" content="Design — liberps">
 <meta property="og:description" content="How liberps is built and why: layers, the runtime with one thread, the control process of G.8032, platforms.">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="liberps">
 <meta property="og:url" content="https://harshithsunku.github.io/liberps/architecture.html">
-<meta name="theme-color" content="#0f161d">
-<script>try{var t=localStorage.getItem("liberps-theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<meta property="og:image" content="https://harshithsunku.github.io/liberps/assets/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A ring of switches with one blocked link">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f4f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f161d" media="(prefers-color-scheme: dark)">
+<script>var d=document.documentElement;d.classList.add("js");try{var t=localStorage.getItem("liberps-theme");if(t==="dark"||t==="light")d.setAttribute("data-theme",t);if(localStorage.getItem("liberps-motion")==="off")d.classList.add("still")}catch(e){}</script>
+<link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/styles.css">
+<link rel="stylesheet" href="assets/styles.css?4adc6953">
+<link rel="stylesheet" href="assets/draw.css?ca44115b">
 </head>
 <body>
+<a class="skip" href="#content">Skip to the text</a>
 <header class="topbar">
-  <div class="frame">
+  <div class="bar">
+    <details class="menu">
+      <summary aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+      <nav aria-label="All pages"><h2>Start</h2><ul><li><a href="./">Home</a></li><li><a href="getting-started.html">Try it on a PC</a></li><li><a href="seven-steps.html">Integrate in 7 steps</a></li></ul><h2>Integrate</h2><ul><li><a href="integration.html">Integration guide</a></li><li><a href="offload.html">CCM in the ASIC</a></li><li><a href="hardware-lab.html">Simulator and lab</a></li><li><a href="api.html">C API</a></li></ul><h2>Use</h2><ul><li><a href="cli.html">Commands</a></li><li><a href="linux.html">Linux bridges</a></li></ul><h2>Inside</h2><ul><li><a href="architecture.html" aria-current="page">Design</a></li><li><a href="conformance.html">Conformance</a></li><li><a href="quality.html">Testing</a></li></ul></nav>
+    </details>
     <a class="brand" href="./"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="44 13" transform="rotate(-62 13 13)" style="color:var(--link)"/><path d="M8.6 4.6 L11.4 6.9" stroke="var(--block)" stroke-width="3" stroke-linecap="round"/></svg><span>liberps</span></a>
-    <nav class="nav" aria-label="Documentation">
-      <a href="getting-started.html">Get started</a>
-      <a href="integration.html">Integration</a>
-      <a href="offload.html">CCM offload</a>
-      <a href="hardware-lab.html">Lab</a>
-      <a href="cli.html">Commands</a>
-      <a href="linux.html">Linux</a>
-      <a href="api.html">C API</a>
-      <a href="architecture.html" aria-current="page">Design</a>
-      <a href="conformance.html">Conformance</a>
-      <a href="quality.html">Testing</a>
-    </nav>
-    <div class="bar-right">
-      <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
-      <button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle light or dark theme">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-      </button>
-    </div>
+    <span class="version">0.2.0</span>
+    <nav class="main-links" aria-label="Main pages"><a href="getting-started.html">Try it</a><a href="seven-steps.html">Integrate</a><a href="cli.html">Commands</a><a href="architecture.html" aria-current="page">Design</a></nav>
+    <button class="search-open" type="button" aria-label="Search" aria-keyshortcuts="/" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Search</span><kbd>/</kbd></button>
+    <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
+    <button class="theme" type="button" aria-label="Light or dark colours" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg></button>
   </div>
 </header>
-<main class="frame">
-<div class="page-head">
-  <p class="eyebrow">Design</p>
-  <h1>liberps design</h1>
-  <p class="lead">How the library is built, and why it is built that way. For those who change it, and for those who want to know what they put into their switch. To use it, read <a href="integration.html">Integration</a> instead.</p>
-</div>
-
-<section>
-<nav class="toc" aria-label="On this page"><a href="#goals">Goals</a><a href="#layers">Layers</a><a href="#runtime">Runtime</a><a href="#core-data-flow-figure-10-1">Core data flow (Figure 10-1)</a><a href="#key-decisions">Key decisions</a><a href="#simulator-srcplatformsim">Simulator (src/platform/sim)</a><a href="#linux-platform-srcplatformlinux">Linux platform (src/platform/linux)</a><a href="#node-platform-srcplatformnode">Node platform (src/platform/node)</a><a href="#possible-extensions">Possible extensions</a></nav>
-
-</section>
-
-<section id="goals">
-<header><h2>Goals</h2></header>
-<ol class="plain read">
+<div class="shell">
+<nav class="side" aria-label="All pages"><h2>Start</h2><ul><li><a href="./">Home</a></li><li><a href="getting-started.html">Try it on a PC</a></li><li><a href="seven-steps.html">Integrate in 7 steps</a></li></ul><h2>Integrate</h2><ul><li><a href="integration.html">Integration guide</a></li><li><a href="offload.html">CCM in the ASIC</a></li><li><a href="hardware-lab.html">Simulator and lab</a></li><li><a href="api.html">C API</a></li></ul><h2>Use</h2><ul><li><a href="cli.html">Commands</a></li><li><a href="linux.html">Linux bridges</a></li></ul><h2>Inside</h2><ul><li><a href="architecture.html" aria-current="page">Design</a></li><li><a href="conformance.html">Conformance</a></li><li><a href="quality.html">Testing</a></li></ul></nav>
+<main id="content" class="doc">
+<details class="toc"><summary>On this page</summary><nav aria-label="On this page"><a class="l2" href="#goals">Goals</a><a class="l2" href="#layers">Layers</a><a class="l2" href="#runtime">Runtime</a><a class="l2" href="#core-data-flow-figure-10-1">Core data flow (Figure 10-1)</a><a class="l2" href="#key-decisions">Key decisions</a><a class="l2" href="#simulator-srcplatformsim">Simulator (src/platform/sim)</a><a class="l2" href="#linux-platform-srcplatformlinux">Linux platform (src/platform/linux)</a><a class="l2" href="#node-platform-srcplatformnode">Node platform (src/platform/node)</a><a class="l2" href="#possible-extensions">Possible extensions</a></nav></details>
+<header class="page-head">
+<p class="eyebrow">Inside</p>
+<h1>liberps design</h1>
+<p class="lead">How the library is built, and why it is built that way. For those who change it, and for those who want to know what they put into their switch. To use it, read <a href="integration.html">the integration guide</a> instead.</p>
+</header>
+<h2 id="goals">Goals<a class="anchor" href="#goals" aria-label="Link to: Goals">#</a></h2>
+<ol>
 <li><strong>Correct by construction against G.8032.</strong> The state machine is Table 10-2, transcribed with the Recommendation's row numbers, so every behaviour can be traced to a row.</li>
 <li><strong>Easy to connect.</strong> A NOS writes one table of functions, of which three are required, and chooses who runs the library: its own thread, an event loop, a process. Everything around the protocol is included.</li>
 <li><strong>Deterministic and testable.</strong> Time is an input. Given the same inputs, the library produces the same outputs. This is what makes property testing over 300k random ring histories practical.</li>
 <li><strong>Debuggable in the field.</strong> Every decision is observable: row number, triggering request, actions, counters, drop reasons, JSON dumps.</li>
 <li><strong>Portable.</strong> C11 or C++17, no assumption about byte order, alignment or the size of types: frames are read and written byte by byte. The tests run on big-endian machines. The operating system is behind macros.</li>
 </ol>
-</section>
-
-<section id="layers">
-<header><h2>Layers</h2></header>
-<pre class="code"> your NOS: CLI, configuration database, SDK callbacks          erpsctl
-        │ erps_rt.h, any thread                                  │ socket
- ┌──────┴────────────────────────────────────────────────────────┴───────┐
- │ src/rt/    runtime: inbox, rings, retries, log, self-test             │   src/rt/linux/  epoll, control
- │ src/cli/   commands: parse, configure, show, debug                    │                  socket, erps_main()
- │ src/cc/    continuity check: CCM codec, software MEP                  │
- ├───────────────────────────────────────────────────────────────────────┤
- │ src/core/  protocol: one erps_t for each ring, no OS, no clock        │   erps_port.h: C library, threads,
- └──────┬────────────────────────────────────────────────────────────────┘   clock, log, as macros
-        │ erps_platform_t: tx, set_port_state, flush_fdb, cc_create, ...
- src/platform/linux/  bridges, kernel CCM   (erpsd)
- src/platform/node/   small switch, simulated ASIC   (erps-node)
- examples/nos/        a fake SDK, to copy
- your platform</pre>
-<p class="read">Each layer uses only the public or the internal header of the one below. The core can be used without the rest; the simulator <code>erps-sim</code> does so.</p>
-</section>
-
-<section id="runtime">
-<header><h2>Runtime</h2></header>
-<p class="read"><strong>One thread runs everything, and no lock is held during calls into the platform.</strong> The other solution, one big mutex around the library, leads to deadlocks as soon as an SDK calls back while it holds a lock of its own, and lets a slow SDK call stop the packet receive thread. Here, other threads leave a message and go on:</p>
-<pre class="code"> erps_rt_rx (R-APS) ──► queue of frames, fixed size. Full: dropped and counted
- erps_rt_link, _sf  ──► present state per port + "it was down in between" + time of the first failure
- erps_rt_cc_event   ──► present state per session + the same
- erps_rt_rx (CCM)   ──► looked at in the caller's thread, only a change of the state goes on
- erps_rt_exec, ...  ──► list of waiting calls; the caller sleeps until the ERPS thread has done it
-                                   │ one short mutex for all of them, one wakeup
-                                   ▼
-   ERPS thread: read clock ─► states, frames and due timers, in the order of their time ─► calls ─► wait</pre>
-<ul class="plain read">
+<h2 id="layers">Layers<a class="anchor" href="#layers" aria-label="Link to: Layers">#</a></h2>
+<figure class="fig">
+<svg class="drawing" viewBox="-136 -334 737 545" style="--w:737px" role="img" aria-label="The layers of the source. From top to bottom: your NOS and erpsctl; the runtime with commands and continuity check in src/rt, src/cli and src/cc; the protocol in src/core; the table erps_platform_t; and the platforms, among them yours. Everything that depends on the operating system is behind the macros of erps_port.h.">
+<path class="d-s" d="M0 5L216.5 130L86.6 205L-129.9 80Z"/>
+<path class="d-nos-l d-e" d="M-129.9 75L86.6 200L86.6 176L-129.9 51Z"/>
+<path class="d-nos-r d-e" d="M86.6 200L216.5 125L216.5 101L86.6 176Z"/>
+<path class="d-nos-t d-e" d="M0 -24L216.5 101L86.6 176L-129.9 51Z"/>
+<text class="d-n d-nos-i" transform="matrix(0.866 0.500 0.000 1.000 -119.5 74)">platforms</text>
+<path class="d-s" d="M0 -71L216.5 54L86.6 129L-129.9 4Z"/>
+<path class="d-you-l d-e" d="M-129.9 -1L86.6 124L86.6 110L-129.9 -15Z"/>
+<path class="d-you-r d-e" d="M86.6 124L216.5 49L216.5 35L86.6 110Z"/>
+<path class="d-you-t d-e" d="M0 -90L216.5 35L86.6 110L-129.9 -15Z"/>
+<text class="d-f d-you-i" transform="matrix(0.866 0.500 0.000 1.000 -119.5 2)">erps_platform_t</text>
+<path class="d-s" d="M0 -147L216.5 -22L86.6 53L-129.9 -72Z"/>
+<path class="d-lib-l d-e" d="M-129.9 -77L86.6 48L86.6 24L-129.9 -101Z"/>
+<path class="d-lib-r d-e" d="M86.6 48L216.5 -27L216.5 -51L86.6 24Z"/>
+<path class="d-lib-t d-e" d="M0 -176L216.5 -51L86.6 24L-129.9 -101Z"/>
+<text class="d-n d-lib-i" transform="matrix(0.866 0.500 0.000 1.000 -119.5 -78)">protocol</text>
+<path class="d-s" d="M0 -223L216.5 -98L86.6 -23L-129.9 -148Z"/>
+<path class="d-lib-l d-e" d="M-129.9 -153L86.6 -28L86.6 -52L-129.9 -177Z"/>
+<path class="d-lib-r d-e" d="M86.6 -28L216.5 -103L216.5 -127L86.6 -52Z"/>
+<path class="d-lib-t d-e" d="M0 -252L216.5 -127L86.6 -52L-129.9 -177Z"/>
+<text class="d-n d-lib-i" transform="matrix(0.866 0.500 0.000 1.000 -119.5 -154)">runtime</text>
+<path class="d-s" d="M0 -299L216.5 -174L86.6 -99L-129.9 -224Z"/>
+<path class="d-nos-l d-e" d="M-129.9 -229L86.6 -104L86.6 -128L-129.9 -253Z"/>
+<path class="d-nos-r d-e" d="M86.6 -104L216.5 -179L216.5 -203L86.6 -128Z"/>
+<path class="d-nos-t d-e" d="M0 -328L216.5 -203L86.6 -128L-129.9 -253Z"/>
+<text class="d-n d-nos-i" transform="matrix(0.866 0.500 0.000 1.000 -119.5 -230)">your NOS, erpsctl</text>
+<path class="d-thin" d="M190.5 128L228.5 119L243.5 119"/>
+<circle class="d-muted" cx="190.5" cy="128" r="2.6"/>
+<text class="d-b" x="250.5" y="124">Platforms</text>
+<text class="d-c" x="250.5" y="142">src/platform/  examples/nos/</text>
+<text class="d-m" x="250.5" y="160">Linux bridges, simulated switch, yours</text>
+<path class="d-thin" d="M190.5 57L228.5 48L243.5 48"/>
+<circle class="d-muted" cx="190.5" cy="57" r="2.6"/>
+<text class="d-b" x="250.5" y="53">One table of functions</text>
+<text class="d-m" x="250.5" y="71">tx, set_port_state, flush_fdb, cc_create, ...</text>
+<path class="d-thin" d="M190.5 -24L228.5 -33L243.5 -33"/>
+<circle class="d-muted" cx="190.5" cy="-24" r="2.6"/>
+<text class="d-b" x="250.5" y="-28">src/core/</text>
+<text class="d-m" x="250.5" y="-10">one erps_t for each ring: no OS, no clock</text>
+<path class="d-thin" d="M190.5 -100L228.5 -109L243.5 -109"/>
+<circle class="d-muted" cx="190.5" cy="-100" r="2.6"/>
+<text class="d-b" x="250.5" y="-104">src/rt/  src/cli/  src/cc/</text>
+<text class="d-m" x="250.5" y="-86">inbox, rings, retries, log, self-test,</text>
+<text class="d-m" x="250.5" y="-68">commands, CCM codec and software MEP</text>
+<path class="d-thin" d="M190.5 -176L228.5 -185L243.5 -185"/>
+<circle class="d-muted" cx="190.5" cy="-176" r="2.6"/>
+<text class="d-b" x="250.5" y="-180">Callers</text>
+<text class="d-c" x="250.5" y="-162">erps_rt.h, from any thread or the socket</text>
+</svg>
+</figure>
+<div class="tw"><table>
+<thead><tr><th scope="col">Part</th><th scope="col">Contains</th></tr></thead>
+<tbody>
+<tr><td><code>src/rt/</code>, <code>src/rt/linux/</code></td><td class="wrap">inbox, rings, retries, log, self-test; for Linux the epoll loop, the control socket and <code>erps_main()</code></td></tr>
+<tr><td><code>src/cli/</code></td><td class="wrap">commands: parse, configure, show, debug</td></tr>
+<tr><td><code>src/cc/</code></td><td class="wrap">continuity check: CCM codec, state of a software MEP</td></tr>
+<tr><td><code>src/core/</code></td><td>the protocol</td></tr>
+<tr><td><code>erps_port.h</code></td><td class="wrap">C library, threads, clock and log as macros, for all of them</td></tr>
+<tr><td class="wrap"><code>src/platform/linux/</code>, <code>src/platform/node/</code></td><td class="wrap">the platforms of <code>erpsd</code> (bridges, CCM of the kernel) and <code>erps-node</code> (a small switch with a simulated ASIC)</td></tr>
+<tr><td><code>examples/nos/</code></td><td class="wrap">a platform for an imaginary SDK, to copy</td></tr>
+</tbody></table></div>
+<p>Each layer uses only the public or the internal header of the one below. The core can be used without the rest; the simulator <code>erps-sim</code> does so.</p>
+<h2 id="runtime">Runtime<a class="anchor" href="#runtime" aria-label="Link to: Runtime">#</a></h2>
+<p><strong>One thread runs everything, and no lock is held during calls into the platform.</strong> The other solution, one big mutex around the library, leads to deadlocks as soon as an SDK calls back while it holds a lock of its own, and lets a slow SDK call stop the packet receive thread. Here, other threads leave a message and go on:</p>
+<figure class="fig">
+<svg class="drawing" viewBox="-6 -32 775 336" style="--w:775px" role="img" aria-label="How events reach the ERPS thread. Calls from other threads leave something behind one short mutex and go on: frames in a queue, link and continuity check events as the present state, commands as a waiting call. The ERPS thread takes them in the order of their time.">
+<text class="d-m" x="110" y="-12" text-anchor="middle">any thread</text>
+<text class="d-m" x="395" y="-12" text-anchor="middle">behind one short mutex</text>
+<text class="d-m" x="660" y="-12" text-anchor="middle">one at a time, no lock held</text>
+<rect class="d-card" x="0" y="0" width="220" height="50" rx="6"/>
+<text class="d-b" x="110" y="21.5" text-anchor="middle">R-APS</text>
+<text class="d-c" x="110" y="38.5" text-anchor="middle">erps_rt_rx</text>
+<rect class="d-card" x="268" y="0" width="254" height="50" rx="6"/>
+<text class="d-b" x="395" y="21.5" text-anchor="middle">queue of fixed size</text>
+<text class="d-m" x="395" y="38.5" text-anchor="middle">full: dropped and counted</text>
+<path class="d-arrow" d="M221 25L258 25"/>
+<path class="d-tip" d="M267 25L258 29.6L258 20.4Z"/>
+<path class="d-arrow" d="M523 25L546 25"/>
+<rect class="d-card" x="0" y="62" width="220" height="50" rx="6"/>
+<text class="d-b" x="110" y="83.5" text-anchor="middle">Link, signal fail</text>
+<text class="d-c" x="110" y="100.5" text-anchor="middle">erps_rt_link  erps_rt_sf</text>
+<rect class="d-card" x="268" y="62" width="254" height="50" rx="6"/>
+<text class="d-b" x="395" y="83.5" text-anchor="middle">present state of each port</text>
+<text class="d-m" x="395" y="100.5" text-anchor="middle">and if it was down in between</text>
+<path class="d-arrow" d="M221 87L258 87"/>
+<path class="d-tip" d="M267 87L258 91.6L258 82.4Z"/>
+<path class="d-arrow" d="M523 87L546 87"/>
+<rect class="d-card" x="0" y="124" width="220" height="50" rx="6"/>
+<text class="d-b" x="110" y="145.5" text-anchor="middle">CCM events of the ASIC</text>
+<text class="d-c" x="110" y="162.5" text-anchor="middle">erps_rt_cc_event</text>
+<rect class="d-card" x="268" y="124" width="254" height="50" rx="6"/>
+<text class="d-b" x="395" y="145.5" text-anchor="middle">present state of each session</text>
+<text class="d-m" x="395" y="162.5" text-anchor="middle">and the same</text>
+<path class="d-arrow" d="M221 149L258 149"/>
+<path class="d-tip" d="M267 149L258 153.6L258 144.4Z"/>
+<path class="d-arrow" d="M523 149L546 149"/>
+<rect class="d-card" x="0" y="186" width="220" height="50" rx="6"/>
+<text class="d-b" x="110" y="207.5" text-anchor="middle">CCM frames</text>
+<text class="d-c" x="110" y="224.5" text-anchor="middle">erps_rt_rx</text>
+<rect class="d-card" x="268" y="186" width="254" height="50" rx="6"/>
+<text class="d-b" x="395" y="207.5" text-anchor="middle">looked at where they arrive</text>
+<text class="d-m" x="395" y="224.5" text-anchor="middle">only a change goes on</text>
+<path class="d-arrow" d="M221 211L258 211"/>
+<path class="d-tip" d="M267 211L258 215.6L258 206.4Z"/>
+<path class="d-arrow" d="M523 211L546 211"/>
+<rect class="d-card" x="0" y="248" width="220" height="50" rx="6"/>
+<text class="d-b" x="110" y="269.5" text-anchor="middle">Commands</text>
+<text class="d-c" x="110" y="286.5" text-anchor="middle">erps_rt_exec, ...</text>
+<rect class="d-card" x="268" y="248" width="254" height="50" rx="6"/>
+<text class="d-b" x="395" y="269.5" text-anchor="middle">list of waiting calls</text>
+<text class="d-m" x="395" y="286.5" text-anchor="middle">the caller sleeps until it is done</text>
+<path class="d-arrow" d="M221 273L258 273"/>
+<path class="d-tip" d="M267 273L258 277.6L258 268.4Z"/>
+<path class="d-arrow" d="M523 273L546 273"/>
+<path class="d-arrow" d="M546 25L546 273"/>
+<path class="d-arrow" d="M546 149L560 149"/>
+<path class="d-tip" d="M569 149L560 153.6L560 144.4Z"/>
+<rect class="d-card d-l-link" x="570" y="0" width="180" height="298" rx="8"/>
+<text class="d-b" x="660" y="60" text-anchor="middle">ERPS thread</text>
+<text class="d-t" x="660" y="94" text-anchor="middle">read the clock</text>
+<text class="d-t" x="660" y="128" text-anchor="middle">states, frames, timers,</text>
+<text class="d-t" x="660" y="146" text-anchor="middle">in the order of their time</text>
+<text class="d-t" x="660" y="184" text-anchor="middle">waiting calls</text>
+<text class="d-t" x="660" y="218" text-anchor="middle">your platform functions</text>
+<text class="d-t" x="660" y="252" text-anchor="middle">wait</text>
+</svg>
+</figure>
+<ul>
 <li><strong>States are never dropped,</strong> since they are not queued. Only frames can get lost, as on a wire. Two failures between two rounds count as one, but a failure is never missed.</li>
 <li><strong>The time of the event counts,</strong> not the time at which the thread sees it. So a busy CPU does not make the hold-off time longer, and does not look like a loss of CCM: arrived frames are looked at before the timers are judged.</li>
 <li><strong>A flood of one kind does not block another:</strong> CCM need no queue, and R-APS have one of their own.</li>
 <li><strong>IDs of CC sessions are never used again,</strong> and a session accepts events before the ASIC is programmed. So there is no moment in which an event could be lost, or hit the wrong session.</li>
 </ul>
-<p class="read"><strong>Configuration is declarative.</strong> <code>erps_rt_ring_apply()</code> compares the wanted configuration with the running one and does what is needed: nothing, a change while the ring runs, or a restart. The commands only edit such a structure and call this function, so a CLI and a configuration database cannot behave differently. If a ring cannot start after a change, it stays blocked, says why, and is tried again.</p>
-<p class="read"><strong>The same loop in four run modes.</strong> <code>erps_rt_start()</code>, <code>erps_rt_run()</code>, <code>erps_main()</code> and <code>erps_rt_process()</code> share one function that does a round of work; they differ only in who waits. On Linux the wait is an epoll set, which is itself a file descriptor that a host can watch.</p>
-<p class="read"><strong>Continuity check.</strong> A session in software is a sender and a receiver that work on bytes and times, without any I/O (<a href="https://github.com/harshithsunku/liberps/blob/main/src/cc/ccm_pdu.c">ccm_pdu.c</a>, <a href="https://github.com/harshithsunku/liberps/blob/main/src/rt/cc.c">cc.c</a>). Sessions in software and in hardware end in the same state word and the same signal fail, so the core does not know the difference, and one set of scenarios tests both.</p>
-</section>
-
-<section id="core-data-flow-figure-10-1">
-<header><h2>Core data flow (Figure 10-1)</h2></header>
-<pre class="code"> erps_rx_frame ─► Ethernet/VID/EtherType ─► R-APS DA ─► MEL ≥ ring MEL ─► [software R-APS_FF]
-                                                                 │
-                                    validity check (ring ID, MEL, opcode, TLV offset, request)
-                                                                 │
-              ┌──── Event flush indication (10 ms) ──────────────┤
-              ▼                                                  ▼
-          flush logic ◄──────────────────────── (node ID, BPR) pairs, every valid message
-                                                                 │
-                                                own node ID? ─► ignored
-                                                guard running? ─► discarded (counted)
-                                                                 ▼
- erps_set_signal_fail ─► hold-off ─► local SF ─────────► PRIORITY LOGIC ◄─── WTR / WTB running, expires
- erps_command ─► compat filter ─► local priority logic ─►   (Table 10-1)
-                                                                 │ top-priority request
-                                                                 ▼
-                                               R-APS REQUEST PROCESSING (Table 10-2)
-                                         block/unblock │ Tx R-APS │ timers │ flush
-                                                       ▼
-                     set_port_state ◄─ port_set   tx ◄─ tx scheduler   flush_fdb ◄─ coalesced at end of input</pre>
-</section>
-
-<section id="key-decisions">
-<header><h2>Key decisions</h2></header>
-<p class="read"><strong>Table-driven state machine (fsm.c).</strong></p>
-<ul class="plain read">
+<p><strong>Configuration is declarative.</strong> <code>erps_rt_ring_apply()</code> compares the wanted configuration with the running one and does what is needed: nothing, a change while the ring runs, or a restart. The commands only edit such a structure and call this function, so a CLI and a configuration database cannot behave differently. If a ring cannot start after a change, it stays blocked, says why, and is tried again.</p>
+<p><strong>The same loop in four run modes.</strong> <code>erps_rt_start()</code>, <code>erps_rt_run()</code>, <code>erps_main()</code> and <code>erps_rt_process()</code> share one function that does a round of work; they differ only in who waits. On Linux the wait is an epoll set, which is itself a file descriptor that a host can watch.</p>
+<p><strong>Continuity check.</strong> A session in software is a sender and a receiver that work on bytes and times, without any I/O (<a href="https://github.com/harshithsunku/liberps/blob/main/src/cc/ccm_pdu.c">ccm_pdu.c</a>, <a href="https://github.com/harshithsunku/liberps/blob/main/src/rt/cc.c">cc.c</a>). Sessions in software and in hardware end in the same state word and the same signal fail, so the core does not know the difference, and one set of scenarios tests both.</p>
+<h2 id="core-data-flow-figure-10-1">Core data flow (Figure 10-1)<a class="anchor" href="#core-data-flow-figure-10-1" aria-label="Link to: Core data flow (Figure 10-1)">#</a></h2>
+<figure class="fig">
+<svg class="drawing" viewBox="-8 -6 872 524" style="--w:872px" role="img" aria-label="The way of an R-APS message through the core. A frame is checked: VLAN, EtherType, address, level. It can be forwarded in software. Then the validity check. Valid messages go to the flush logic, and unless they come from this node or the guard timer runs, to the priority logic, together with the local signal fail and commands. The top request goes through Table 10-2, which blocks and opens ports, sends R-APS, starts timers and flushes.">
+<rect class="d-card" x="0" y="0" width="180" height="50" rx="6"/>
+<text class="d-c" x="90" y="21.5" text-anchor="middle">erps_rx_frame()</text>
+<text class="d-m" x="90" y="38.5" text-anchor="middle">VLAN, EtherType, address</text>
+<rect class="d-card" x="222" y="0" width="160" height="50" rx="6"/>
+<text class="d-b" x="302" y="21.5" text-anchor="middle">Level</text>
+<text class="d-m" x="302" y="38.5" text-anchor="middle">not below the ring MEL</text>
+<rect class="d-card" x="424" y="0" width="180" height="50" rx="6"/>
+<text class="d-b" x="514" y="21.5" text-anchor="middle">Validity check</text>
+<text class="d-m" x="514" y="38.5" text-anchor="middle">ring ID, opcode, request</text>
+<rect class="d-card" x="222" y="92" width="160" height="50" rx="6"/>
+<text class="d-b" x="302" y="113.5" text-anchor="middle">Forward it</text>
+<text class="d-m" x="302" y="130.5" text-anchor="middle">if the library has to</text>
+<rect class="d-card" x="424" y="92" width="180" height="50" rx="6"/>
+<text class="d-b" x="514" y="113.5" text-anchor="middle">Own node? Guard?</text>
+<text class="d-m" x="514" y="130.5" text-anchor="middle">then it is not used</text>
+<rect class="d-card" x="646" y="92" width="160" height="50" rx="6"/>
+<text class="d-b" x="726" y="113.5" text-anchor="middle">Flush logic</text>
+<text class="d-m" x="726" y="130.5" text-anchor="middle">(node ID, BPR) pairs</text>
+<path class="d-arrow" d="M181 25L212 25"/>
+<path class="d-tip" d="M221 25L212 29.6L212 20.4Z"/>
+<path class="d-arrow" d="M383 25L414 25"/>
+<path class="d-tip" d="M423 25L414 29.6L414 20.4Z"/>
+<path class="d-arrow" d="M302 51L302 82"/>
+<path class="d-tip" d="M302 91L297.4 82L306.6 82Z"/>
+<path class="d-arrow" d="M514 51L514 82"/>
+<path class="d-tip" d="M514 91L509.4 82L518.6 82Z"/>
+<path class="d-arrow" d="M605 25L726 25L726 82"/>
+<path class="d-tip" d="M726 91L721.4 82L730.6 82Z"/>
+<rect class="d-card" x="0" y="184" width="180" height="50" rx="6"/>
+<text class="d-b" x="90" y="205.5" text-anchor="middle">Signal fail</text>
+<text class="d-m" x="90" y="222.5" text-anchor="middle">hold-off timer</text>
+<rect class="d-card" x="0" y="252" width="180" height="50" rx="6"/>
+<text class="d-c" x="90" y="273.5" text-anchor="middle">erps_command()</text>
+<text class="d-m" x="90" y="290.5" text-anchor="middle">compatibility filter</text>
+<rect class="d-card" x="646" y="218" width="160" height="50" rx="6"/>
+<text class="d-b" x="726" y="239.5" text-anchor="middle">WTR, WTB</text>
+<text class="d-m" x="726" y="256.5" text-anchor="middle">running, expired</text>
+<rect class="d-card d-l-link" x="332" y="184" width="260" height="118" rx="8"/>
+<text class="d-b" x="462" y="232" text-anchor="middle">Priority logic</text>
+<text class="d-m" x="462" y="252" text-anchor="middle">Table 10-1: one top request</text>
+<path class="d-arrow" d="M181 209L322 209"/>
+<path class="d-tip" d="M331 209L322 213.6L322 204.4Z"/>
+<path class="d-arrow" d="M181 277L322 277"/>
+<path class="d-tip" d="M331 277L322 281.6L322 272.4Z"/>
+<path class="d-arrow" d="M514 143L514 174"/>
+<path class="d-tip" d="M514 183L509.4 174L518.6 174Z"/>
+<path class="d-arrow" d="M645 243L602 243"/>
+<path class="d-tip" d="M593 243L602 238.4L602 247.6Z"/>
+<rect class="d-card d-l-link" x="332" y="344" width="260" height="62" rx="8"/>
+<text class="d-b" x="462" y="372" text-anchor="middle">Request processing</text>
+<text class="d-m" x="462" y="391" text-anchor="middle">Table 10-2: one row</text>
+<path class="d-arrow" d="M462 303L462 334"/>
+<path class="d-tip" d="M462 343L457.4 334L466.6 334Z"/>
+<rect class="d-card" x="60" y="462" width="180" height="50" rx="6"/>
+<text class="d-b" x="150" y="483.5" text-anchor="middle">Ports</text>
+<text class="d-c" x="150" y="500.5" text-anchor="middle">set_port_state</text>
+<path class="d-arrow" d="M462 407L462 434L150 434L150 452"/>
+<path class="d-tip" d="M150 461L145.4 452L154.6 452Z"/>
+<rect class="d-card" x="266" y="462" width="180" height="50" rx="6"/>
+<text class="d-b" x="356" y="483.5" text-anchor="middle">Messages</text>
+<text class="d-c" x="356" y="500.5" text-anchor="middle">tx</text>
+<path class="d-arrow" d="M462 407L462 434L356 434L356 452"/>
+<path class="d-tip" d="M356 461L351.4 452L360.6 452Z"/>
+<rect class="d-card" x="472" y="462" width="180" height="50" rx="6"/>
+<text class="d-b" x="562" y="483.5" text-anchor="middle">Timers</text>
+<text class="d-m" x="562" y="500.5" text-anchor="middle">WTR, WTB, guard</text>
+<path class="d-arrow" d="M462 407L462 434L562 434L562 452"/>
+<path class="d-tip" d="M562 461L557.4 452L566.6 452Z"/>
+<rect class="d-card" x="678" y="462" width="180" height="50" rx="6"/>
+<text class="d-b" x="768" y="483.5" text-anchor="middle">Flush</text>
+<text class="d-c" x="768" y="500.5" text-anchor="middle">flush_fdb</text>
+<path class="d-arrow" d="M462 407L462 434L768 434L768 452"/>
+<path class="d-tip" d="M768 461L763.4 452L772.6 452Z"/>
+<path class="d-arrow" d="M807 117L846 117L846 440L786 440L786 452"/>
+<path class="d-tip" d="M786 461L781.4 452L790.6 452Z"/>
+</svg>
+</figure>
+<p>Software forwarding comes before the validity check. An "event" message does not get as far as the priority logic: it only flushes, and the three copies of one burst do so once. All flushes that one input asks for are done together at its end.</p>
+<h2 id="key-decisions">Key decisions<a class="anchor" href="#key-decisions" aria-label="Link to: Key decisions">#</a></h2>
+<p><strong>Table-driven state machine (fsm.c).</strong></p>
+<ul>
 <li><code>fsm_table</code> lists rows 2 to 71 in the order of the Recommendation: <code>{row, state, request, action, next state}</code>. The request type has the same order, so a row is found by arithmetic, and each entry can be read against the standard.</li>
 <li>Action functions are named after the action lists they implement (<code>fs_switch</code>, <code>local_sf</code>, <code>owner_revert</code>, …). Rows sharing an action list share the function.</li>
 <li>The primitives mirror spec actions a)–r): <code>block_failed</code>, <code>unblock_non_rpl</code>, <code>tx(code, rb, dnf)</code>, …</li>
 <li>Conditionals are written exactly as the table nests them: "if requested ring port is already blocked", "if RPL owner node and revertive".</li>
 <li>A unit test re-derives the (state, request) → row mapping independently and checks it against the table.</li>
 </ul>
-<p class="read"><strong>Persistent requests versus events (priority.c).</strong> The priority logic separates two kinds of input:</p>
-<ul class="plain read">
+<p><strong>Persistent requests versus events (priority.c).</strong> The priority logic separates two kinds of input:</p>
+<ul>
 <li>Conditions that hold until cleared: latched FS/MS, local SF, WTR/WTB Running.</li>
 <li>One-shot events: commands, local clear SF, Expires signals, R-APS messages.</li>
 </ul>
-<p class="read">The top request is max(event, persistent), ordered by Table 10-1. Two refinements keep it faithful to the spec's model without rerunning rows needlessly:</p>
-<ul class="plain read">
+<p>The top request is max(event, persistent), ordered by Table 10-1. Two refinements keep it faithful to the spec's model without rerunning rows needlessly:</p>
+<ul>
 <li>An R-APS that loses to an already-signalled persistent request does not re-run its row.</li>
 <li>Persistent requests are re-evaluated after each state change.</li>
 </ul>
-<p class="read"><strong>Caller-supplied time.</strong></p>
-<ul class="plain read">
+<p><strong>Caller-supplied time.</strong></p>
+<ul>
 <li>Every input carries <code>now</code>. Deadlines are absolute and saturating.</li>
 <li>The host calls <code>erps_poll</code> at <code>erps_next_deadline()</code>.</li>
 <li>Timer firing order within a poll is by deadline.</li>
 <li>There is no timer wheel, thread or clock dependency. The simulator therefore runs hours of ring time in milliseconds, and tests are exact to the microsecond.</li>
 </ul>
-<p class="read"><strong>Fail-safe dataplane.</strong></p>
-<ul class="plain read">
+<p><strong>Fail-safe dataplane.</strong></p>
+<ul>
 <li>The state machine records the port state it wants; <code>hw_synced</code> records whether the platform confirmed it.</li>
 <li>Until all requested blocks are confirmed, unblocks are held (<code>unblock_held</code>) and so is new R-APS information: peers unblock in response to it.</li>
 <li>Failed port changes and flushes are retried every 100 ms, blocks before unblocks.</li>
@@ -164,62 +310,50 @@
 <li><code>erps_stop(…, true)</code> blocks both ports and reports a block that failed.</li>
 <li>The runtime does not let go of a ring before its ports are blocked. Until then the platform keeps everything it has reserved, the block is retried, and neither this ring with other ports nor another ring with the same VLANs can start.</li>
 </ul>
-<p class="read"><strong>Coalesced flushes.</strong> The flush requests produced while processing one input (a row's "Flush FDB" plus the flush logic's) become a single <code>flush_fdb()</code> call. It is issued after all port changes for that input, so relearning happens on the new topology.</p>
-<p class="read"><strong>Debuggability.</strong></p>
-<ul class="plain read">
+<p><strong>Coalesced flushes.</strong> The flush requests produced while processing one input (a row's "Flush FDB" plus the flush logic's) become a single <code>flush_fdb()</code> call. It is issued after all port changes for that input, so relearning happens on the new topology.</p>
+<p><strong>Debuggability.</strong></p>
+<ul>
 <li>Each row execution produces an <code>erps_trace_t</code> in a ring buffer. It holds the time, the request (node ID, BPR, receiving port), the transition, the row, the actions in execution order, and the port state before and after.</li>
 <li>Repeated no-op rows (for example a periodic R-APS(SF) on row 21) fold into one entry with a repeat count. The buffer therefore keeps real transitions even after hours in Protection.</li>
 <li>Every dropped frame increments a reason counter.</li>
 </ul>
-<p class="read"><strong>Impossible states.</strong> Each input first checks the state, and the state machine checks that the row exists. A failed check is counted and logged, then the ring restarts from row 1, which blocks a ring port. This is the safe reaction to memory damaged by other code: a wrong state must not leave both ports open.</p>
-<p class="read"><strong>Re-entrancy safety.</strong></p>
-<ul class="plain read">
+<p><strong>Impossible states.</strong> Each input first checks the state, and the state machine checks that the row exists. A failed check is counted and logged, then the ring restarts from row 1, which blocks a ring port. This is the safe reaction to memory damaged by other code: a wrong state must not leave both ports open.</p>
+<p><strong>Re-entrancy safety.</strong></p>
+<ul>
 <li>Callbacks run inside the call that caused them.</li>
 <li>A nested call into the same instance returns <code>ERPS_E_BUSY</code>.</li>
 <li><code>erps_destroy</code> from a callback is deferred until the outer call unwinds.</li>
 </ul>
-<p class="read"><strong>Memory.</strong></p>
-<ul class="plain read">
+<p><strong>Memory.</strong></p>
+<ul>
 <li>One instance is about 12 KB (12,496 bytes on x86-64). Most of that is the 128-entry history; <code>ERPS_HISTORY_MAX</code> sets the size.</li>
 <li><code>struct erps</code> is ordered by use: what every frame and poll touches comes first (at most 640 bytes, checked at compile time), then configuration and counters, last the history.</li>
 <li>The next deadline is computed only when somebody asks after an input, then kept. Polling 128 idle rings costs about 75 ns (<code>make bench</code>).</li>
 <li>Nothing is allocated after <code>erps_create</code>. <code>erps_init_static</code> allows fully static allocation.</li>
 </ul>
-</section>
-
-<section id="simulator-srcplatformsim">
-<header><h2>Simulator (src/platform/sim)</h2></header>
-<ul class="plain read">
+<h2 id="simulator-srcplatformsim">Simulator (src/platform/sim)<a class="anchor" href="#simulator-srcplatformsim" aria-label="Link to: Simulator (src/platform/sim)">#</a></h2>
+<ul>
 <li><strong>Model.</strong> A discrete-event simulation: a heap of frame deliveries and SSF changes, with each node polled at its own deadline.</li>
 <li><strong>Links.</strong> Per-direction state, delay, jitter (FIFO preserved) and loss.</li>
 <li><strong>Node failure.</strong> Power-off semantics: frames already on the wire are still delivered.</li>
 <li><strong>Invariant.</strong> After every simulated instant the checker looks for a forwarding loop in each direction: every link up in that direction, with both end ports unblocked on live nodes. A violation is counted and described.</li>
 <li><strong>pcap.</strong> Every transmitted frame can be captured; Wireshark decodes R-APS.</li>
 </ul>
-</section>
-
-<section id="linux-platform-srcplatformlinux">
-<header><h2>Linux platform (src/platform/linux)</h2></header>
-<p class="read">How to use it: <a href="linux.html">Linux</a>. How it works:</p>
-<ul class="plain read">
+<h2 id="linux-platform-srcplatformlinux">Linux platform (src/platform/linux)<a class="anchor" href="#linux-platform-srcplatformlinux" aria-label="Link to: Linux platform (src/platform/linux)">#</a></h2>
+<p>How to use it: <a href="linux.html">Linux bridges</a>. How it works:</p>
+<ul>
 <li><strong>Blocking</strong> is VLAN membership: the protected VLANs are taken off the port or put on it. If a change of several VLANs stops half way, it is taken back.</li>
 <li><strong>R-APS</strong> do not go through the bridge. A packet socket with a BPF filter on each ring port receives them, and the library forwards them.</li>
 <li><strong>Flushing</strong> uses the bulk delete of netlink, with many requests in one message.</li>
 <li><strong>Signal fail</strong> comes from the link events of the kernel. When events are lost, all states are read again, and what was still in the queue is ignored, because it is older.</li>
 <li><strong>CCM in the kernel</strong> use the same <code>cc_*</code> functions as an ASIC. This tests the offload interface with an implementation that we did not write.</li>
 </ul>
-</section>
-
-<section id="node-platform-srcplatformnode">
-<header><h2>Node platform (src/platform/node)</h2></header>
-<p class="read">A switch in software for <code>erps-node</code>: VLANs, MAC learning, blocking, ports over UDP or packet sockets, numbered test frames that measure interruptions and find loops, and a simulated ASIC. The ASIC runs in its own thread, like the callback of an SDK, and can be told to refuse sessions and to lose, repeat or delay events.</p>
-</section>
-
-<section id="possible-extensions">
-<header><h2>Possible extensions</h2></header>
-<ul class="plain read">
+<h2 id="node-platform-srcplatformnode">Node platform (src/platform/node)<a class="anchor" href="#node-platform-srcplatformnode" aria-label="Link to: Node platform (src/platform/node)">#</a></h2>
+<p>A switch in software for <code>erps-node</code>: VLANs, MAC learning, blocking, ports over UDP or packet sockets, numbered test frames that measure interruptions and find loops, and a simulated ASIC. The ASIC runs in its own thread, like the callback of an SDK, and can be told to refuse sessions and to lose, repeat or delay events.</p>
+<h2 id="possible-extensions">Possible extensions<a class="anchor" href="#possible-extensions" aria-label="Link to: Possible extensions">#</a></h2>
+<ul>
 <li><strong>Sub-rings / interconnection.</strong>
-<ul class="plain read">
+<ul>
 <li><code>ERPS_BLOCK_TRAFFIC</code> and <code>ERPS_BLOCK_RAPS</code> are already separate bits for the §10.1.14 R-APS block logic.</li>
 <li>The flush logic would need its "sub-ring without virtual channel" variant.</li>
 <li>A Topology_Change output and an interconnection flush input would sit on <code>erps_mgr</code>.</li>
@@ -227,14 +361,24 @@
 <li><strong>Appendix VIII flush optimisation.</strong> It needs an RPL next-neighbour port in the config, a DNF status bit, and a per-port Tx mask in tx.c.</li>
 <li><strong>More of CFM</strong> (loopback, link trace, delay and loss measurement) does not belong here; a CFM process of the NOS can report its result with <code>erps_rt_sf()</code>.</li>
 </ul>
-</section>
+<p class="edit"><a href="https://github.com/harshithsunku/liberps/edit/main/docs/DESIGN.md">Edit this page</a> · <a href="https://github.com/harshithsunku/liberps/issues/new/choose">Report a problem</a></p>
+<nav class="neighbours" aria-label="Previous and next page"><a class="prev" href="linux.html"><span>Previous</span>Linux bridges</a><a class="next" href="conformance.html"><span>Next</span>Conformance</a></nav>
 </main>
+<nav class="onpage" aria-label="Sections of this page"><h2>On this page</h2><a class="l2" href="#goals">Goals</a><a class="l2" href="#layers">Layers</a><a class="l2" href="#runtime">Runtime</a><a class="l2" href="#core-data-flow-figure-10-1">Core data flow (Figure 10-1)</a><a class="l2" href="#key-decisions">Key decisions</a><a class="l2" href="#simulator-srcplatformsim">Simulator (src/platform/sim)</a><a class="l2" href="#linux-platform-srcplatformlinux">Linux platform (src/platform/linux)</a><a class="l2" href="#node-platform-srcplatformnode">Node platform (src/platform/node)</a><a class="l2" href="#possible-extensions">Possible extensions</a></nav>
+</div>
 <footer class="site">
-  <div class="frame">
-    <span>liberps · Apache-2.0 · <a href="https://github.com/harshithsunku/liberps">source on GitHub</a></span>
-    <span>G.8032/Y.1344 is © ITU. These pages are original documentation of this implementation.</span>
+  <div>
+    <p><strong>liberps</strong> 0.2.0 · © 2026 harshithsunku and liberps contributors · <a href="https://github.com/harshithsunku/liberps/blob/main/LICENSE">Apache-2.0</a></p>
+    <p>ITU-T G.8032 is © ITU. These pages are original documentation of this implementation.</p>
   </div>
+  <nav aria-label="Project">
+    <a href="https://github.com/harshithsunku/liberps">Source</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/CHANGELOG.md">Changes</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/CONTRIBUTING.md">Contribute</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/SECURITY.md">Security</a>
+    <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
+  </nav>
 </footer>
-<script src="assets/docs.js"></script>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?16a722b4" defer></script>
 </body>
 </html>

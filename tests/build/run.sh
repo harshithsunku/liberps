@@ -61,6 +61,18 @@ licensed() { # a copy of the library must have its license with it
 }
 part "the license is installed" licensed
 
+installed_guides() { # every picture and every guide that an installed guide names is installed too
+    local doc=$installed/usr/local/share/doc/liberps guide target count=0
+    for guide in "$doc"/*.md; do
+        while read -r target; do
+            [[ -f $doc/$target ]] || { echo "${guide##*/}: no $target"; return 1; }
+            count=$((count + 1))
+        done < <(grep -oE '\]\([^):#]+\.(svg|md)[)#]' "$guide" | sed -E 's/^\]\(//; s/[)#]$//' | sort -u)
+    done
+    ((count > 20))
+}
+part "the installed guides are complete" installed_guides
+
 package() { # pkg-config with the installed files
     export PKG_CONFIG_PATH=$installed/usr/local/lib/pkgconfig PKG_CONFIG_SYSROOT_DIR=$installed
     read -ra flags <<<"$(pkg-config --cflags --libs erps)"
@@ -92,6 +104,22 @@ guides() { # the longer programs in docs/, against the header of an imaginary SD
     done
 }
 part "the programs in docs/" guides
+steps() { # docs/SEVEN-STEPS.md: the program of the page in a ring of three switches, with the commands of the page
+    local page=$repo/docs/SEVEN-STEPS.md
+    awk '/^```/ { inside = !inside && $0 == "```c"; next } inside' "$page" >steps-program.h
+    # Each list of commands ends with "enable": switch 1, 2 and 3, then the continuity check at switch 1.
+    awk '/^```/ { open = !open; inside = open && $0 == "```"; next } inside && /^erps ring / { printf "\"%s\",\n", $0
+         if (/ enable$/) print "--" }' "$page" >steps-lists
+    [[ $(grep -c '^--$' steps-lists) == 4 ]]
+    awk '/^--$/ { n++; next } n < 3 { if (n != last || !seen) printf "%s{ ", seen ? "NULL },\n" : ""; seen = 1; last = n; print }
+         END { print "NULL }," }' steps-lists >steps-commands.h
+    awk '/^--$/ { n++; next } n == 3' steps-lists >steps-checks.h
+    "${CC:-cc}" -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -o steps "$repo/tests/build/steps.c" one/liberps.c \
+        "$repo"/examples/nos/{mock_sdk,nos_platform}.c -I. -Ione -I"$repo/tests/build" -I"$repo/examples/nos" \
+        -I"$installed/usr/local/include" -pthread
+    ./steps >steps.out 2>steps.log || { cat steps.log steps.out; return 1; }
+}
+part "docs/SEVEN-STEPS.md, step by step" steps
 if command -v pkg-config >/dev/null; then
     part "pkg-config" package
     part "the program and the commands in README.md" readme

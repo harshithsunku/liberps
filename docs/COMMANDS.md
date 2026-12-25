@@ -105,7 +105,12 @@ R1           1    100   rpl-owner     Idle           eth1:B             eth2:F  
 B = blocked, F = forwarding, ? = not confirmed by the switch yet, ! = failed
 ```
 
-- **State:** the states of G.8032, or `Disabled`, or `Not running`: the ring is enabled but could not start. The reason
+![The states of a ring](assets/draw/states.svg)
+
+These are the usual ways. A failure or a forced switch may also come while the ring is pending, or during a manual switch. A ring
+starts in `Pending`.
+
+- **State:** one of these, or `Disabled`, or `Not running`: the ring is enabled but could not start. The reason
   follows, its ports are blocked, and the library tries again every second. `cannot end` with a reason means that the switch
   has not blocked the ports of a ring that was disabled or shall start again: there may be a loop. This is tried every 100 ms.
 - **`?`** The platform has not confirmed this port state, usually because the SDK returned an error. The call is repeated.

@@ -1,77 +1,73 @@
-<div class="page-head">
-  <p class="eyebrow">Get started</p>
-  <h1>A ring on your PC, then on your switch</h1>
-  <p class="lead">liberps needs a C compiler and GNU make, nothing else. The simulator and some tests also use Python 3.</p>
-</div>
+<header class="page-head">
+<p class="eyebrow">Start</p>
+<h1>A ring on your PC, then on your switch</h1>
+<p class="lead">liberps needs a C compiler and GNU make, nothing else. The simulator and some tests also use Python 3.</p>
+</header>
 
-<section id="build">
-  <header><h2>Build</h2></header>
-  <pre class="code">git clone https://github.com/harshithsunku/liberps &amp;&amp; cd liberps
-make                             <span class="c"># library, erpsd, erpsctl, erps-node, erps-sim, examples</span>
-make test                        <span class="c"># unit tests, scenarios, random rings</span>
-sudo make install                <span class="c"># to /usr/local; PREFIX and DESTDIR work as usual</span></pre>
-  <p class="read muted">Everything lands in <code>build/cc/</code>. Another compiler or sanitizer gets a directory of its own: <code>make CC=clang SAN=address,undefined test</code>. <code>make help</code> lists the other targets, and <a href="quality.html">Testing</a> explains them.</p>
-</section>
+<h2 id="build">Build</h2>
+```sh
+git clone https://github.com/harshithsunku/liberps && cd liberps
+make                             # library, erpsd, erpsctl, erps-node, erps-sim, examples
+make test                        # unit tests, scenarios, random rings
+sudo make install                # to /usr/local; PREFIX and DESTDIR work as usual
+```
+<p>Everything lands in <code>build/cc/</code>. Another compiler or sanitizer gets a directory of its own: <code>make CC=clang SAN=address,undefined test</code>. <code>make help</code> lists the other targets, and <a href="quality.html">Testing</a> explains them.</p>
 
-<section id="ring">
-  <header><h2>Break a ring</h2></header>
-  <p class="read">Four switches as four processes, connected by UDP. No root, no hardware. Here a simulated switch chip sends and checks the CCM; with <code>--cc software</code> the library does.</p>
-  <pre class="code">$ tools/erps-lab start 4 --cc hardware
+<h2 id="ring">Break a ring</h2>
+<p>Four switches as four processes, connected by UDP. No root, no hardware. Here a simulated switch chip sends and checks the CCM; with <code>--cc software</code> the library does.</p>
+```
+$ tools/erps-lab start 4 --cc hardware
 $ tools/erps-lab status
 node 1   Idle           w: blocked                          e: open
 node 2   Idle           w: open                             e: open
 node 3   Idle           w: open                             e: open
 node 4   Idle           w: open                             e: blocked
 
-$ tools/erps-lab traffic 3 --from 2 &amp; sleep 1; tools/erps-lab cut 2 --silent; wait
+$ tools/erps-lab traffic 3 --from 2 & sleep 1; tools/erps-lab cut 2 --silent; wait
 node 2 to 3: received 2970, lost 30, twice 0, longest interruption 30 frames, 31.1 ms
 
-$ tools/erps-lab ctl 1 show erps ring R1 history     <span class="c"># any command, at any node</span>
-$ tools/erps-lab stop</pre>
-  <p class="read">Each node is a complete program with the same runtime and the same commands as in your switch. <a href="hardware-lab.html">Simulator and hardware lab</a> has more: loss in one direction, nodes that die, Wireshark, and a virtual node in a ring with real switches.</p>
-</section>
+$ tools/erps-lab ctl 1 show erps ring R1 history     # any command, at any node
+$ tools/erps-lab stop
+```
+<p>Each node is a complete program with the same runtime and the same commands as in your switch. <a href="hardware-lab.html">Simulator and hardware lab</a> has more: loss in one direction, nodes that die, Wireshark, and a virtual node in a ring with real switches.</p>
 
-<section id="way">
-  <header><h2>Choose your way in</h2></header>
-  <div class="tw">
-    <table>
-      <thead><tr><th>You have</th><th>Use</th><th>Read</th></tr></thead>
-      <tbody>
-        <tr><td>A NOS with a switch SDK</td><td class="wrap">The library: three functions for your SDK, and a thread, an event loop or a process of its own</td><td><a href="integration.html">Integration</a></td></tr>
-        <tr><td>An ASIC that can send and check CCM</td><td class="wrap">The same, and five functions more</td><td><a href="offload.html">CCM offload</a></td></tr>
-        <tr><td>Linux with bridges</td><td class="wrap"><code>erpsd</code> and <code>erpsctl</code>. No code to write</td><td><a href="linux.html">Linux</a></td></tr>
-        <tr><td>A switch to test, of any make</td><td class="wrap"><code>erps-hwtest</code> on a PC with two network ports</td><td><a href="hardware-lab.html">Lab</a></td></tr>
-        <tr><td>An event loop, timers and a CLI of your own</td><td class="wrap">The protocol core alone: a state machine without threads, clock and I/O</td><td><a href="api.html">C API</a></td></tr>
-      </tbody>
-    </table>
-  </div>
-</section>
+<h2 id="way">Choose your way in</h2>
+<div class="tw">
+  <table>
+    <thead><tr><th>You have</th><th>Use</th><th>Read</th></tr></thead>
+    <tbody>
+      <tr><td>A NOS with a switch SDK</td><td class="wrap">The library: three functions for your SDK, and a thread, an event loop or a process of its own</td><td><a href="integration.html">Integration</a></td></tr>
+      <tr><td>An ASIC that can send and check CCM</td><td class="wrap">The same, and five functions more</td><td><a href="offload.html">CCM offload</a></td></tr>
+      <tr><td>Linux with bridges</td><td class="wrap"><code>erpsd</code> and <code>erpsctl</code>. No code to write</td><td><a href="linux.html">Linux</a></td></tr>
+      <tr><td>A switch to test, of any make</td><td class="wrap"><code>erps-hwtest</code> on a PC with two network ports</td><td><a href="hardware-lab.html">Lab</a></td></tr>
+      <tr><td>An event loop, timers and a CLI of your own</td><td class="wrap">The protocol core alone: a state machine without threads, clock and I/O</td><td><a href="api.html">C API</a></td></tr>
+    </tbody>
+  </table>
+</div>
 
-<section id="code">
-  <header><h2>The smallest integration</h2></header>
+<h2 id="code">The smallest integration</h2>
 {{README_PROGRAM}}
-  <p class="read">The programs in <a href="https://github.com/harshithsunku/liberps/tree/main/examples/nos">examples/nos/</a> do this with a small imaginary switch SDK: as a thread, in an event loop, as a process, and in C++. Try <code>build/cc/nos_thread</code>. It builds a ring of three switches, breaks a cable and shows what happens.</p>
-</section>
+<p>The programs in <a href="https://github.com/harshithsunku/liberps/tree/main/examples/nos">examples/nos/</a> do this with a small imaginary switch SDK: as a thread, in an event loop, as a process, and in C++. Try <code>build/cc/nos_thread</code>. It builds a ring of three switches, breaks a cable and shows what happens.</p>
 
-<section id="simulate">
-  <header><h2>Hours in milliseconds</h2></header>
-  <p class="read"><code>erps-sim</code> runs whole rings on a virtual clock, so a wait-to-restore time of five minutes passes at once. It shows each row of the state table as it is executed, which is good for learning the protocol.</p>
-  <pre class="code">$ build/cc/erps-sim
-erps-sim&gt; sim create 5
+<h2 id="simulate">Hours in milliseconds</h2>
+<p><code>erps-sim</code> runs whole rings on a virtual clock, so a wait-to-restore time of five minutes passes at once. It shows each row of the state table as it is executed, which is good for learning the protocol.</p>
+```
+$ build/cc/erps-sim
+erps-sim> sim create 5
 ring of 5 nodes, RPL = link 4 (owner n4, neighbour n0), revertive
-erps-sim&gt; run 6m
-[  300.000000] n4 Pending -&gt; Idle (row 66, WTR-expires)
-[  300.000050] n3 Pending -&gt; Idle (row 70, R-APS(NR,RB))
+erps-sim> run 6m
+[  300.000000] n4 Pending -> Idle (row 66, WTR-expires)
+[  300.000050] n3 Pending -> Idle (row 70, R-APS(NR,RB))
 ...
-erps-sim&gt; link 2 down
-erps-sim&gt; run 1s
+erps-sim> link 2 down
+erps-sim> run 1s
 [  360.001000] n2 port 1 blocked
-[  360.001000] n2 Idle -&gt; Protection (row 5, local-SF)
+[  360.001000] n2 Idle -> Protection (row 5, local-SF)
 [  360.001050] n4 port 1 unblocked
-[  360.001050] n4 Idle -&gt; Protection (row 7, R-APS(SF))
+[  360.001050] n4 Idle -> Protection (row 7, R-APS(SF))
 ...
-erps-sim&gt; show
+erps-sim> show
 t=361.000000 n0:B[--] n1:B[--] n2:B[-B] n3:B[B-] n4:B[--] links-down 2:x
-erps-sim&gt; pcap ring.pcap          <span class="c"># for Wireshark</span></pre>
-  <p class="read muted">Scripts can check what they expect (<code>expect state</code>, <code>expect blocked</code>, <code>expect no-loops</code>). Two are in <code>examples/</code>: <code>appendix3.erps</code> is scenario A of Appendix III, and <code>tour.erps</code> shows manual and forced switch, a failure of the ring protection link and of a node.</p>
-</section>
+erps-sim> pcap ring.pcap          # for Wireshark
+```
+<p>Scripts can check what they expect (<code>expect state</code>, <code>expect blocked</code>, <code>expect no-loops</code>). Two are in <code>examples/</code>: <code>appendix3.erps</code> is scenario A of Appendix III, and <code>tour.erps</code> shows manual and forced switch, a failure of the ring protection link and of a node.</p>

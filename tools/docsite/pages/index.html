@@ -1,99 +1,106 @@
 <section class="hero" aria-label="Introduction">
   <div class="hero-text">
-    <p class="eyebrow">ITU-T G.8032/Y.1344 (03/2020) · single ring · C11 and C++17 · Apache-2.0</p>
-    <h1>liberps</h1>
-    <p class="lead">Ethernet ring protection for any network operating system. Write three functions for your switch, choose a thread, an event loop or a process, and the ring runs: protocol, timers, link supervision in software or in the ASIC, commands, debug output.</p>
+    <h1>A cable breaks. The ring goes the other way.</h1>
+    <p class="lead">liberps is Ethernet ring protection, ITU-T G.8032, for any network operating system. You write three functions for your switch. The protocol, its timers, the supervision of the links, the commands and the debug output are there.</p>
     <div class="actions">
-      <a class="btn primary" href="integration.html">Connect it to your NOS</a>
-      <a class="btn ghost" href="getting-started.html">Try it on a PC</a>
-      <a class="btn ghost" href="https://github.com/harshithsunku/liberps">GitHub</a>
+      <a class="btn primary" href="seven-steps.html">Integrate it in 7 steps</a>
+      <a class="btn" href="getting-started.html">Try it on a PC</a>
     </div>
-    <ul class="facts">
-      <li><b>71 / 71</b> rows of Table 10-2</li>
-      <li><b>300,000</b> random rings, no loop</li>
-      <li><b>0</b> dependencies</li>
-      <li><b>little and big</b> endian</li>
-    </ul>
-    <div class="badges">
-      <img alt="CI status" src="https://github.com/harshithsunku/liberps/actions/workflows/ci.yml/badge.svg">
-      <img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2d5f88?style=flat-square">
-    </div>
+    <p class="muted">C11 or C++17 · no dependencies · open source,&nbsp;Apache&#8209;2.0</p>
   </div>
-  <div class="ring" aria-label="Interactive ring: Appendix III scenario A">
-    <div class="ring-head">
-      <span class="eyebrow">Appendix III, scenario A, on the simulator</span>
-      <div class="steps" role="group" aria-label="Scenario step">
-        <button type="button" data-step="idle" aria-pressed="true">Idle</button>
-        <button type="button" data-step="fail" aria-pressed="false">C–D fails</button>
-        <button type="button" data-step="pend" aria-pressed="false">Link recovers</button>
-        <button type="button" data-step="wtr" aria-pressed="false">WTR expires</button>
-      </div>
+  <div class="story">
+{{draw ring}}
+    <div class="steps" role="group" aria-label="What happens in the ring" hidden>
+      <button type="button" data-step="idle" aria-pressed="true">All is well</button>
+      <button type="button" data-step="fail" aria-pressed="false">Break a cable</button>
+      <button type="button" data-step="pend" aria-pressed="false">Repair it</button>
+      <button type="button" data-step="wtr" aria-pressed="false">5 minutes later</button>
     </div>
-{{RING_SVG}}
-    <div class="legend"><span><i class="sw l"></i>ring link</span><span><i class="sw"></i>blocked port</span><span><i class="sw f"></i>failed link</span></div>
-    <p class="ring-state" id="ring-state" aria-live="polite"><b>Idle (A)</b> on every node. RPL blocked at both ends.</p>
-    <pre class="log" id="ring-log">300.000  G  Pending -&gt; Idle      row 66  WTR expires: Tx R-APS(NR,RB,DNF)
-300.000  A..F  Pending -&gt; Idle   row 70  R-APS(NR,RB)
-         A keeps its RPL end blocked (neighbour)
-         G repeats R-APS(NR,RB) every 5 s</pre>
+    <div class="told" aria-live="polite">
+      <p data-step="idle" class="now"><strong>Idle.</strong> A ring needs one blocked link, or frames would circulate for ever. Here it is the one between G and A, the ring protection link (RPL). Frames from B to E pass C and D.</p>
+      <p data-step="fail"><strong>Protection.</strong> C and D block the broken link and tell the others. G and A open the RPL, all switches forget what they have learned, and the frames take the other way.</p>
+      <p data-step="pend"><strong>Pending.</strong> The cable is back. D opens its port, C still blocks one, and G waits until the link has proved to be stable.</p>
+      <p data-step="wtr"><strong>Idle again.</strong> G and A block the RPL, C opens its port, and the frames go the first way again. At no time was there a loop.</p>
+    </div>
   </div>
 </section>
 
 <section>
   <header>
-    <p class="eyebrow">What you get</p>
-    <h2>The whole protocol, and everything a NOS needs around it</h2>
+    <h2 id="ways">What do you have?</h2>
   </header>
-  <div class="cols3">
+  <div class="ways">
+    <a href="seven-steps.html"><b>A switch with an SDK</b><span>Your own network operating system in C or C++, on any CPU, with or without Linux.</span><em>Integrate in 7 steps</em></a>
+    <a href="offload.html"><b>A chip that sends CCM</b><span>The ASIC watches the links, every 3.33 ms if it can, and the CPU hears only about changes.</span><em>CCM in the ASIC</em></a>
+    <a href="linux.html"><b>A Linux box with bridges</b><span>A daemon and a command line tool, ready to use. No code to write.</span><em>Linux bridges</em></a>
+    <a href="hardware-lab.html"><b>A switch to test</b><span>A PC with two network ports plays the rest of the ring and checks what the switch does.</span><em>Simulator and lab</em></a>
+  </div>
+</section>
+
+<section>
+  <header>
+    <h2 id="pieces">You write the green part</h2>
+    <p class="lead">liberps sits between your system and your switch. Below, it calls your functions. Above, any thread may call it.</p>
+  </header>
+{{draw pieces}}
+{{README_PROGRAM}}
+  <p>This is a complete integration, apart from the three functions. The <a href="seven-steps.html">seven steps</a> write them with you, and the library tests them with one cable before there is a ring.</p>
+</section>
+
+<section>
+  <header>
+    <h2 id="modes">It runs the way your system works</h2>
+    <p class="lead">The table of functions stays the same, so you can change your mind later.</p>
+  </header>
+{{draw run-modes}}
+</section>
+
+<section>
+  <header>
+    <h2 id="gets">What is in it</h2>
+  </header>
+  <div class="gets">
     <div>
-      <h3>Runs the way your NOS works</h3>
-      <p class="muted">A thread in your process, your own task, your event loop without any thread, or a separate process from one line of <code>main()</code>. The table of functions for your switch is the same in all of them.</p>
+      <h3>The whole protocol, for one ring</h3>
+      <p>All 71 rows of the state table, with their numbers in the code and in the log. Owner, neighbour, forced and manual switch, all timers, version 1 nodes in the same ring. Not included: sub-rings.</p>
     </div>
     <div>
-      <h3>CCM in software or in the ASIC</h3>
-      <p class="muted">The continuity check finds links that are up but dead. One setting for each ring says who sends and checks the CCM: the library, or the switch chip, which then only reports changes. The ring reacts in the same way.</p>
+      <h3>Links that look alive and are not</h3>
+      <p>The continuity check finds them. One setting for each ring says who does it: the library, or the switch chip. The ring reacts in the same way.</p>
+    </div>
+    <div>
+      <h3>Commands and answers</h3>
+      <p>Configure, show, clear and debug as lines of text for any CLI, and as JSON. <code>show erps ring R1 history</code> tells what happened, and why.</p>
+    </div>
+    <div>
+      <h3>Careful with your hardware</h3>
+      <p>No port opens before the switch has confirmed that the other one is blocked. What it refuses is tried again. Events that get lost are noticed.</p>
     </div>
     <div>
       <h3>One header to adapt</h3>
-      <p class="muted">Threads, locks, clock, memory, log and assertions are macros in <code>erps_port.h</code>. Replace them with those of your system, in C or in C++, in a file outside of this repository.</p>
+      <p>Threads, locks, clock, memory and log are macros in <a href="integration.html#8-the-porting-header">erps_port.h</a>. Replace them with those of your system, in C or C++.</p>
     </div>
     <div>
-      <h3>Commands and debugging</h3>
-      <p class="muted">Configuration, show, clear and debug commands as text lines for any CLI, with JSON. Every step of the state machine is kept with its reason, row number and port states. <code>show erps tech-support</code> prints everything at once.</p>
-    </div>
-    <div>
-      <h3>Safe when hardware is not</h3>
-      <p class="muted">No port opens before the switch has confirmed that the other one is blocked. What it refuses is tried again. Lost events are noticed. A busy CPU does not look like a broken link.</p>
-    </div>
-    <div>
-      <h3>Rings without switches</h3>
-      <p class="muted"><code>erps-lab</code> starts a ring of processes on a PC and measures interruptions. The same virtual node connects to real switches, and <code>erps-hwtest</code> tests a switch of any make.</p>
+      <h3>Small and quiet</h3>
+      <p>About 160 KB of code with everything, 15 KB of memory for each ring, and no allocation while it runs. A received message costs 30 ns.</p>
     </div>
   </div>
 </section>
 
 <section>
   <header>
-    <p class="eyebrow">Integration</p>
-    <h2>This is all it needs</h2>
+    <h2 id="proof">Why you can trust it</h2>
   </header>
-{{README_PROGRAM}}
-  <p class="read">Then pass received frames, link changes and command lines to it, from any thread. The <a href="integration.html">integration guide</a> goes from the build to the first ring, with a self-test that needs one cable.</p>
-</section>
-
-<section>
-  <header>
-    <p class="eyebrow">Next</p>
-    <h2>Where to go from here</h2>
-  </header>
-  <div class="next">
-    <a href="integration.html"><h4>Integration</h4><span>Build, platform table, run modes, tests.</span></a>
-    <a href="offload.html"><h4>CCM offload</h4><span>Functions, events, your SDK.</span></a>
-    <a href="hardware-lab.html"><h4>Lab</h4><span>Virtual rings, real switches.</span></a>
-    <a href="cli.html"><h4>Commands</h4><span>Configure, show, debug.</span></a>
-    <a href="linux.html"><h4>Linux</h4><span>erpsd on kernel bridges.</span></a>
-    <a href="architecture.html"><h4>Design</h4><span>How it is built, and why.</span></a>
-    <a href="conformance.html"><h4>Conformance</h4><span>Every clause, test and interpretation.</span></a>
-    <a href="quality.html"><h4>Testing</h4><span>What is proved, and what is not.</span></a>
+  <div class="tw">
+    <table class="proof">
+      <tbody>
+        <tr><th scope="row">300,000 rings</th><td>with random failures of links, switches and hardware, and never a loop</td></tr>
+        <tr><th scope="row">71 of 71 rows</th><td>of the state table, checked one by one. Each clause has its code and its test: <a href="conformance.html">conformance</a></td></tr>
+        <tr><th scope="row">Five CPU types</th><td>big and little endian, 32 and 64 bits, gcc and clang, as C and as C++</td></tr>
+        <tr><th scope="row">Three opponents</th><td>the library, a simulated chip and the Linux kernel check each other's messages</td></tr>
+        <tr><th scope="row">Not proved</th><td>how your switch chip behaves. It takes one cable to find out: <a href="seven-steps.html#5-test-with-one-cable">the self-test</a></td></tr>
+      </tbody>
+    </table>
   </div>
+  <p>All checks, what they have found, and what they cannot see: <a href="quality.html">how liberps is tested</a>.</p>
 </section>

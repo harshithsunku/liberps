@@ -2,146 +2,153 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Get started — liberps</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try it on a PC — liberps</title>
 <meta name="description" content="Build liberps, run a ring of virtual switches on a Linux PC, and choose the way into your system.">
-<meta property="og:title" content="Get started — liberps">
+<meta property="og:title" content="Try it on a PC — liberps">
 <meta property="og:description" content="Build liberps, run a ring of virtual switches on a Linux PC, and choose the way into your system.">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="liberps">
 <meta property="og:url" content="https://harshithsunku.github.io/liberps/getting-started.html">
-<meta name="theme-color" content="#0f161d">
-<script>try{var t=localStorage.getItem("liberps-theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<meta property="og:image" content="https://harshithsunku.github.io/liberps/assets/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A ring of switches with one blocked link">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f4f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f161d" media="(prefers-color-scheme: dark)">
+<script>var d=document.documentElement;d.classList.add("js");try{var t=localStorage.getItem("liberps-theme");if(t==="dark"||t==="light")d.setAttribute("data-theme",t);if(localStorage.getItem("liberps-motion")==="off")d.classList.add("still")}catch(e){}</script>
+<link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/styles.css">
+<link rel="stylesheet" href="assets/styles.css?4adc6953">
+<link rel="stylesheet" href="assets/draw.css?ca44115b">
 </head>
 <body>
+<a class="skip" href="#content">Skip to the text</a>
 <header class="topbar">
-  <div class="frame">
+  <div class="bar">
+    <details class="menu">
+      <summary aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+      <nav aria-label="All pages"><h2>Start</h2><ul><li><a href="./">Home</a></li><li><a href="getting-started.html" aria-current="page">Try it on a PC</a></li><li><a href="seven-steps.html">Integrate in 7 steps</a></li></ul><h2>Integrate</h2><ul><li><a href="integration.html">Integration guide</a></li><li><a href="offload.html">CCM in the ASIC</a></li><li><a href="hardware-lab.html">Simulator and lab</a></li><li><a href="api.html">C API</a></li></ul><h2>Use</h2><ul><li><a href="cli.html">Commands</a></li><li><a href="linux.html">Linux bridges</a></li></ul><h2>Inside</h2><ul><li><a href="architecture.html">Design</a></li><li><a href="conformance.html">Conformance</a></li><li><a href="quality.html">Testing</a></li></ul></nav>
+    </details>
     <a class="brand" href="./"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="44 13" transform="rotate(-62 13 13)" style="color:var(--link)"/><path d="M8.6 4.6 L11.4 6.9" stroke="var(--block)" stroke-width="3" stroke-linecap="round"/></svg><span>liberps</span></a>
-    <nav class="nav" aria-label="Documentation">
-      <a href="getting-started.html" aria-current="page">Get started</a>
-      <a href="integration.html">Integration</a>
-      <a href="offload.html">CCM offload</a>
-      <a href="hardware-lab.html">Lab</a>
-      <a href="cli.html">Commands</a>
-      <a href="linux.html">Linux</a>
-      <a href="api.html">C API</a>
-      <a href="architecture.html">Design</a>
-      <a href="conformance.html">Conformance</a>
-      <a href="quality.html">Testing</a>
-    </nav>
-    <div class="bar-right">
-      <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
-      <button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle light or dark theme">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-      </button>
-    </div>
+    <span class="version">0.2.0</span>
+    <nav class="main-links" aria-label="Main pages"><a href="getting-started.html" aria-current="page">Try it</a><a href="seven-steps.html">Integrate</a><a href="cli.html">Commands</a><a href="architecture.html">Design</a></nav>
+    <button class="search-open" type="button" aria-label="Search" aria-keyshortcuts="/" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Search</span><kbd>/</kbd></button>
+    <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
+    <button class="theme" type="button" aria-label="Light or dark colours" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg></button>
   </div>
 </header>
-<main class="frame">
-<div class="page-head">
-  <p class="eyebrow">Get started</p>
-  <h1>A ring on your PC, then on your switch</h1>
-  <p class="lead">liberps needs a C compiler and GNU make, nothing else. The simulator and some tests also use Python 3.</p>
+<div class="shell">
+<nav class="side" aria-label="All pages"><h2>Start</h2><ul><li><a href="./">Home</a></li><li><a href="getting-started.html" aria-current="page">Try it on a PC</a></li><li><a href="seven-steps.html">Integrate in 7 steps</a></li></ul><h2>Integrate</h2><ul><li><a href="integration.html">Integration guide</a></li><li><a href="offload.html">CCM in the ASIC</a></li><li><a href="hardware-lab.html">Simulator and lab</a></li><li><a href="api.html">C API</a></li></ul><h2>Use</h2><ul><li><a href="cli.html">Commands</a></li><li><a href="linux.html">Linux bridges</a></li></ul><h2>Inside</h2><ul><li><a href="architecture.html">Design</a></li><li><a href="conformance.html">Conformance</a></li><li><a href="quality.html">Testing</a></li></ul></nav>
+<main id="content" class="doc">
+<details class="toc"><summary>On this page</summary><nav aria-label="On this page"><a class="l2" href="#build">Build</a><a class="l2" href="#ring">Break a ring</a><a class="l2" href="#way">Choose your way in</a><a class="l2" href="#code">The smallest integration</a><a class="l2" href="#simulate">Hours in milliseconds</a></nav></details>
+<header class="page-head">
+<p class="eyebrow">Start</p>
+<h1>A ring on your PC, then on your switch</h1>
+<p class="lead">liberps needs a C compiler and GNU make, nothing else. The simulator and some tests also use Python 3.</p>
+</header>
+
+<h2 id="build">Build<a class="anchor" href="#build" aria-label="Link to: Build">#</a></h2>
+<pre class="code">git clone https://github.com/harshithsunku/liberps &amp;&amp; cd liberps
+make                            <span class="c"> # library, erpsd, erpsctl, erps-node, erps-sim, examples</span>
+make test                       <span class="c"> # unit tests, scenarios, random rings</span>
+sudo make install               <span class="c"> # to /usr/local; PREFIX and DESTDIR work as usual</span></pre>
+<p>Everything lands in <code>build/cc/</code>. Another compiler or sanitizer gets a directory of its own: <code>make CC=clang SAN=address,undefined test</code>. <code>make help</code> lists the other targets, and <a href="quality.html">Testing</a> explains them.</p>
+
+<h2 id="ring">Break a ring<a class="anchor" href="#ring" aria-label="Link to: Break a ring">#</a></h2>
+<p>Four switches as four processes, connected by UDP. No root, no hardware. Here a simulated switch chip sends and checks the CCM; with <code>--cc software</code> the library does.</p>
+<pre class="code" data-copy="tools/erps-lab start 4 --cc hardware
+tools/erps-lab status
+tools/erps-lab traffic 3 --from 2 &amp; sleep 1; tools/erps-lab cut 2 --silent; wait
+tools/erps-lab ctl 1 show erps ring R1 history     # any command, at any node
+tools/erps-lab stop"><span class="u">$</span> <b>tools/erps-lab start 4 --cc hardware</b>
+<span class="u">$</span> <b>tools/erps-lab status</b>
+<span class="k">node</span> 1   Idle           w: blocked                          e: open
+<span class="k">node</span> 2   Idle           w: open                             e: open
+<span class="k">node</span> 3   Idle           w: open                             e: open
+<span class="k">node</span> 4   Idle           w: open                             e: blocked
+
+<span class="u">$</span> <b>tools/erps-lab traffic 3 --from 2 &amp; sleep 1; tools/erps-lab cut 2 --silent; wait</b>
+<span class="k">node</span> 2 to 3: received 2970, lost 30, twice 0, longest interruption 30 frames, 31.1 ms
+
+<span class="u">$</span> <b>tools/erps-lab ctl 1 show erps ring R1 history    <span class="c"> # any command, at any node</span></b>
+<span class="u">$</span> <b>tools/erps-lab stop</b></pre>
+<p>Each node is a complete program with the same runtime and the same commands as in your switch. <a href="hardware-lab.html">Simulator and hardware lab</a> has more: loss in one direction, nodes that die, Wireshark, and a virtual node in a ring with real switches.</p>
+
+<h2 id="way">Choose your way in<a class="anchor" href="#way" aria-label="Link to: Choose your way in">#</a></h2>
+<div class="tw">
+  <table>
+    <thead><tr><th>You have</th><th>Use</th><th>Read</th></tr></thead>
+    <tbody>
+      <tr><td>A NOS with a switch SDK</td><td class="wrap">The library: three functions for your SDK, and a thread, an event loop or a process of its own</td><td><a href="integration.html">Integration</a></td></tr>
+      <tr><td>An ASIC that can send and check CCM</td><td class="wrap">The same, and five functions more</td><td><a href="offload.html">CCM offload</a></td></tr>
+      <tr><td>Linux with bridges</td><td class="wrap"><code>erpsd</code> and <code>erpsctl</code>. No code to write</td><td><a href="linux.html">Linux</a></td></tr>
+      <tr><td>A switch to test, of any make</td><td class="wrap"><code>erps-hwtest</code> on a PC with two network ports</td><td><a href="hardware-lab.html">Lab</a></td></tr>
+      <tr><td>An event loop, timers and a CLI of your own</td><td class="wrap">The protocol core alone: a state machine without threads, clock and I/O</td><td><a href="api.html">C API</a></td></tr>
+    </tbody>
+  </table>
 </div>
 
-<section id="build">
-  <header><h2>Build</h2></header>
-  <pre class="code">git clone https://github.com/harshithsunku/liberps &amp;&amp; cd liberps
-make                             <span class="c"># library, erpsd, erpsctl, erps-node, erps-sim, examples</span>
-make test                        <span class="c"># unit tests, scenarios, random rings</span>
-sudo make install                <span class="c"># to /usr/local; PREFIX and DESTDIR work as usual</span></pre>
-  <p class="read muted">Everything lands in <code>build/cc/</code>. Another compiler or sanitizer gets a directory of its own: <code>make CC=clang SAN=address,undefined test</code>. <code>make help</code> lists the other targets, and <a href="quality.html">Testing</a> explains them.</p>
-</section>
+<h2 id="code">The smallest integration<a class="anchor" href="#code" aria-label="Link to: The smallest integration">#</a></h2>
+<pre class="code"><span class="p">#include</span> <span class="s">&lt;erps/erps_rt.h&gt;</span>
 
-<section id="ring">
-  <header><h2>Break a ring</h2></header>
-  <p class="read">Four switches as four processes, connected by UDP. No root, no hardware. Here a simulated switch chip sends and checks the CCM; with <code>--cc software</code> the library does.</p>
-  <pre class="code">$ tools/erps-lab start 4 --cc hardware
-$ tools/erps-lab status
-node 1   Idle           w: blocked                          e: open
-node 2   Idle           w: open                             e: open
-node 3   Idle           w: open                             e: open
-node 4   Idle           w: open                             e: blocked
-
-$ tools/erps-lab traffic 3 --from 2 &amp; sleep 1; tools/erps-lab cut 2 --silent; wait
-node 2 to 3: received 2970, lost 30, twice 0, longest interruption 30 frames, 31.1 ms
-
-$ tools/erps-lab ctl 1 show erps ring R1 history     <span class="c"># any command, at any node</span>
-$ tools/erps-lab stop</pre>
-  <p class="read">Each node is a complete program with the same runtime and the same commands as in your switch. <a href="hardware-lab.html">Simulator and hardware lab</a> has more: loss in one direction, nodes that die, Wireshark, and a virtual node in a ring with real switches.</p>
-</section>
-
-<section id="way">
-  <header><h2>Choose your way in</h2></header>
-  <div class="tw">
-    <table>
-      <thead><tr><th>You have</th><th>Use</th><th>Read</th></tr></thead>
-      <tbody>
-        <tr><td>A NOS with a switch SDK</td><td class="wrap">The library: three functions for your SDK, and a thread, an event loop or a process of its own</td><td><a href="integration.html">Integration</a></td></tr>
-        <tr><td>An ASIC that can send and check CCM</td><td class="wrap">The same, and five functions more</td><td><a href="offload.html">CCM offload</a></td></tr>
-        <tr><td>Linux with bridges</td><td class="wrap"><code>erpsd</code> and <code>erpsctl</code>. No code to write</td><td><a href="linux.html">Linux</a></td></tr>
-        <tr><td>A switch to test, of any make</td><td class="wrap"><code>erps-hwtest</code> on a PC with two network ports</td><td><a href="hardware-lab.html">Lab</a></td></tr>
-        <tr><td>An event loop, timers and a CLI of your own</td><td class="wrap">The protocol core alone: a state machine without threads, clock and I/O</td><td><a href="api.html">C API</a></td></tr>
-      </tbody>
-    </table>
-  </div>
-</section>
-
-<section id="code">
-  <header><h2>The smallest integration</h2></header>
-<pre class="code">#include &lt;erps/erps_rt.h&gt;
-
-static const erps_platform_t nos = {
-    .abi = ERPS_PLATFORM_ABI,
+<span class="k">static</span> <span class="k">const</span> <span class="t">erps_platform_t</span> nos = {
+    .abi = <span class="m">ERPS_PLATFORM_ABI</span>,
     .tx = nos_tx,                          <span class="c">/* send a frame out of a port        */</span>
     .set_port_state = nos_set_port_state,  <span class="c">/* block or open the VLANs of a ring */</span>
     .flush_fdb = nos_flush_fdb,            <span class="c">/* forget learned MAC addresses      */</span>
 };
 
-erps_rt_t *rt;
-erps_rt_create(&amp;nos, my_ctx, NULL, &amp;rt);
-erps_rt_start(rt);                         <span class="c">/* ERPS now runs in a thread of its own */</span>
+<span class="t">erps_rt_t</span> *rt;
+<span class="m">erps_rt_create</span>(&amp;nos, my_ctx, <span class="k">NULL</span>, &amp;rt);
+<span class="m">erps_rt_start</span>(rt);                         <span class="c">/* ERPS now runs in a thread of its own */</span>
 
 <span class="c">/* from any thread, when it happens: */</span>
-erps_rt_rx(rt, port, frame, len);          <span class="c">/* R-APS and CCM that your ASIC trapped */</span>
-erps_rt_link(rt, port, up);
-erps_rt_exec(rt, "show erps", print, session);</pre>
-  <p class="read">The programs in <a href="https://github.com/harshithsunku/liberps/tree/main/examples/nos">examples/nos/</a> do this with a small imaginary switch SDK: as a thread, in an event loop, as a process, and in C++. Try <code>build/cc/nos_thread</code>. It builds a ring of three switches, breaks a cable and shows what happens.</p>
-</section>
+<span class="m">erps_rt_rx</span>(rt, port, frame, len);          <span class="c">/* R-APS and CCM that your ASIC trapped */</span>
+<span class="m">erps_rt_link</span>(rt, port, up);
+<span class="m">erps_rt_exec</span>(rt, <span class="s">"show erps"</span>, print, session);</pre>
+<p>The programs in <a href="https://github.com/harshithsunku/liberps/tree/main/examples/nos">examples/nos/</a> do this with a small imaginary switch SDK: as a thread, in an event loop, as a process, and in C++. Try <code>build/cc/nos_thread</code>. It builds a ring of three switches, breaks a cable and shows what happens.</p>
 
-<section id="simulate">
-  <header><h2>Hours in milliseconds</h2></header>
-  <p class="read"><code>erps-sim</code> runs whole rings on a virtual clock, so a wait-to-restore time of five minutes passes at once. It shows each row of the state table as it is executed, which is good for learning the protocol.</p>
-  <pre class="code">$ build/cc/erps-sim
-erps-sim&gt; sim create 5
+<h2 id="simulate">Hours in milliseconds<a class="anchor" href="#simulate" aria-label="Link to: Hours in milliseconds">#</a></h2>
+<p><code>erps-sim</code> runs whole rings on a virtual clock, so a wait-to-restore time of five minutes passes at once. It shows each row of the state table as it is executed, which is good for learning the protocol.</p>
+<pre class="code" data-copy="build/cc/erps-sim"><span class="u">$</span> <b>build/cc/erps-sim</b>
+<span class="u">erps-sim&gt;</span> <b>sim create 5</b>
 ring of 5 nodes, RPL = link 4 (owner n4, neighbour n0), revertive
-erps-sim&gt; run 6m
+<span class="u">erps-sim&gt;</span> <b>run 6m</b>
 [  300.000000] n4 Pending -&gt; Idle (row 66, WTR-expires)
 [  300.000050] n3 Pending -&gt; Idle (row 70, R-APS(NR,RB))
 ...
-erps-sim&gt; link 2 down
-erps-sim&gt; run 1s
+<span class="u">erps-sim&gt;</span> <b>link 2 down</b>
+<span class="u">erps-sim&gt;</span> <b>run 1s</b>
 [  360.001000] n2 port 1 blocked
 [  360.001000] n2 Idle -&gt; Protection (row 5, local-SF)
 [  360.001050] n4 port 1 unblocked
 [  360.001050] n4 Idle -&gt; Protection (row 7, R-APS(SF))
 ...
-erps-sim&gt; show
+<span class="u">erps-sim&gt;</span> <b>show</b>
 t=361.000000 n0:B[--] n1:B[--] n2:B[-B] n3:B[B-] n4:B[--] links-down 2:x
-erps-sim&gt; pcap ring.pcap          <span class="c"># for Wireshark</span></pre>
-  <p class="read muted">Scripts can check what they expect (<code>expect state</code>, <code>expect blocked</code>, <code>expect no-loops</code>). Two are in <code>examples/</code>: <code>appendix3.erps</code> is scenario A of Appendix III, and <code>tour.erps</code> shows manual and forced switch, a failure of the ring protection link and of a node.</p>
-</section>
+<span class="u">erps-sim&gt;</span> <b>pcap ring.pcap         <span class="c"> # for Wireshark</span></b></pre>
+<p>Scripts can check what they expect (<code>expect state</code>, <code>expect blocked</code>, <code>expect no-loops</code>). Two are in <code>examples/</code>: <code>appendix3.erps</code> is scenario A of Appendix III, and <code>tour.erps</code> shows manual and forced switch, a failure of the ring protection link and of a node.</p>
+
+<p class="edit"><a href="https://github.com/harshithsunku/liberps/edit/main/tools/docsite/pages/getting-started.html">Edit this page</a> · <a href="https://github.com/harshithsunku/liberps/issues/new/choose">Report a problem</a></p>
+<nav class="neighbours" aria-label="Previous and next page"><a class="next" href="seven-steps.html"><span>Next</span>Integrate in 7 steps</a></nav>
 </main>
+<nav class="onpage" aria-label="Sections of this page"><h2>On this page</h2><a class="l2" href="#build">Build</a><a class="l2" href="#ring">Break a ring</a><a class="l2" href="#way">Choose your way in</a><a class="l2" href="#code">The smallest integration</a><a class="l2" href="#simulate">Hours in milliseconds</a></nav>
+</div>
 <footer class="site">
-  <div class="frame">
-    <span>liberps · Apache-2.0 · <a href="https://github.com/harshithsunku/liberps">source on GitHub</a></span>
-    <span>G.8032/Y.1344 is © ITU. These pages are original documentation of this implementation.</span>
+  <div>
+    <p><strong>liberps</strong> 0.2.0 · © 2026 harshithsunku and liberps contributors · <a href="https://github.com/harshithsunku/liberps/blob/main/LICENSE">Apache-2.0</a></p>
+    <p>ITU-T G.8032 is © ITU. These pages are original documentation of this implementation.</p>
   </div>
+  <nav aria-label="Project">
+    <a href="https://github.com/harshithsunku/liberps">Source</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/CHANGELOG.md">Changes</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/CONTRIBUTING.md">Contribute</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/SECURITY.md">Security</a>
+    <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
+  </nav>
 </footer>
-<script src="assets/docs.js"></script>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?16a722b4" defer></script>
 </body>
 </html>

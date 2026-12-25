@@ -18,6 +18,8 @@ it needs, `CAP_NET_ADMIN` and `CAP_NET_RAW`, and nothing else. systemd waits unt
 
 ## The bridge
 
+![ERPS on a Linux bridge](assets/draw/linux.svg)
+
 ```sh
 ip link add br0 type bridge vlan_filtering 1 vlan_default_pvid 0
 ip link set eth1 master br0

@@ -1,7 +1,8 @@
 # liberps design
 
 How the library is built, and why it is built that way. For those who change it, and for those who want to know what they put into
-their switch. To use it, read [INTEGRATION.md](INTEGRATION.md) instead.
+their switch. To use it, read [the integration guide](INTEGRATION.md)
+instead.
 
 ## Goals
 
@@ -18,22 +19,17 @@ their switch. To use it, read [INTEGRATION.md](INTEGRATION.md) instead.
 
 ## Layers
 
-```
- your NOS: CLI, configuration database, SDK callbacks          erpsctl
-        │ erps_rt.h, any thread                                  │ socket
- ┌──────┴────────────────────────────────────────────────────────┴───────┐
- │ src/rt/    runtime: inbox, rings, retries, log, self-test             │   src/rt/linux/  epoll, control
- │ src/cli/   commands: parse, configure, show, debug                    │                  socket, erps_main()
- │ src/cc/    continuity check: CCM codec, software MEP                  │
- ├───────────────────────────────────────────────────────────────────────┤
- │ src/core/  protocol: one erps_t for each ring, no OS, no clock        │   erps_port.h: C library, threads,
- └──────┬────────────────────────────────────────────────────────────────┘   clock, log, as macros
-        │ erps_platform_t: tx, set_port_state, flush_fdb, cc_create, ...
- src/platform/linux/  bridges, kernel CCM   (erpsd)
- src/platform/node/   small switch, simulated ASIC   (erps-node)
- examples/nos/        a fake SDK, to copy
- your platform
-```
+![The layers of the source](assets/draw/layers.svg)
+
+| Part | Contains |
+|---|---|
+| `src/rt/`, `src/rt/linux/` | inbox, rings, retries, log, self-test; for Linux the epoll loop, the control socket and `erps_main()` |
+| `src/cli/` | commands: parse, configure, show, debug |
+| `src/cc/` | continuity check: CCM codec, state of a software MEP |
+| `src/core/` | the protocol |
+| `erps_port.h` | C library, threads, clock and log as macros, for all of them |
+| `src/platform/linux/`, `src/platform/node/` | the platforms of `erpsd` (bridges, CCM of the kernel) and `erps-node` (a small switch with a simulated ASIC) |
+| `examples/nos/` | a platform for an imaginary SDK, to copy |
 
 Each layer uses only the public or the internal header of the one below. The core can be used without the rest; the simulator
 `erps-sim` does so.
@@ -44,16 +40,7 @@ Each layer uses only the public or the internal header of the one below. The cor
 library, leads to deadlocks as soon as an SDK calls back while it holds a lock of its own, and lets a slow SDK call stop the
 packet receive thread. Here, other threads leave a message and go on:
 
-```
- erps_rt_rx (R-APS) ──► queue of frames, fixed size. Full: dropped and counted
- erps_rt_link, _sf  ──► present state per port + "it was down in between" + time of the first failure
- erps_rt_cc_event   ──► present state per session + the same
- erps_rt_rx (CCM)   ──► looked at in the caller's thread, only a change of the state goes on
- erps_rt_exec, ...  ──► list of waiting calls; the caller sleeps until the ERPS thread has done it
-                                   │ one short mutex for all of them, one wakeup
-                                   ▼
-   ERPS thread: read clock ─► states, frames and due timers, in the order of their time ─► calls ─► wait
-```
+![How events reach the ERPS thread](assets/draw/inbox.svg)
 
 - **States are never dropped,** since they are not queued. Only frames can get lost, as on a wire. Two failures between two rounds
   count as one, but a failure is never missed.
@@ -78,27 +65,10 @@ the same signal fail, so the core does not know the difference, and one set of s
 
 ## Core data flow (Figure 10-1)
 
-```
- erps_rx_frame ─► Ethernet/VID/EtherType ─► R-APS DA ─► MEL ≥ ring MEL ─► [software R-APS_FF]
-                                                                 │
-                                    validity check (ring ID, MEL, opcode, TLV offset, request)
-                                                                 │
-              ┌──── Event flush indication (10 ms) ──────────────┤
-              ▼                                                  ▼
-          flush logic ◄──────────────────────── (node ID, BPR) pairs, every valid message
-                                                                 │
-                                                own node ID? ─► ignored
-                                                guard running? ─► discarded (counted)
-                                                                 ▼
- erps_set_signal_fail ─► hold-off ─► local SF ─────────► PRIORITY LOGIC ◄─── WTR / WTB running, expires
- erps_command ─► compat filter ─► local priority logic ─►   (Table 10-1)
-                                                                 │ top-priority request
-                                                                 ▼
-                                               R-APS REQUEST PROCESSING (Table 10-2)
-                                         block/unblock │ Tx R-APS │ timers │ flush
-                                                       ▼
-                     set_port_state ◄─ port_set   tx ◄─ tx scheduler   flush_fdb ◄─ coalesced at end of input
-```
+![The way of an R-APS message through the core](assets/draw/core.svg)
+
+Software forwarding comes before the validity check. An "event" message does not get as far as the priority logic: it only flushes,
+and the three copies of one burst do so once. All flushes that one input asks for are done together at its end.
 
 ## Key decisions
 

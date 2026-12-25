@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-170 -324 769 561" width="769" height="561" role="img" aria-labelledby="t d">
+<title id="t">The pieces</title>
+<desc id="d">Four layers. On top your network operating system with its command line, its configuration and its events. Below it liberps with commands, queues and timers, the protocol, and the continuity check. Below that the table of functions that you write: tx, set_port_state, flush_fdb and some that are optional. At the bottom your switch with its SDK.</desc>
+<style>svg{--paper:#f4f6f8;--ink:#15212c;--muted:#566776;--rule:#c3ced7;--link:#2d5f88;--block:#b86e00;--amber:#8a5300;--fail:#c0392b;--ok:#2c7a4b;--ground:#e3e9ee;--edge:#8fa0ae;--shade:#15212c;--nos-t:#ffffff;--nos-l:#e0e7ed;--nos-r:#cdd7df;--nos-i:#15212c;--lib-t:#8dbbe2;--lib-l:#3a72a1;--lib-r:#2a587f;--lib-i:#ffffff;--you-t:#9fd6b5;--you-l:#2f8052;--you-r:#23653f;--you-i:#ffffff;--chip-t:#4b5c6b;--chip-l:#33414e;--chip-r:#26313b;--chip-i:#ffffff;--stop-t:#f2b65a;--stop-l:#d38510;--stop-r:#b86e00;--stop-i:#ffffff;}@media (prefers-color-scheme:dark){svg{--paper:#0f161d;--ink:#e2e8ee;--muted:#93a3b2;--rule:#33424f;--link:#74a9d8;--block:#e8a23c;--amber:#e8a23c;--fail:#ec6b5d;--ok:#63c08b;--ground:#17222c;--edge:#50626f;--shade:#000000;--nos-t:#3a4a58;--nos-l:#273541;--nos-r:#1e2a34;--nos-i:#e2e8ee;--lib-t:#6fa6d6;--lib-l:#2f638f;--lib-r:#234d70;--lib-i:#ffffff;--you-t:#6cc492;--you-l:#2a7449;--you-r:#1f5a38;--you-i:#ffffff;--chip-t:#5c6f7f;--chip-l:#3f4f5c;--chip-r:#303d48;--chip-i:#ffffff;--stop-t:#ffd089;--stop-l:#e8a23c;--stop-r:#c17f1f;--stop-i:#15212c;}}
+.d-nos-t{fill:var(--nos-t)}.d-nos-i{fill:var(--nos-i)}.d-nos-l{fill:var(--nos-l)}.d-nos-r{fill:var(--nos-r)}.d-lib-t{fill:var(--lib-t)}.d-lib-i{fill:var(--lib-i)}.d-lib-l{fill:var(--lib-l)}.d-lib-r{fill:var(--lib-r)}.d-you-t{fill:var(--you-t)}.d-you-i{fill:var(--you-i)}.d-you-l{fill:var(--you-l)}.d-you-r{fill:var(--you-r)}.d-chip-t{fill:var(--chip-t)}.d-chip-i{fill:var(--chip-i)}.d-chip-l{fill:var(--chip-l)}.d-chip-r{fill:var(--chip-r)}.d-stop-t{fill:var(--stop-t)}.d-stop-i{fill:var(--stop-i)}.d-stop-l{fill:var(--stop-l)}.d-stop-r{fill:var(--stop-r)}
+.d-e{stroke:var(--edge);stroke-width:.8;stroke-linejoin:round}
+.d-g{fill:var(--ground)}
+.d-s{fill:var(--shade);opacity:.13}
+.d-glass{fill:var(--link);fill-opacity:.07;stroke:var(--link);stroke-opacity:.55;stroke-width:1.2;stroke-dasharray:5 4;stroke-linejoin:round}
+.d-cable-o{fill:none;stroke:var(--shade);stroke-opacity:.28;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+.d-cable{fill:none;stroke:var(--link);stroke-width:4.4;stroke-linecap:round;stroke-linejoin:round}
+.d-cable-f{fill:none;stroke:var(--fail);stroke-width:4;stroke-dasharray:7 8;stroke-linecap:round}
+.d-thin{fill:none;stroke:var(--muted);stroke-width:1.3}
+.d-dash{stroke-dasharray:4 4}
+.d-arrow{fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linejoin:round}
+.d-tip{fill:var(--ink)}
+.d-link{fill:var(--link)}.d-ok{fill:var(--ok)}.d-fail{fill:var(--fail)}.d-block{fill:var(--block)}.d-amber{fill:var(--amber)}.d-paper{fill:var(--paper)}
+.d-muted{fill:var(--muted)}.d-ink{fill:var(--ink)}
+.d-l-link{stroke:var(--link)}.d-l-ok{stroke:var(--ok)}.d-l-fail{stroke:var(--fail)}.d-l-block{stroke:var(--block)}
+.d-frames{fill:none;stroke-width:7;stroke-linecap:round;stroke-dasharray:.1 34;animation:d-go 1.1s linear infinite}
+.d-back{animation-direction:reverse}
+.d-slow{animation-duration:2.2s}
+@keyframes d-go{from{stroke-dashoffset:34.1}to{stroke-dashoffset:0}}
+.d-card{fill:var(--paper);stroke:var(--rule);stroke-width:1.2}
+.d-t{font:400 14px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;fill:var(--ink)}
+.d-b{font:600 16px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;fill:var(--ink)}
+.d-m{font:400 13px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;fill:var(--muted)}
+.d-c{font:400 12.5px "Spline Sans Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;fill:var(--ink)}
+.d-f{font:600 15px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif}
+.d-n{font:700 17px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif}
+@media (prefers-reduced-motion:reduce){.d-frames{animation:none}}
+</style>
+<rect class="d-paper" x="-170" y="-324" width="769" height="561" rx="10"/>
+<path class="d-s" d="M0 5L216.5 130L69.3 215L-147.2 90Z"/>
+<path class="d-nos-l d-e" d="M-147.2 85L69.3 210L69.3 180L-147.2 55Z"/>
+<path class="d-nos-r d-e" d="M69.3 210L216.5 125L216.5 95L69.3 180Z"/>
+<path class="d-nos-t d-e" d="M0 -30L216.5 95L69.3 180L-147.2 55Z"/>
+<path class="d-chip-r" d="M-128.8 86.6L-117.5 93.1L-117.5 82.7L-128.8 76.2Z"/>
+<circle class="d-ok" cx="-123.2" cy="75.5" r="2"/>
+<path class="d-chip-r" d="M-104.7 100.5L-93.5 107L-93.5 96.6L-104.7 90.1Z"/>
+<circle class="d-ok" cx="-99.1" cy="89.4" r="2"/>
+<path class="d-chip-r" d="M-80.7 114.4L-69.4 120.9L-69.4 110.5L-80.7 104Z"/>
+<path class="d-chip-r" d="M-56.6 128.3L-45.4 134.8L-45.4 124.4L-56.6 117.9Z"/>
+<path class="d-chip-r" d="M-32.6 142.2L-21.3 148.7L-21.3 138.3L-32.6 131.8Z"/>
+<circle class="d-ok" cx="-26.9" cy="131" r="2"/>
+<path class="d-chip-r" d="M-8.5 156.1L2.7 162.6L2.7 152.2L-8.5 145.7Z"/>
+<path class="d-chip-r" d="M15.5 170L26.8 176.5L26.8 166.1L15.5 159.6Z"/>
+<path class="d-chip-r" d="M39.6 183.9L50.9 190.4L50.9 180L39.6 173.5Z"/>
+<text class="d-f d-nos-i" transform="matrix(0.866 -0.500 0.000 1.000 79.7 194)">SDK, ASIC</text>
+<path class="d-s" d="M0 -87L216.5 38L69.3 123L-147.2 -2Z"/>
+<path class="d-you-l d-e" d="M-147.2 -7L69.3 118L69.3 98L-147.2 -27Z"/>
+<path class="d-you-r d-e" d="M69.3 118L216.5 33L216.5 13L69.3 98Z"/>
+<path class="d-you-t d-e" d="M0 -112L216.5 13L69.3 98L-147.2 -27Z"/>
+<text class="d-f d-you-i" transform="matrix(0.866 0.500 0.000 1.000 -136.8 -6)">tx · set_port_state · flush_fdb</text>
+<path class="d-s" d="M0 -179L216.5 -54L69.3 31L-147.2 -94Z"/>
+<path class="d-lib-l d-e" d="M-147.2 -99L69.3 26L69.3 0L-147.2 -125Z"/>
+<path class="d-lib-r d-e" d="M69.3 26L216.5 -59L216.5 -85L69.3 0Z"/>
+<path class="d-lib-t d-e" d="M0 -210L216.5 -85L69.3 0L-147.2 -125Z"/>
+<text class="d-n d-lib-i" transform="matrix(0.866 0.500 0.000 1.000 -136.8 -101)">liberps</text>
+<text class="d-f d-lib-i" transform="matrix(0.866 -0.500 0.000 1.000 79.7 12)">one thread</text>
+<path class="d-s" d="M0 -271L216.5 -146L69.3 -61L-147.2 -186Z"/>
+<path class="d-nos-l d-e" d="M-147.2 -191L69.3 -66L69.3 -92L-147.2 -217Z"/>
+<path class="d-nos-r d-e" d="M69.3 -66L216.5 -151L216.5 -177L69.3 -92Z"/>
+<path class="d-nos-t d-e" d="M0 -302L216.5 -177L69.3 -92L-147.2 -217Z"/>
+<text class="d-n d-nos-i" transform="matrix(0.866 0.500 0.000 1.000 -136.8 -193)">your NOS</text>
+<path class="d-nos-l d-e" d="M-105.7 -229L-46.8 -195L-46.8 -211L-105.7 -245Z"/>
+<path class="d-nos-r d-e" d="M-46.8 -195L39.8 -245L39.8 -261L-46.8 -211Z"/>
+<path class="d-nos-t d-e" d="M-19.1 -295L39.8 -261L-46.8 -211L-105.7 -245Z"/>
+<text class="d-f d-nos-i" transform="matrix(0.866 0.500 -0.866 0.500 -38.1 -250)" text-anchor="middle">CLI</text>
+<path class="d-nos-l d-e" d="M-38.1 -190L20.8 -156L20.8 -172L-38.1 -206Z"/>
+<path class="d-nos-r d-e" d="M20.8 -156L107.4 -206L107.4 -222L20.8 -172Z"/>
+<path class="d-nos-t d-e" d="M48.5 -256L107.4 -222L20.8 -172L-38.1 -206Z"/>
+<text class="d-f d-nos-i" transform="matrix(0.866 0.500 -0.866 0.500 29.4 -211)" text-anchor="middle">config</text>
+<path class="d-nos-l d-e" d="M29.4 -151L88.3 -117L88.3 -133L29.4 -167Z"/>
+<path class="d-nos-r d-e" d="M88.3 -117L174.9 -167L174.9 -183L88.3 -133Z"/>
+<path class="d-nos-t d-e" d="M116 -217L174.9 -183L88.3 -133L29.4 -167Z"/>
+<text class="d-f d-nos-i" transform="matrix(0.866 0.500 -0.866 0.500 97 -172)" text-anchor="middle">events</text>
+<path class="d-thin" d="M190.5 125L228.5 116L243.5 116"/>
+<circle class="d-muted" cx="190.5" cy="125" r="2.6"/>
+<text class="d-b" x="250.5" y="121">Your switch</text>
+<text class="d-m" x="250.5" y="139">with its SDK: you have this</text>
+<path class="d-thin" d="M190.5 38L228.5 29L243.5 29"/>
+<circle class="d-muted" cx="190.5" cy="38" r="2.6"/>
+<text class="d-b" x="250.5" y="34">Your table of functions</text>
+<text class="d-m" x="250.5" y="52">you write this: three are required</text>
+<path class="d-thin" d="M190.5 -57L228.5 -66L243.5 -66"/>
+<circle class="d-muted" cx="190.5" cy="-57" r="2.6"/>
+<text class="d-b" x="250.5" y="-61">The library</text>
+<text class="d-m" x="250.5" y="-43">queues, timers, rings, R-APS, CCM,</text>
+<text class="d-m" x="250.5" y="-25">commands, log, debug output</text>
+<path class="d-thin" d="M190.5 -149L228.5 -158L243.5 -158"/>
+<circle class="d-muted" cx="190.5" cy="-149" r="2.6"/>
+<text class="d-b" x="250.5" y="-153">Your NOS</text>
+<text class="d-m" x="250.5" y="-135">calls it from any thread:</text>
+<text class="d-c" x="250.5" y="-117">erps_rt_exec  erps_rt_rx  erps_rt_link</text>
+</svg>

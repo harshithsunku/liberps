@@ -22,7 +22,7 @@ class Collect(HTMLParser):
         if "id" in a:
             self.ids.add(a["id"])
         for key in ("href", "src"):
-            if a.get(key):
+            if a.get(key) and tag != "base":
                 self.refs.append(a[key])
 
 

@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <erps/erps_rt.h>
@@ -18,6 +19,9 @@ int sdk_port_by_name(const char *name, uint32_t *port);
 int sdk_port_mac(uint32_t port, uint8_t mac[6]);
 int sdk_port_is_up(uint32_t port);
 int sdk_base_mac(uint8_t mac[6]);
+int sdk_register(void (*packet)(uint32_t port, const uint8_t *frame, size_t len),
+                 void (*link)(uint32_t port, bool up));
+void sdk_unregister(void);
 
 /* Continuity check in hardware: docs/OFFLOAD.md */
 typedef int sdk_oam_id_t;

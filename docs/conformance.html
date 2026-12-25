@@ -2,57 +2,55 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>G.8032 conformance — liberps</title>
 <meta name="description" content="Clause-by-clause mapping of G.8032 (03/2020) to the liberps implementation and tests, with every interpretation and its reason.">
 <meta property="og:title" content="G.8032 conformance — liberps">
 <meta property="og:description" content="Clause-by-clause mapping of G.8032 (03/2020) to the liberps implementation and tests, with every interpretation and its reason.">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="liberps">
 <meta property="og:url" content="https://harshithsunku.github.io/liberps/conformance.html">
-<meta name="theme-color" content="#0f161d">
-<script>try{var t=localStorage.getItem("liberps-theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<meta property="og:image" content="https://harshithsunku.github.io/liberps/assets/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A ring of switches with one blocked link">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f4f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f161d" media="(prefers-color-scheme: dark)">
+<script>var d=document.documentElement;d.classList.add("js");try{var t=localStorage.getItem("liberps-theme");if(t==="dark"||t==="light")d.setAttribute("data-theme",t);if(localStorage.getItem("liberps-motion")==="off")d.classList.add("still")}catch(e){}</script>
+<link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
-<link rel="stylesheet" href="assets/styles.css">
+<link rel="stylesheet" href="assets/styles.css?4adc6953">
+<link rel="stylesheet" href="assets/draw.css?ca44115b">
 </head>
 <body>
+<a class="skip" href="#content">Skip to the text</a>
 <header class="topbar">
-  <div class="frame">
+  <div class="bar">
+    <details class="menu">
+      <summary aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+      <nav aria-label="All pages"><h2>Start</h2><ul><li><a href="./">Home</a></li><li><a href="getting-started.html">Try it on a PC</a></li><li><a href="seven-steps.html">Integrate in 7 steps</a></li></ul><h2>Integrate</h2><ul><li><a href="integration.html">Integration guide</a></li><li><a href="offload.html">CCM in the ASIC</a></li><li><a href="hardware-lab.html">Simulator and lab</a></li><li><a href="api.html">C API</a></li></ul><h2>Use</h2><ul><li><a href="cli.html">Commands</a></li><li><a href="linux.html">Linux bridges</a></li></ul><h2>Inside</h2><ul><li><a href="architecture.html">Design</a></li><li><a href="conformance.html" aria-current="page">Conformance</a></li><li><a href="quality.html">Testing</a></li></ul></nav>
+    </details>
     <a class="brand" href="./"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="44 13" transform="rotate(-62 13 13)" style="color:var(--link)"/><path d="M8.6 4.6 L11.4 6.9" stroke="var(--block)" stroke-width="3" stroke-linecap="round"/></svg><span>liberps</span></a>
-    <nav class="nav" aria-label="Documentation">
-      <a href="getting-started.html">Get started</a>
-      <a href="integration.html">Integration</a>
-      <a href="offload.html">CCM offload</a>
-      <a href="hardware-lab.html">Lab</a>
-      <a href="cli.html">Commands</a>
-      <a href="linux.html">Linux</a>
-      <a href="api.html">C API</a>
-      <a href="architecture.html">Design</a>
-      <a href="conformance.html" aria-current="page">Conformance</a>
-      <a href="quality.html">Testing</a>
-    </nav>
-    <div class="bar-right">
-      <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
-      <button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle light or dark theme">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-      </button>
-    </div>
+    <span class="version">0.2.0</span>
+    <nav class="main-links" aria-label="Main pages"><a href="getting-started.html">Try it</a><a href="seven-steps.html">Integrate</a><a href="cli.html">Commands</a><a href="architecture.html">Design</a></nav>
+    <button class="search-open" type="button" aria-label="Search" aria-keyshortcuts="/" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Search</span><kbd>/</kbd></button>
+    <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
+    <button class="theme" type="button" aria-label="Light or dark colours" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg></button>
   </div>
 </header>
-<main class="frame">
-<div class="page-head">
-  <p class="eyebrow">Conformance</p>
-  <h1>G.8032 (03/2020) conformance — single ring</h1>
-  <p class="lead">For each clause: where it is implemented and which tests exercise it. "Out of scope" items belong to the interconnection (multi-ring / sub-ring) part of the Recommendation, which liberps does not implement. The continuity check that watches the ring links comes from two other Recommendations, G.8013/Y.1731 and G.8021. It has <a href="#continuity-check">a part of its own</a>.</p>
-</div>
-
-<section>
-<nav class="toc" aria-label="On this page"><a href="#clause-matrix">Clause matrix</a><a href="#continuity-check">Continuity check</a><a href="#interpretations">Interpretations</a><a href="#known-limitations">Known limitations</a></nav>
-<p class="read">Names of the test files in the tables:</p>
+<div class="shell">
+<nav class="side" aria-label="All pages"><h2>Start</h2><ul><li><a href="./">Home</a></li><li><a href="getting-started.html">Try it on a PC</a></li><li><a href="seven-steps.html">Integrate in 7 steps</a></li></ul><h2>Integrate</h2><ul><li><a href="integration.html">Integration guide</a></li><li><a href="offload.html">CCM in the ASIC</a></li><li><a href="hardware-lab.html">Simulator and lab</a></li><li><a href="api.html">C API</a></li></ul><h2>Use</h2><ul><li><a href="cli.html">Commands</a></li><li><a href="linux.html">Linux bridges</a></li></ul><h2>Inside</h2><ul><li><a href="architecture.html">Design</a></li><li><a href="conformance.html" aria-current="page">Conformance</a></li><li><a href="quality.html">Testing</a></li></ul></nav>
+<main id="content" class="doc">
+<details class="toc"><summary>On this page</summary><nav aria-label="On this page"><a class="l2" href="#clause-matrix">Clause matrix</a><a class="l2" href="#continuity-check">Continuity check</a><a class="l2" href="#interpretations">Interpretations</a><a class="l2" href="#known-limitations">Known limitations</a></nav></details>
+<header class="page-head">
+<p class="eyebrow">Inside</p>
+<h1>G.8032 (03/2020) conformance — single ring</h1>
+<p class="lead">For each clause: where it is implemented and which tests exercise it. "Out of scope" items belong to the interconnection (multi-ring / sub-ring) part of the Recommendation, which liberps does not implement. The continuity check that watches the ring links comes from two other Recommendations, G.8013/Y.1731 and G.8021. It has <a href="#continuity-check">a part of its own</a>.</p>
+</header>
+<p>Names of the test files in the tables:</p>
 <div class="tw"><table>
-<thead><tr><th>Name</th><th>File</th><th>What it tests</th></tr></thead>
+<thead><tr><th scope="col">Name</th><th scope="col">File</th><th scope="col">What it tests</th></tr></thead>
 <tbody>
 <tr><td>FSM, CORE, PDU, MGR</td><td class="wrap"><code>tests/unit/test_fsm.c</code>, <code>test_core.c</code>, <code>test_pdu.c</code>, <code>test_mgr.c</code></td><td class="wrap">the state machine row by row, the control process, the R-APS codec, several instances</td></tr>
 <tr><td>AUDIT, ROBUST, LOG</td><td class="wrap"><code>tests/unit/test_audit.c</code>, <code>test_robust.c</code>, <code>test_log.c</code></td><td class="wrap">findings of the reviews, failures of the hardware, messages and internal errors</td></tr>
@@ -61,13 +59,10 @@
 <tr><td>CHAOS</td><td><code>tests/chaos/test_chaos.c</code></td><td class="wrap">random rings, faults and hardware failures; no loop at any time</td></tr>
 <tr><td>FUZZ</td><td><code>tests/fuzz/</code></td><td class="wrap">decoders, receive path, commands, runtime, simulator</td></tr>
 </tbody></table></div>
-<p class="read">The files that test the runtime, the commands and the platforms do not belong to a clause of the standard: <a href="quality.html#where-the-tests-are">Testing</a> lists them.</p>
-</section>
-
-<section id="clause-matrix">
-<header><h2>Clause matrix</h2></header>
+<p>The files that test the runtime, the commands and the platforms do not belong to a clause of the standard: <a href="quality.html#where-the-tests-are">Testing</a> lists them.</p>
+<h2 id="clause-matrix">Clause matrix<a class="anchor" href="#clause-matrix" aria-label="Link to: Clause matrix">#</a></h2>
 <div class="tw"><table>
-<thead><tr><th>Clause</th><th>Requirement</th><th>Implementation</th><th>Tests</th></tr></thead>
+<thead><tr><th scope="col">Clause</th><th scope="col">Requirement</th><th scope="col">Implementation</th><th scope="col">Tests</th></tr></thead>
 <tbody>
 <tr><td>7.1</td><td class="wrap">SF / OK per ring link, monitoring method agnostic</td><td class="wrap"><code>erps_set_signal_fail</code> (erps.c); link state, continuity check or the NOS (runtime)</td><td>CORE, APP3, CCRING</td></tr>
 <tr><td>7.3</td><td class="wrap">&lt; 50 ms switching (no congestion, &lt; 16 nodes, &lt; 1200 km)</td><td class="wrap">Immediate Tx on change, 3-message burst at 3.33 ms, row actions synchronous with input</td><td class="wrap">sim timestamps (APP3: protection completes within ~1 ms of SF in the sim)</td></tr>
@@ -104,13 +99,10 @@
 <tr><td>App. IV</td><td class="wrap">timers, guard against outdated R-APS</td><td>—</td><td>MISC guard race, CHAOS</td></tr>
 <tr><td>App. VIII</td><td class="wrap">flush optimisation; Table VIII.1 row 1 (WTB at start-up)</td><td class="wrap">flush optimisation <strong>not implemented</strong> (non-normative); row 1 variant available as <code>init_wtb</code></td><td class="wrap"><code>review_cold_start_wtr_vs_init_wtb</code>, CHAOS</td></tr>
 </tbody></table></div>
-</section>
-
-<section id="continuity-check">
-<header><h2>Continuity check</h2></header>
-<p class="read">liberps implements the part of G.8013 (ETH-CC) and G.8021 that a ring link needs: one MEP at each end of the link, and one peer for each MEP. The defects below have their names in the show commands.</p>
+<h2 id="continuity-check">Continuity check<a class="anchor" href="#continuity-check" aria-label="Link to: Continuity check">#</a></h2>
+<p>liberps implements the part of G.8013 (ETH-CC) and G.8021 that a ring link needs: one MEP at each end of the link, and one peer for each MEP. The defects below have their names in the show commands.</p>
 <div class="tw"><table>
-<thead><tr><th>Source</th><th>Requirement</th><th>Implementation</th><th>Tests</th></tr></thead>
+<thead><tr><th scope="col">Source</th><th scope="col">Requirement</th><th scope="col">Implementation</th><th scope="col">Tests</th></tr></thead>
 <tbody>
 <tr><td>G.8013 §7.1</td><td class="wrap">seven transmission periods, 3.33 ms to 10 min; both ends the same</td><td><code>erps_cc_interval_t</code> (erps_cc.h)</td><td>CC <code>cc_names</code>, <code>cc_transmission</code></td></tr>
 <tr><td>G.8013 §9.2</td><td class="wrap">CCM PDU: OpCode 1, Version 0, RDI and period in Flags, TLV offset 70, MEP ID, MEG ID, zero counters, End TLV</td><td>ccm_pdu.c <code>erpsi_ccm_encode</code></td><td class="wrap">CC <code>cc_frame_golden</code>; CCRING and the Linux kernel decode it too</td></tr>
@@ -124,8 +116,8 @@
 <tr><td>G.8021, aTSF</td><td class="wrap">signal fail: dLOC, dUNL, dMMG or dUNM</td><td><code>ERPS_CC_SF_MASK</code></td><td>CC, RTCC, CCRING</td></tr>
 <tr><td>G.8032 §7.1</td><td class="wrap">the ring reacts in the same way, wherever the continuity check runs</td><td>rt/cc.c</td><td class="wrap">CCRING: software, hardware and mixed rings do the same things at the same times</td></tr>
 </tbody></table></div>
-<p class="read">Choices in this part:</p>
-<ol class="plain read">
+<p>Choices in this part:</p>
+<ol>
 <li><strong>RDI does not switch the ring.</strong> It is shown and counted. The peer that sends it has a signal fail itself and says so by R-APS(SF), which opens the RPL.</li>
 <li><strong>A wrong period is no signal fail of its own,</strong> but such CCM do not count as CCM of the peer, so after 3.5 periods the session reports a loss as well. A wrong priority changes nothing: those CCM count.</li>
 <li><strong>RDI is sent for every reason</strong> for which the port is failed, also for a link that is down or a failure reported by the NOS, so that the other end can show it.</li>
@@ -133,25 +125,22 @@
 <li><strong>A second look before a loss.</strong> If the thread itself was held up for more than half a period, it waits one more period before it declares a loss: the frames may have been held up too. On a system that keeps up this never happens.</li>
 <li><strong>A new session has some time to start.</strong> Until the first CCM, or for 3.5 periods, the state is <code>pending</code>, and nothing changes for the ring. In hardware this time is at least one second. A session that says nothing until then has failed.</li>
 </ol>
-<p class="read">Not implemented: on-demand and performance functions (loopback, link trace, delay, frame loss), AIS and LCK, more than one peer for a MEP, and MIPs.</p>
-</section>
-
-<section id="interpretations">
-<header><h2>Interpretations</h2></header>
-<p class="read">The Recommendation leaves these points open. Each choice and its reason (also in <a href="https://github.com/harshithsunku/liberps/blob/main/docs/spec/NOTES.md">the notes</a>, section 10):</p>
-<ol class="plain read">
+<p>Not implemented: on-demand and performance functions (loopback, link trace, delay, frame loss), AIS and LCK, more than one peer for a MEP, and MIPs.</p>
+<h2 id="interpretations">Interpretations<a class="anchor" href="#interpretations" aria-label="Link to: Interpretations">#</a></h2>
+<p>The Recommendation leaves these points open. Each choice and its reason (also in <a href="https://github.com/harshithsunku/liberps/blob/main/docs/spec/NOTES.md">the notes</a>, section 10):</p>
+<ol>
 <li><strong>When the state machine runs.</strong> It runs for every local event and for every R-APS that passes the validity check and the guard timer and outranks the persistent local requests. A persistent local request (latched FS/MS, SF, WTR/WTB running) that outranks a received R-APS, and has already been signalled, does not re-run its row. Re-running row 19 on every received R-APS(SF) would turn a stable (SF) into (SF,DNF), which contradicts Appendix III. The R-APS is counted as <code>rx_suppressed</code>.</li>
 <li><strong>Command latches.</strong> FS/MS are latched while the node is in state D/C and are forgotten when it leaves (§10.1.9). An MS that would hit a no-action row (23/37/51) is rejected with a notification rather than latched.</li>
 <li><strong>Re-evaluation.</strong> Persistent requests are re-evaluated after every state change. For example, an SF ignored in state D becomes the top request after Clear (row 44 → row 61).</li>
 <li><strong>Dual SF.</strong> Two failed ports are one "failed ring port" set.</li>
 <li><strong>BPR.</strong> BPR is the port the row is about if that port is blocked; otherwise the single blocked port; otherwise 0.</li>
 <li><strong>Tx Version</strong> follows <code>compatible_version</code>: 0x00 for 1, 0x01 for 2. <code>tx_version</code> overrides it.
-<ul class="plain read">
+<ul>
 <li>§10.3 says this edition transmits 0x01. The compatibility MI exists so that 2008-only nodes, which send and expect version 0, can share the ring. Set <code>tx_version = 1</code> to follow §10.3 literally.</li>
 </ul></li>
 <li><strong>Receive leniency.</strong> Any Version is accepted, Flags and the reserved fields are ignored, and TLV offset ≥ 32 is accepted. An End TLV is not required: only the 32 octets of R-APS information are read. This keeps forward-compatibility, as G.8013 asks of receivers.</li>
 <li><strong>Clear at the RPL owner</strong> without a local command is rejected in states C/D, and otherwise while a received R-APS(MS) or R-APS(FS) is the top request. In Pending it is always accepted.
-<ul class="plain read">
+<ul>
 <li>States C/D exist only while an MS/FS is in effect. Otherwise a periodic R-APS(SF) on no-op row 49 would make Clear "valid", row 44 would leave the owner Pending without WTB, and the ring would never revert.</li>
 <li>Pending means that no MS/FS is in effect any more, even if one was the last request received. Two manual switches issued at the same time cancel each other (row 36) and leave a non-revertive ring in Pending. Only a Clear at the owner ends that, so refusing it would leave the ring there for good.</li>
 <li>The chaos test found both cases.</li>
@@ -159,42 +148,49 @@
 <li><strong>Software R-APS forwarding</strong> forwards like a hardware R-APS_FF: independently of the local validity check, subject to MEG-level filtering (MEL ≥ ring MEL) and to channel blocking. Own frames are never forwarded. A frame that arrives at a blocked port and opens it, usually R-APS(NR,RB), is forwarded after that, as if it had arrived a moment later. Otherwise each node with a blocked port would stop one such frame, and after several failures at once the next node would wait 5 s for the next one. No other node can tell the difference.</li>
 <li><strong>Fail-safe dataplane.</strong> Until the platform confirms every block the state machine asked for, no other port is opened and no new R-APS information is transmitted. A failed block is retried every 100 ms. Opening the other port, or advertising (NR,RB) or (SF) so that a peer opens one, could close a loop. The FDB is flushed again after a late port change. The table assumes that port actions always succeed, so this is an addition to it.</li>
 <li><strong>FOP-TO is off by default.</strong>
-<ul class="plain read">
+<ul>
 <li>With an RPL neighbour configured, the owner's (NR,RB) is stopped at both RPL ends, so in Idle the ports facing the RPL legitimately receive nothing.</li>
 <li>§10.4 excludes "when both ends are RB", but the detailed rule is in G.8021.</li>
 <li>When enabled, FOP-TO is suppressed for SF ports and for the RPL port of the owner/neighbour in Idle.</li>
 </ul></li>
 <li><strong>Restart (row 1)</strong> stops the guard timer, per the table. A node must therefore stay down longer than the ring's R-APS propagation time before restarting, as any real reboot does. The simulator and chaos test model this.</li>
 <li><strong>Row 71 applies to every node in Pending</strong>, including the RPL owner and neighbour. The table gives row 71 no role condition, unlike row 15, and Appendix III scenario C step E has the owner unblock on a higher node ID.
-<ul class="plain read">
+<ul>
 <li>The node with the highest node ID therefore keeps the only block. A second independent review proposed restricting row 71 to non-RPL nodes. That would keep the owner's RPL block <em>and</em> the highest node's block, which segments the ring. The literal row is kept and pinned by <code>tests/scenario/test_review.c</code>.</li>
 </ul></li>
 <li><strong>Cold start.</strong> Row 1 starts WTR at a revertive owner.
-<ul class="plain read">
+<ul>
 <li>On a ring powered up together, the owner's RPL block plus the init block of the highest-ID node can split the ring for the whole WTR (5 min by default). This happens when that node is not the owner.</li>
 <li><code>init_wtb</code> (CLI <code>init-timer wtb</code>) starts WTB instead, as in Appendix VIII Table VIII.1 row 1, so convergence takes guard + 5 s. It is off by default, to stay with normative Table 10-2.</li>
 <li>A single node rebooting in a running ring is unaffected.</li>
 </ul></li>
 <li><strong>Clear at the owner in Idle or Protection</strong> is accepted and runs no-action rows 2 / 16. Those rows exist for exactly this input (§10.1.9 b).</li>
 </ol>
-</section>
-
-<section id="known-limitations">
-<header><h2>Known limitations</h2></header>
-<ul class="plain read">
+<h2 id="known-limitations">Known limitations<a class="anchor" href="#known-limitations" aria-label="Link to: Known limitations">#</a></h2>
+<ul>
 <li>Sub-rings and interconnection (§9.7, §10.1.11, §10.1.12, sub-ring R-APS block logic) are not implemented.</li>
 <li>Appendix VIII flush optimisation is not implemented (non-normative); only its row 1 start-up timer is offered, as <code>init_wtb</code>.</li>
 <li>FOP-TO approximates G.8021's dFOP-TO (see interpretation 11).</li>
 <li>Performance (§7.3, &lt; 50 ms) depends on the platform's SF detection, CPU trap latency and timer resolution. The library's processing is synchronous and O(1) per input.</li>
 </ul>
-</section>
+<p class="edit"><a href="https://github.com/harshithsunku/liberps/edit/main/docs/CONFORMANCE.md">Edit this page</a> · <a href="https://github.com/harshithsunku/liberps/issues/new/choose">Report a problem</a></p>
+<nav class="neighbours" aria-label="Previous and next page"><a class="prev" href="architecture.html"><span>Previous</span>Design</a><a class="next" href="quality.html"><span>Next</span>Testing</a></nav>
 </main>
+<nav class="onpage" aria-label="Sections of this page"><h2>On this page</h2><a class="l2" href="#clause-matrix">Clause matrix</a><a class="l2" href="#continuity-check">Continuity check</a><a class="l2" href="#interpretations">Interpretations</a><a class="l2" href="#known-limitations">Known limitations</a></nav>
+</div>
 <footer class="site">
-  <div class="frame">
-    <span>liberps · Apache-2.0 · <a href="https://github.com/harshithsunku/liberps">source on GitHub</a></span>
-    <span>G.8032/Y.1344 is © ITU. These pages are original documentation of this implementation.</span>
+  <div>
+    <p><strong>liberps</strong> 0.2.0 · © 2026 harshithsunku and liberps contributors · <a href="https://github.com/harshithsunku/liberps/blob/main/LICENSE">Apache-2.0</a></p>
+    <p>ITU-T G.8032 is © ITU. These pages are original documentation of this implementation.</p>
   </div>
+  <nav aria-label="Project">
+    <a href="https://github.com/harshithsunku/liberps">Source</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/CHANGELOG.md">Changes</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/CONTRIBUTING.md">Contribute</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/SECURITY.md">Security</a>
+    <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
+  </nav>
 </footer>
-<script src="assets/docs.js"></script>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?16a722b4" defer></script>
 </body>
 </html>
