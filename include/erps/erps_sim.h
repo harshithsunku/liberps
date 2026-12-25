@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * liberps ring simulator: N ERP instances wired as a ring, driven by a discrete-event virtual
@@ -46,6 +47,8 @@ typedef struct {
     bool neighbour;              /**< configure the RPL neighbour (node 0); default true */
     erps_config_t node_template; /**< per-node defaults (relaxed timers etc.); node_id/role/
                                       rpl_port/ports are filled in per node */
+    double platform_fail;        /**< probability 0..1 that a port-state, flush or Tx call fails
+                                      like a refusing ASIC; default 0 */
 } erps_sim_cfg_t;
 
 /** Fill defaults: 4 nodes, revertive, spec timers, owner = node 3, neighbour = node 0. */
@@ -70,6 +73,8 @@ ERPS_API void erps_sim_run_for(erps_sim_t *sim, erps_time_t dt);
 
 /** Link control; @p link is 0..N-1. */
 ERPS_API void erps_sim_link_set(erps_sim_t *sim, unsigned link, erps_sim_dir_t dir, bool up);
+/** Change erps_sim_cfg_t.platform_fail while running (0 = hardware works again). */
+ERPS_API void erps_sim_set_platform_fail(erps_sim_t *sim, double probability);
 ERPS_API bool erps_sim_link_up(const erps_sim_t *sim, unsigned link, erps_sim_dir_t dir);
 
 /**

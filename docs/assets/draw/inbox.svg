@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-22 -48 807 368" width="807" height="368" role="img" aria-labelledby="t d">
+<title id="t">How events reach the ERPS thread</title>
+<desc id="d">Calls from other threads leave something behind one short mutex and go on: frames in a queue, link and continuity check events as the present state, commands as a waiting call. The ERPS thread takes them in the order of their time.</desc>
+<style>svg{--paper:#f4f6f8;--ink:#15212c;--muted:#566776;--rule:#c3ced7;--link:#2d5f88;--block:#b86e00;--amber:#8a5300;--fail:#c0392b;--ok:#2c7a4b;--ground:#e3e9ee;--edge:#8fa0ae;--shade:#15212c;--nos-t:#ffffff;--nos-l:#e0e7ed;--nos-r:#cdd7df;--nos-i:#15212c;--lib-t:#8dbbe2;--lib-l:#3a72a1;--lib-r:#2a587f;--lib-i:#ffffff;--you-t:#9fd6b5;--you-l:#2f8052;--you-r:#23653f;--you-i:#ffffff;--chip-t:#4b5c6b;--chip-l:#33414e;--chip-r:#26313b;--chip-i:#ffffff;--stop-t:#f2b65a;--stop-l:#d38510;--stop-r:#b86e00;--stop-i:#ffffff;}@media (prefers-color-scheme:dark){svg{--paper:#0f161d;--ink:#e2e8ee;--muted:#93a3b2;--rule:#33424f;--link:#74a9d8;--block:#e8a23c;--amber:#e8a23c;--fail:#ec6b5d;--ok:#63c08b;--ground:#17222c;--edge:#50626f;--shade:#000000;--nos-t:#3a4a58;--nos-l:#273541;--nos-r:#1e2a34;--nos-i:#e2e8ee;--lib-t:#6fa6d6;--lib-l:#2f638f;--lib-r:#234d70;--lib-i:#ffffff;--you-t:#6cc492;--you-l:#2a7449;--you-r:#1f5a38;--you-i:#ffffff;--chip-t:#5c6f7f;--chip-l:#3f4f5c;--chip-r:#303d48;--chip-i:#ffffff;--stop-t:#ffd089;--stop-l:#e8a23c;--stop-r:#c17f1f;--stop-i:#15212c;}}
+.d-nos-t{fill:var(--nos-t)}.d-nos-i{fill:var(--nos-i)}.d-nos-l{fill:var(--nos-l)}.d-nos-r{fill:var(--nos-r)}.d-lib-t{fill:var(--lib-t)}.d-lib-i{fill:var(--lib-i)}.d-lib-l{fill:var(--lib-l)}.d-lib-r{fill:var(--lib-r)}.d-you-t{fill:var(--you-t)}.d-you-i{fill:var(--you-i)}.d-you-l{fill:var(--you-l)}.d-you-r{fill:var(--you-r)}.d-chip-t{fill:var(--chip-t)}.d-chip-i{fill:var(--chip-i)}.d-chip-l{fill:var(--chip-l)}.d-chip-r{fill:var(--chip-r)}.d-stop-t{fill:var(--stop-t)}.d-stop-i{fill:var(--stop-i)}.d-stop-l{fill:var(--stop-l)}.d-stop-r{fill:var(--stop-r)}
+.d-e{stroke:var(--edge);stroke-width:.8;stroke-linejoin:round}
+.d-g{fill:var(--ground)}
+.d-s{fill:var(--shade);opacity:.13}
+.d-glass{fill:var(--link);fill-opacity:.07;stroke:var(--link);stroke-opacity:.55;stroke-width:1.2;stroke-dasharray:5 4;stroke-linejoin:round}
+.d-cable-o{fill:none;stroke:var(--shade);stroke-opacity:.28;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+.d-cable{fill:none;stroke:var(--link);stroke-width:4.4;stroke-linecap:round;stroke-linejoin:round}
+.d-cable-f{fill:none;stroke:var(--fail);stroke-width:4;stroke-dasharray:7 8;stroke-linecap:round}
+.d-thin{fill:none;stroke:var(--muted);stroke-width:1.3}
+.d-dash{stroke-dasharray:4 4}
+.d-arrow{fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linejoin:round}
+.d-tip{fill:var(--ink)}
+.d-link{fill:var(--link)}.d-ok{fill:var(--ok)}.d-fail{fill:var(--fail)}.d-block{fill:var(--block)}.d-amber{fill:var(--amber)}.d-paper{fill:var(--paper)}
+.d-muted{fill:var(--muted)}.d-ink{fill:var(--ink)}
+.d-l-link{stroke:var(--link)}.d-l-ok{stroke:var(--ok)}.d-l-fail{stroke:var(--fail)}.d-l-block{stroke:var(--block)}
+.d-frames{fill:none;stroke-width:7;stroke-linecap:round;stroke-dasharray:.1 34;animation:d-go 1.1s linear infinite}
+.d-back{animation-direction:reverse}
+.d-slow{animation-duration:2.2s}
+@keyframes d-go{from{stroke-dashoffset:34.1}to{stroke-dashoffset:0}}
+.d-card{fill:var(--paper);stroke:var(--rule);stroke-width:1.2}
+.d-t{font:400 14px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;fill:var(--ink)}
+.d-b{font:600 16px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;fill:var(--ink)}
+.d-m{font:400 13px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;fill:var(--muted)}
+.d-c{font:400 12.5px "Spline Sans Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;fill:var(--ink)}
+.d-f{font:600 15px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif}
+.d-n{font:700 17px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif}
+@media (prefers-reduced-motion:reduce){.d-frames{animation:none}}
+</style>
+<rect class="d-paper" x="-22" y="-48" width="807" height="368" rx="10"/>
+<text class="d-m" x="110" y="-12" text-anchor="middle">any thread</text>
+<text class="d-m" x="395" y="-12" text-anchor="middle">behind one short mutex</text>
+<text class="d-m" x="660" y="-12" text-anchor="middle">one at a time, no lock held</text>
+<rect class="d-card" x="0" y="0" width="220" height="50" rx="6"/>
+<text class="d-b" x="110" y="21.5" text-anchor="middle">R-APS</text>
+<text class="d-c" x="110" y="38.5" text-anchor="middle">erps_rt_rx</text>
+<rect class="d-card" x="268" y="0" width="254" height="50" rx="6"/>
+<text class="d-b" x="395" y="21.5" text-anchor="middle">queue of fixed size</text>
+<text class="d-m" x="395" y="38.5" text-anchor="middle">full: dropped and counted</text>
+<path class="d-arrow" d="M221 25L258 25"/>
+<path class="d-tip" d="M267 25L258 29.6L258 20.4Z"/>
+<path class="d-arrow" d="M523 25L546 25"/>
+<rect class="d-card" x="0" y="62" width="220" height="50" rx="6"/>
+<text class="d-b" x="110" y="83.5" text-anchor="middle">Link, signal fail</text>
+<text class="d-c" x="110" y="100.5" text-anchor="middle">erps_rt_link  erps_rt_sf</text>
+<rect class="d-card" x="268" y="62" width="254" height="50" rx="6"/>
+<text class="d-b" x="395" y="83.5" text-anchor="middle">present state of each port</text>
+<text class="d-m" x="395" y="100.5" text-anchor="middle">and if it was down in between</text>
+<path class="d-arrow" d="M221 87L258 87"/>
+<path class="d-tip" d="M267 87L258 91.6L258 82.4Z"/>
+<path class="d-arrow" d="M523 87L546 87"/>
+<rect class="d-card" x="0" y="124" width="220" height="50" rx="6"/>
+<text class="d-b" x="110" y="145.5" text-anchor="middle">CCM events of the ASIC</text>
+<text class="d-c" x="110" y="162.5" text-anchor="middle">erps_rt_cc_event</text>
+<rect class="d-card" x="268" y="124" width="254" height="50" rx="6"/>
+<text class="d-b" x="395" y="145.5" text-anchor="middle">present state of each session</text>
+<text class="d-m" x="395" y="162.5" text-anchor="middle">and the same</text>
+<path class="d-arrow" d="M221 149L258 149"/>
+<path class="d-tip" d="M267 149L258 153.6L258 144.4Z"/>
+<path class="d-arrow" d="M523 149L546 149"/>
+<rect class="d-card" x="0" y="186" width="220" height="50" rx="6"/>
+<text class="d-b" x="110" y="207.5" text-anchor="middle">CCM frames</text>
+<text class="d-c" x="110" y="224.5" text-anchor="middle">erps_rt_rx</text>
+<rect class="d-card" x="268" y="186" width="254" height="50" rx="6"/>
+<text class="d-b" x="395" y="207.5" text-anchor="middle">looked at where they arrive</text>
+<text class="d-m" x="395" y="224.5" text-anchor="middle">only a change goes on</text>
+<path class="d-arrow" d="M221 211L258 211"/>
+<path class="d-tip" d="M267 211L258 215.6L258 206.4Z"/>
+<path class="d-arrow" d="M523 211L546 211"/>
+<rect class="d-card" x="0" y="248" width="220" height="50" rx="6"/>
+<text class="d-b" x="110" y="269.5" text-anchor="middle">Commands</text>
+<text class="d-c" x="110" y="286.5" text-anchor="middle">erps_rt_exec, ...</text>
+<rect class="d-card" x="268" y="248" width="254" height="50" rx="6"/>
+<text class="d-b" x="395" y="269.5" text-anchor="middle">list of waiting calls</text>
+<text class="d-m" x="395" y="286.5" text-anchor="middle">the caller sleeps until it is done</text>
+<path class="d-arrow" d="M221 273L258 273"/>
+<path class="d-tip" d="M267 273L258 277.6L258 268.4Z"/>
+<path class="d-arrow" d="M523 273L546 273"/>
+<path class="d-arrow" d="M546 25L546 273"/>
+<path class="d-arrow" d="M546 149L560 149"/>
+<path class="d-tip" d="M569 149L560 153.6L560 144.4Z"/>
+<rect class="d-card d-l-link" x="570" y="0" width="180" height="298" rx="8"/>
+<text class="d-b" x="660" y="60" text-anchor="middle">ERPS thread</text>
+<text class="d-t" x="660" y="94" text-anchor="middle">read the clock</text>
+<text class="d-t" x="660" y="128" text-anchor="middle">states, frames, timers,</text>
+<text class="d-t" x="660" y="146" text-anchor="middle">in the order of their time</text>
+<text class="d-t" x="660" y="184" text-anchor="middle">waiting calls</text>
+<text class="d-t" x="660" y="218" text-anchor="middle">your platform functions</text>
+<text class="d-t" x="660" y="252" text-anchor="middle">wait</text>
+</svg>

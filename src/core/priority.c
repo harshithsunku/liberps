@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Priority logic (§10.1.1), local priority logic (§10.1.9) and the command filtering part of
@@ -22,11 +23,9 @@
  */
 #include "erps_internal.h"
 
-#include <string.h>
-
-void erps__prio_persistent(const erps_t *e, erps_req_t *out)
+void erpsi_prio_persistent(const erps_t *e, erps_req_t *out)
 {
-    memset(out, 0, sizeof *out);
+    ERPS_PORT_MEMSET(out, 0, sizeof *out);
     out->type = ERPS_REQ_NONE;
     out->port = ERPS_PORT_NONE;
 
@@ -35,7 +34,7 @@ void erps__prio_persistent(const erps_t *e, erps_req_t *out)
         out->port = e->cmd_port;
         return;
     }
-    uint8_t sf = erps__sf_mask(e);
+    uint8_t sf = erpsi_sf_mask(e);
     if (sf && e->state != ERPS_STATE_FORCED_SWITCH) { /* Table 10-1 note a) */
         out->type = ERPS_REQ_LOCAL_SF;
         out->ports = sf;
@@ -62,7 +61,7 @@ void erps__prio_persistent(const erps_t *e, erps_req_t *out)
     }
 }
 
-bool erps__req_same(const erps_req_t *a, const erps_req_t *b)
+bool erpsi_req_same(const erps_req_t *a, const erps_req_t *b)
 {
     if (a->type != b->type)
         return false;
@@ -88,10 +87,10 @@ static void settle(erps_t *e)
     for (int i = 0; i < 8 && e->state_changed; i++) {
         e->state_changed = false;
         erps_req_t p;
-        erps__prio_persistent(e, &p);
-        if (p.type == ERPS_REQ_NONE || erps__req_same(&p, &e->top))
+        erpsi_prio_persistent(e, &p);
+        if (p.type == ERPS_REQ_NONE || erpsi_req_same(&p, &e->top))
             return;
-        erps__fsm_run(e, &p);
+        erpsi_fsm_run(e, &p);
     }
     e->state_changed = false;
 }
@@ -99,30 +98,32 @@ static void settle(erps_t *e)
 static void evaluate(erps_t *e, const erps_req_t *ev, bool is_raps)
 {
     erps_req_t p;
-    erps__prio_persistent(e, &p);
+    erpsi_prio_persistent(e, &p);
     e->state_changed = false;
 
     if (ev && ev->type > p.type) {
-        erps__fsm_run(e, ev);
-    } else if (p.type != ERPS_REQ_NONE && !erps__req_same(&p, &e->top)) {
-        erps__fsm_run(e, &p);
+        erpsi_fsm_run(e, ev);
+    } else if (p.type != ERPS_REQ_NONE && !erpsi_req_same(&p, &e->top)) {
+        erpsi_fsm_run(e, &p);
     } else if (ev) {
         if (is_raps)
             e->ctr.rx_suppressed++;
-        char b[96];
-        erps_req_format(ev, b, sizeof b);
-        erps__log(e, ERPS_LOG_TRACE, "%s outranked by %s: no state machine run", b,
-                  erps_req_type_str(p.type));
+        if (ERPS_TRC_ON(e, PRIO)) {
+            char b[96];
+            erps_req_format(ev, b, sizeof b);
+            ERPS_TRC(e, PRIO, "%s outranked by %s: no state machine run", b,
+                     erps_req_type_str(p.type));
+        }
     }
     settle(e);
 }
 
-void erps__prio_event(erps_t *e, const erps_req_t *ev)
+void erpsi_prio_event(erps_t *e, const erps_req_t *ev)
 {
     evaluate(e, ev, false);
 }
 
-void erps__prio_raps(erps_t *e, const erps_req_t *ev)
+void erpsi_prio_raps(erps_t *e, const erps_req_t *ev)
 {
     evaluate(e, ev, true);
 }
@@ -133,17 +134,17 @@ static void reject(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_reject_t wh
     if (out)
         *out = why;
     e->ctr.commands_rejected++;
-    erps__log(e, ERPS_LOG_NOTICE, "command %s%s%s rejected: %s", erps_cmd_str(cmd),
+    ERPS_LOG(e, NOTICE, PRIO, "command %s%s%s rejected: %s", erps_cmd_str(cmd),
               cmd == ERPS_CMD_CLEAR ? "" : " port ",
               cmd == ERPS_CMD_CLEAR ? "" : (port == ERPS_PORT0 ? "0" : "1"), erps_reject_str(why));
-    erps_event_t ev = { .type = ERPS_EV_CMD_REJECTED };
+    erps_event_t ev = erpsi_event(ERPS_EV_CMD_REJECTED);
     ev.u.reject.cmd = cmd;
     ev.u.reject.port = port;
     ev.u.reject.reason = why;
-    erps__notify(e, &ev);
+    erpsi_notify(e, &ev);
 }
 
-erps_err_t erps__prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_reject_t *why)
+erps_err_t erpsi_prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_reject_t *why)
 {
     if (why)
         *why = ERPS_REJECT_NONE;
@@ -155,11 +156,11 @@ erps_err_t erps__prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_
     }
 
     erps_req_t req;
-    memset(&req, 0, sizeof req);
+    ERPS_PORT_MEMSET(&req, 0, sizeof req);
     req.port = port;
 
     erps_req_t p;
-    erps__prio_persistent(e, &p);
+    erpsi_prio_persistent(e, &p);
 
     switch (cmd) {
     case ERPS_CMD_FORCED_SWITCH:
@@ -172,7 +173,7 @@ erps_err_t erps__prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_
             return ERPS_E_REJECTED;
         }
         req.type = ERPS_REQ_FS;
-        erps__log(e, ERPS_LOG_NOTICE, "forced switch on port %d", (int)port);
+        ERPS_LOG(e, NOTICE, PRIO, "forced switch on port %d", (int)port);
         evaluate(e, &req, false);
         if (e->state == ERPS_STATE_FORCED_SWITCH) {
             e->fs_active = true;
@@ -193,12 +194,12 @@ erps_err_t erps__prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_
         /* Rows 23/37/51 (MS in Protection / Manual switch / Forced switch) take no action:
          * an MS, FS or SF already exists in the ring (§10.2.3 rule 1). Reject with notice
          * instead of latching a command that would take effect much later. */
-        if (erps__fsm_row_is_noop(e->state, ERPS_REQ_MS)) {
+        if (erpsi_fsm_row_is_noop(e->state, ERPS_REQ_MS)) {
             reject(e, cmd, port, ERPS_REJECT_MS_IN_RING, why);
             return ERPS_E_REJECTED;
         }
         req.type = ERPS_REQ_MS;
-        erps__log(e, ERPS_LOG_NOTICE, "manual switch on port %d", (int)port);
+        ERPS_LOG(e, NOTICE, PRIO, "manual switch on port %d", (int)port);
         evaluate(e, &req, false);
         if (e->state == ERPS_STATE_MANUAL_SWITCH) {
             e->ms_active = true;
@@ -213,12 +214,16 @@ erps_err_t erps__prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_
          * an owner in C or D without a local command is treated as having R-APS(MS/FS) on top
          * even if a lower message (e.g. a periodic R-APS(SF), row 49) was the last one signalled.
          * Otherwise row 44/30 would move the owner to Pending with no WTB running (no port
-         * blocked) and nothing would ever revert the ring (found by the chaos test). */
+         * blocked) and nothing would ever revert the ring (found by the chaos test).
+         * Conversely, in Pending an R-APS(MS) on top is history: it was the one that cancelled
+         * our own MS (row 36), any later MS or FS would have moved the node to C or D. Clear is
+         * the only way back to Idle for a non-revertive ring, so it is accepted there. */
         bool local_cmd = e->fs_active || e->ms_active;
-        bool owner_ok = erps__is_owner(e) && e->top.type != ERPS_REQ_RAPS_FS &&
-                        e->top.type != ERPS_REQ_RAPS_MS &&
-                        e->state != ERPS_STATE_FORCED_SWITCH &&
-                        e->state != ERPS_STATE_MANUAL_SWITCH;
+        bool raps_switch_on_top = e->top.type == ERPS_REQ_RAPS_FS ||
+                                  e->top.type == ERPS_REQ_RAPS_MS;
+        bool owner_ok = erpsi_is_owner(e) && e->state != ERPS_STATE_FORCED_SWITCH &&
+                        e->state != ERPS_STATE_MANUAL_SWITCH &&
+                        (e->state == ERPS_STATE_PENDING || !raps_switch_on_top);
         if (!local_cmd && !owner_ok) {
             reject(e, cmd, port, ERPS_REJECT_CLEAR_NOT_APPLICABLE, why);
             return ERPS_E_REJECTED;
@@ -227,7 +232,7 @@ erps_err_t erps__prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_
         e->ms_active = false;
         req.type = ERPS_REQ_CLEAR;
         req.port = ERPS_PORT_NONE;
-        erps__log(e, ERPS_LOG_NOTICE, "clear");
+        ERPS_LOG(e, NOTICE, PRIO, "clear");
         evaluate(e, &req, false);
         return ERPS_OK;
     }

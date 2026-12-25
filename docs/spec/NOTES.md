@@ -275,7 +275,8 @@ off 36 : End TLV = 0
 7. **SW R-APS forwarding** (optional, for software dataplanes).
    - A frame is forwarded rx-port → other port only when neither port is blocked and the frame carries a foreign node
      ID.
-   - Forwarding happens before control processing, as a hardware R-APS_FF would do.
+   - Forwarding happens before control processing, as a hardware R-APS_FF would do. If that processing opens the
+     blocked port, the frame is forwarded after it.
 8. **Clear at the RPL owner** is not applicable while the owner is in Manual-switch or
    Forced-switch state without a local command.
    - These states exist only while an MS/FS is in effect in the ring. Treating it that way

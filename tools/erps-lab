@@ -1,0 +1,417 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
+# SPDX-License-Identifier: Apache-2.0
+"""A ring of erps-node processes on this computer, without root.
+
+  erps-lab start 4 --cc software     four nodes, continuity check by the library
+  erps-lab status                    states, blocked ports, links
+  erps-lab traffic 3                 test frames for 3 seconds: what was lost, what came twice
+  erps-lab cut 2                     pull out the cable of link 2
+  erps-lab cut 2 --silent            link 2 loses all frames, but both ends still show a link
+  erps-lab cut 2 --from 3            the same in one direction: what node 3 sends into it is lost
+  erps-lab heal 2                    repair it; without a number: all links
+  erps-lab kill 3                    node 3 loses its power;  "erps-lab boot 3" starts it again
+  erps-lab ctl 1 show erps           a command for node 1
+  erps-lab stop
+
+Link i is between port e of node i and port w of node i + 1, the last one between the last node and node 1.
+That one is the ring protection link; the last node is its owner.
+"""
+import argparse
+import contextlib
+import json
+import os
+import pathlib
+import random
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+COUNTERS = ("received", "lost", "duplicates", "late", "longest_lost", "longest_gap_us", "last_us")
+DEFAULT_DIR = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / f"erps-lab-{os.getuid()}"
+
+
+class LabError(Exception):
+    pass
+
+
+class Node:
+    """The control socket of a node: one command per line; the answer ends with RS, the result and a line end."""
+
+    def __init__(self, number, directory):
+        self.number = number
+        self.path = directory / f"{number}.sock"
+
+    def ctl(self, line, check=True):
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(10)
+            try:
+                s.connect(str(self.path))
+                s.sendall(line.encode() + b"\n")
+                answer = b""
+                while b"\x1e" not in answer or not answer.endswith(b"\n"):
+                    part = s.recv(65536)
+                    if not part:
+                        raise LabError(f"node {self.number} has closed the connection")
+                    answer += part
+            except OSError as e:
+                raise LabError(f"node {self.number}: {e}") from None
+        text, _, result = answer.decode().rpartition("\x1e")
+        if check and int(result) != 0:
+            raise LabError(f"node {self.number}: {line}: {text.strip()}")
+        return text if check else (int(result), text)
+
+    def json(self, line):
+        return json.loads(self.ctl(line + " json"))
+
+    def ring(self):
+        return self.json("show erps ring R1 status")["status"]
+
+
+class Lab:
+    def __init__(self, directory=DEFAULT_DIR):
+        self.dir = pathlib.Path(directory)
+        self.file = self.dir / "lab.json"
+        self.info = None
+
+    # ---- life ----------------------------------------------------------------------------------
+
+    def load(self):
+        try:
+            self.info = json.loads(self.file.read_text())
+        except FileNotFoundError:
+            raise LabError(f"no ring in {self.dir}: erps-lab start") from None
+        return self
+
+    @property
+    def size(self):
+        return self.info["nodes"]
+
+    @property
+    def nodes(self):
+        return [self.node(i) for i in range(1, self.size + 1)]
+
+    def node(self, number):
+        if not 1 <= number <= self.size:
+            raise LabError(f"there is no node {number}")
+        return Node(number, self.dir)
+
+    def ends(self, link):
+        """The node and port at both ends of a link."""
+        if not 1 <= link <= self.size:
+            raise LabError(f"there is no link {link}")
+        return (self.node(link), "e"), (self.node(link % self.size + 1), "w")
+
+    def start(self, nodes=4, cc="off", interval="10ms", wtr="1s", guard="50ms", vlan=10, base_port=None,
+              program="erps-node", hw_raps=False, capture=False):
+        """base_port: the nodes use this UDP port and the following; None: find some that are free."""
+        if not 2 <= nodes <= 99:
+            raise LabError("a ring has 2 to 99 nodes")
+        if self.file.exists():
+            raise LabError(f"there is a ring in {self.dir}: erps-lab stop")
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.info = {"nodes": nodes, "cc": cc, "interval": interval, "wtr": wtr, "guard": guard, "vlan": vlan,
+                     "program": program, "hw_raps": hw_raps, "capture": capture, "pids": {}}
+        for i in range(1, nodes + 1):
+            (self.dir / f"{i}.conf").write_text(self.config(i))
+        for attempt in range(20, -1, -1):
+            # below the ports that Linux gives to programs that do not ask for a certain one
+            self.info["base_port"] = base_port or random.randrange(10000, 32000)
+            try:
+                for i in range(1, nodes + 1):
+                    self.boot(i)
+                return self
+            except LabError as e:
+                self.stop()
+                if base_port or not attempt or "Address already in use" not in str(e):
+                    raise
+        return self
+
+    def mode(self, number):
+        """"mixed": each link has the library at one end and the ASIC at the other, except one if the number of
+        nodes is odd."""
+        cc = self.info["cc"]
+        return cc if cc != "mixed" else ("software", "hardware")[number % 2]
+
+    def config(self, i):
+        n, c = self.size, self.info
+        lines = [f"ring-id 1 raps-vid 100 port0 w port1 e protected-vlans {c['vlan']}", "relaxed-timers on",
+                 f"timers wtr {c['wtr']} guard {c['guard']}"]
+        if i == n:
+            lines.append("role owner rpl-port 1")
+        elif i == 1:
+            lines.append("role neighbour rpl-port 0")
+        if c["cc"] != "off":
+            for port, link, mep in ((0, (i - 2) % n + 1, 2), (1, i, 1)):
+                lines.append(f"continuity-check port {port} meg-id icc LINK{link} mep {mep} peer {3 - mep} "
+                             f"interval {c['interval']}")
+            lines.append(f"continuity-check mode {self.mode(i)}")
+        lines.append("enable")
+        return "".join(f"erps ring R1 {line}\n" for line in lines)
+
+    def boot(self, i):
+        node, c, n = self.node(i), self.info, self.size
+        if self.pid(i):
+            raise LabError(f"node {i} is running")
+        with contextlib.suppress(FileNotFoundError):
+            node.path.unlink()
+        base = c["base_port"] - 2 # node 1 has the first two
+        west, east = base + 2 * i, base + 2 * i + 1
+        west_peer, east_peer = base + 2 * ((i - 2) % n + 1) + 1, base + 2 * (i % n + 1)
+        command = [c["program"], f"w=udp:{west}:{west_peer}", f"e=udp:{east}:{east_peer}", "--mac",
+                   f"02:00:00:00:00:{i:02x}", "-c", str(self.dir / f"{i}.conf"), "-s", str(node.path)]
+        if self.mode(i) in ("hardware", "auto"):
+            command.append("--asic")
+        if c["hw_raps"]:
+            command.append("--hw-raps")
+        if c["capture"]:
+            command += ["--capture", str(self.dir / f"{i}.pcapng")]
+        with open(self.dir / f"{i}.log", "ab") as log:
+            process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                       start_new_session=True)
+        c["pids"][str(i)] = process.pid
+        self.file.write_text(json.dumps(c, indent=1))
+        end = time.monotonic() + 10
+        while True:
+            if process.poll() is not None:
+                text = (self.dir / f"{i}.log").read_text().strip().splitlines()
+                raise LabError(f"node {i} has ended: {' / '.join(text[-2:]) or 'no message'}")
+            with contextlib.suppress(LabError):
+                node.ctl("show version")
+                return
+            if time.monotonic() > end:
+                raise LabError(f"node {i} does not answer")
+            time.sleep(0.01)
+
+    def pid(self, i):
+        """Process ID of node i, or None. A process that has the number now but is not our node does not count."""
+        pid = self.info["pids"].get(str(i))
+        try:
+            running = str(self.dir / f"{i}.sock").encode() in pathlib.Path(f"/proc/{pid}/cmdline").read_bytes()
+        except OSError:
+            running = False
+        return pid if running else None
+
+    def end(self, i, how):
+        pid = self.pid(i)
+        if not pid:
+            return
+        os.kill(pid, how)
+        end = time.monotonic() + 10
+        while self.pid(i):
+            with contextlib.suppress(ChildProcessError):
+                os.waitpid(pid, os.WNOHANG)
+            if time.monotonic() > end:
+                raise LabError(f"node {i}, process {pid}, does not end")
+            time.sleep(0.005)
+
+    def kill(self, i):
+        self.node(i)
+        if not self.pid(i):
+            raise LabError(f"node {i} is not running")
+        self.end(i, signal.SIGKILL)
+
+    def stop(self):
+        """Afterwards no node is running, whatever happens. A node that had to be killed is an error."""
+        late = []
+        for i in range(1, self.size + 1):
+            try:
+                self.end(i, signal.SIGTERM)
+            except LabError as e:
+                late.append(str(e))
+                with contextlib.suppress(LabError): # on a very busy computer it can take longer
+                    self.end(i, signal.SIGKILL)
+        self.file.unlink(missing_ok=True) # start() has done this if it failed
+        if late:
+            raise LabError("; ".join(late) + ": killed")
+
+    # ---- links ------------------------------------------------------------------------------------
+
+    def cut(self, link, silent=False, sender=None):
+        if sender is not None:
+            for node, port in self.ends(link):
+                if node.number == sender:
+                    node.ctl(f"node port {port} loss 0 100")
+                    return
+            raise LabError(f"link {link} does not begin at node {sender}")
+        (a, port_a), (b, port_b) = self.ends(link)
+        if silent:
+            a.ctl(f"node port {port_a} loss 100 100")
+            b.ctl(f"node port {port_b} loss 100 100")
+        else:
+            a.ctl(f"node port {port_a} down")
+
+    def heal(self, link=None):
+        for i in [link] if link else range(1, self.size + 1):
+            for node, port in self.ends(i):
+                if self.pid(node.number):
+                    node.ctl(f"node port {port} loss 0 0")
+                    node.ctl(f"node port {port} up")
+
+    # ---- what happens -------------------------------------------------------------------------------
+
+    def rings(self):
+        """Status of the ring for each node, None for a node that is not running."""
+        return [n.ring() if self.pid(n.number) else None for n in self.nodes]
+
+    def idle(self):
+        """The ring is whole and blocked at both ends of the protection link, nowhere else."""
+        for i, r in enumerate(self.rings(), 1):
+            blocked = [p["blocked"] for p in r["ports"]] if r else None
+            if not r or r["state"] != "Idle" or blocked != [i == 1, i == self.size] or \
+                    any(p["sf"] or p["hw_pending"] for p in r["ports"]):
+                return False
+        return True
+
+    def wait(self, condition, seconds=10, what="the ring"):
+        end = time.monotonic() + seconds
+        while not condition():
+            if time.monotonic() > end:
+                raise LabError(f"{what}: not after {seconds} s\n{self.status()}")
+            time.sleep(0.02)
+
+    def status(self):
+        lines = []
+        for node in self.nodes:
+            i = node.number
+            if not self.pid(i):
+                lines.append(f"node {i:<3} not running")
+                continue
+            r, ports = node.ring(), node.json("show node")["ports"]
+            text = []
+            for p, link in zip(r["ports"], ports):
+                fault = "cable out" if link["cut"] else "no link" if not link["up"] else \
+                    f"losing {link['loss_rx']}/{link['loss_tx']} %" if link["loss_rx"] or link["loss_tx"] else ""
+                text.append(f"{link['name']}: {'blocked' if p['blocked'] else 'open':<8}"
+                            f"{'failed' if p['sf'] else '':<7}{fault:<16}")
+            lines.append(f"node {i:<3} {r['state']:<14} {'  '.join(text)}".rstrip())
+        return "\n".join(lines)
+
+    def traffic_start(self, senders, interval_ms=1):
+        for node in self.nodes:
+            if self.pid(node.number):
+                node.ctl("clear node")
+        for i in senders:
+            self.node(i).ctl(f"node traffic vlan {self.info['vlan']} interval {interval_ms}")
+
+    def traffic_stop(self, senders):
+        for i in senders:
+            if self.pid(i):
+                self.node(i).ctl("no node traffic")
+        time.sleep(0.05)
+
+    def traffic(self):
+        """What every node has received from every other: {(from, to): counters}. All zero if it was nothing."""
+        shown = {node.number: node.json("show node")["traffic"] for node in self.nodes if self.pid(node.number)}
+        result = {}
+        for b, t in shown.items():
+            for a, sender in shown.items():
+                if a != b and sender["sent"]:
+                    result[a, b] = dict.fromkeys(COUNTERS, 0)
+            for s in t["from"]:  # also from nodes that do not run any more
+                result[int(s["mac"].split(":")[-1], 16), b] = s
+        for (a, _), s in result.items():
+            s["sent"] = shown[a]["sent"] if a in shown else 0
+        return result
+
+
+# ---- command line --------------------------------------------------------------------------------------
+
+
+def report(traffic):
+    if not traffic:
+        return "no test frames received"
+    lines = []
+    for (a, b), t in sorted(traffic.items()):
+        if not t["received"]:
+            lines.append(f"node {a} to {b}: nothing of {t['sent']} frames has arrived")
+            continue
+        # a node notices a gap when the next frame comes
+        missing = t["sent"] - t["received"] - t["lost"]
+        lines.append(f"node {a} to {b}: received {t['received']}, lost {t['lost']}, twice {t['duplicates']}, longest "
+                     f"interruption {t['longest_lost']} frames, {t['longest_gap_us'] / 1000:.1f} ms" +
+                     (f", and {missing} more at the beginning or end" if missing > 0 else ""))
+    return "\n".join(lines)
+
+
+def main():
+    here = pathlib.Path(__file__).resolve().parent
+    builds = [p / "erps-node" for p in (here, *sorted((here.parent / "build").glob("*")))]
+    program = next((str(p) for p in builds if p.exists()), "erps-node")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--dir", default=DEFAULT_DIR, help="where the ring keeps its files (default %(default)s)")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="command")
+    p = commands.add_parser("start", help="start a ring")
+    p.add_argument("nodes", type=int, nargs="?", default=4)
+    p.add_argument("--cc", choices=["off", "software", "hardware", "auto", "mixed"], default="off",
+                   help="continuity check: by the library, by the ASIC (simulated), or one at each end of a link")
+    p.add_argument("--interval", default="10ms", help="of the CCM (default %(default)s)")
+    p.add_argument("--wtr", default="1s", help="wait-to-restore time (default %(default)s)")
+    p.add_argument("--guard", default="50ms", help="guard time (default %(default)s)")
+    p.add_argument("--vlan", type=int, default=10, help="protected VLAN (default %(default)s)")
+    p.add_argument("--hw-raps", action="store_true", help="the switches forward R-APS, not the library")
+    p.add_argument("--capture", action="store_true", help="write all frames to <dir>/<node>.pcapng for Wireshark")
+    p.add_argument("--base-port", type=int, help="first UDP port (default: some that are free)")
+    p.add_argument("--program", default=program, help="default %(default)s")
+    commands.add_parser("status", help="states, ports, links")
+    p = commands.add_parser("traffic", help="send test frames and report")
+    p.add_argument("seconds", type=float, nargs="?", default=1)
+    p.add_argument("--from", dest="sender", type=int, help="only from this node (default: from all)")
+    p = commands.add_parser("cut", help="break a link")
+    p.add_argument("link", type=int)
+    p.add_argument("--silent", action="store_true", help="lose all frames, but keep the link up")
+    p.add_argument("--from", dest="sender", type=int, help="lose only the frames that this node sends")
+    p = commands.add_parser("heal", help="repair a link, or all")
+    p.add_argument("link", type=int, nargs="?")
+    p = commands.add_parser("kill", help="switch a node off")
+    p.add_argument("node", type=int)
+    p = commands.add_parser("boot", help="switch it on again")
+    p.add_argument("node", type=int)
+    p = commands.add_parser("ctl", help="a command for a node, for example: ctl 1 show erps")
+    p.add_argument("node", type=int)
+    p.add_argument("words", nargs="+")
+    commands.add_parser("stop", help="end the ring")
+    a = parser.parse_args()
+
+    lab = Lab(a.dir)
+    if a.command == "start":
+        lab.start(a.nodes, a.cc, a.interval, a.wtr, a.guard, a.vlan, a.base_port, a.program, a.hw_raps, a.capture)
+        # a new ring waits for the wait-to-restore time before it is idle
+        end = time.monotonic() + 10
+        while not (idle := lab.idle()) and time.monotonic() < end:
+            time.sleep(0.05)
+        print(f"{a.nodes} nodes, {'the ring is idle' if idle else 'the ring is not idle yet'}; files in {lab.dir}")
+        return 0
+    lab.load()
+    if a.command == "status":
+        print(lab.status())
+    elif a.command == "traffic":
+        senders = [a.sender] if a.sender else [i for i in range(1, lab.size + 1) if lab.pid(i)]
+        lab.traffic_start(senders)
+        time.sleep(a.seconds)
+        lab.traffic_stop(senders)
+        print(report(lab.traffic()))
+    elif a.command == "cut":
+        lab.cut(a.link, a.silent, a.sender)
+    elif a.command == "heal":
+        lab.heal(a.link)
+    elif a.command == "kill":
+        lab.kill(a.node)
+    elif a.command == "boot":
+        lab.boot(a.node)
+    elif a.command == "ctl":
+        rc, text = lab.node(a.node).ctl(" ".join(a.words), check=False)
+        print(text, end="")
+        return 0 if rc == 0 else 1
+    elif a.command == "stop":
+        lab.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except LabError as e:
+        sys.exit(f"erps-lab: {e}")

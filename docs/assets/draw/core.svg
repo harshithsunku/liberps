@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-24 -22 904 556" width="904" height="556" role="img" aria-labelledby="t d">
+<title id="t">The way of an R-APS message through the core</title>
+<desc id="d">A frame is checked: VLAN, EtherType, address, level. It can be forwarded in software. Then the validity check. Valid messages go to the flush logic, and unless they come from this node or the guard timer runs, to the priority logic, together with the local signal fail and commands. The top request goes through Table 10-2, which blocks and opens ports, sends R-APS, starts timers and flushes.</desc>
+<style>svg{--paper:#f4f6f8;--ink:#15212c;--muted:#566776;--rule:#c3ced7;--link:#2d5f88;--block:#b86e00;--amber:#8a5300;--fail:#c0392b;--ok:#2c7a4b;--ground:#e3e9ee;--edge:#8fa0ae;--shade:#15212c;--nos-t:#ffffff;--nos-l:#e0e7ed;--nos-r:#cdd7df;--nos-i:#15212c;--lib-t:#8dbbe2;--lib-l:#3a72a1;--lib-r:#2a587f;--lib-i:#ffffff;--you-t:#9fd6b5;--you-l:#2f8052;--you-r:#23653f;--you-i:#ffffff;--chip-t:#4b5c6b;--chip-l:#33414e;--chip-r:#26313b;--chip-i:#ffffff;--stop-t:#f2b65a;--stop-l:#d38510;--stop-r:#b86e00;--stop-i:#ffffff;}@media (prefers-color-scheme:dark){svg{--paper:#0f161d;--ink:#e2e8ee;--muted:#93a3b2;--rule:#33424f;--link:#74a9d8;--block:#e8a23c;--amber:#e8a23c;--fail:#ec6b5d;--ok:#63c08b;--ground:#17222c;--edge:#50626f;--shade:#000000;--nos-t:#3a4a58;--nos-l:#273541;--nos-r:#1e2a34;--nos-i:#e2e8ee;--lib-t:#6fa6d6;--lib-l:#2f638f;--lib-r:#234d70;--lib-i:#ffffff;--you-t:#6cc492;--you-l:#2a7449;--you-r:#1f5a38;--you-i:#ffffff;--chip-t:#5c6f7f;--chip-l:#3f4f5c;--chip-r:#303d48;--chip-i:#ffffff;--stop-t:#ffd089;--stop-l:#e8a23c;--stop-r:#c17f1f;--stop-i:#15212c;}}
+.d-nos-t{fill:var(--nos-t)}.d-nos-i{fill:var(--nos-i)}.d-nos-l{fill:var(--nos-l)}.d-nos-r{fill:var(--nos-r)}.d-lib-t{fill:var(--lib-t)}.d-lib-i{fill:var(--lib-i)}.d-lib-l{fill:var(--lib-l)}.d-lib-r{fill:var(--lib-r)}.d-you-t{fill:var(--you-t)}.d-you-i{fill:var(--you-i)}.d-you-l{fill:var(--you-l)}.d-you-r{fill:var(--you-r)}.d-chip-t{fill:var(--chip-t)}.d-chip-i{fill:var(--chip-i)}.d-chip-l{fill:var(--chip-l)}.d-chip-r{fill:var(--chip-r)}.d-stop-t{fill:var(--stop-t)}.d-stop-i{fill:var(--stop-i)}.d-stop-l{fill:var(--stop-l)}.d-stop-r{fill:var(--stop-r)}
+.d-e{stroke:var(--edge);stroke-width:.8;stroke-linejoin:round}
+.d-g{fill:var(--ground)}
+.d-s{fill:var(--shade);opacity:.13}
+.d-glass{fill:var(--link);fill-opacity:.07;stroke:var(--link);stroke-opacity:.55;stroke-width:1.2;stroke-dasharray:5 4;stroke-linejoin:round}
+.d-cable-o{fill:none;stroke:var(--shade);stroke-opacity:.28;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+.d-cable{fill:none;stroke:var(--link);stroke-width:4.4;stroke-linecap:round;stroke-linejoin:round}
+.d-cable-f{fill:none;stroke:var(--fail);stroke-width:4;stroke-dasharray:7 8;stroke-linecap:round}
+.d-thin{fill:none;stroke:var(--muted);stroke-width:1.3}
+.d-dash{stroke-dasharray:4 4}
+.d-arrow{fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linejoin:round}
+.d-tip{fill:var(--ink)}
+.d-link{fill:var(--link)}.d-ok{fill:var(--ok)}.d-fail{fill:var(--fail)}.d-block{fill:var(--block)}.d-amber{fill:var(--amber)}.d-paper{fill:var(--paper)}
+.d-muted{fill:var(--muted)}.d-ink{fill:var(--ink)}
+.d-l-link{stroke:var(--link)}.d-l-ok{stroke:var(--ok)}.d-l-fail{stroke:var(--fail)}.d-l-block{stroke:var(--block)}
+.d-frames{fill:none;stroke-width:7;stroke-linecap:round;stroke-dasharray:.1 34;animation:d-go 1.1s linear infinite}
+.d-back{animation-direction:reverse}
+.d-slow{animation-duration:2.2s}
+@keyframes d-go{from{stroke-dashoffset:34.1}to{stroke-dashoffset:0}}
+.d-card{fill:var(--paper);stroke:var(--rule);stroke-width:1.2}
+.d-t{font:400 14px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;fill:var(--ink)}
+.d-b{font:600 16px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;fill:var(--ink)}
+.d-m{font:400 13px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;fill:var(--muted)}
+.d-c{font:400 12.5px "Spline Sans Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;fill:var(--ink)}
+.d-f{font:600 15px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif}
+.d-n{font:700 17px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif}
+@media (prefers-reduced-motion:reduce){.d-frames{animation:none}}
+</style>
+<rect class="d-paper" x="-24" y="-22" width="904" height="556" rx="10"/>
+<rect class="d-card" x="0" y="0" width="180" height="50" rx="6"/>
+<text class="d-c" x="90" y="21.5" text-anchor="middle">erps_rx_frame()</text>
+<text class="d-m" x="90" y="38.5" text-anchor="middle">VLAN, EtherType, address</text>
+<rect class="d-card" x="222" y="0" width="160" height="50" rx="6"/>
+<text class="d-b" x="302" y="21.5" text-anchor="middle">Level</text>
+<text class="d-m" x="302" y="38.5" text-anchor="middle">not below the ring MEL</text>
+<rect class="d-card" x="424" y="0" width="180" height="50" rx="6"/>
+<text class="d-b" x="514" y="21.5" text-anchor="middle">Validity check</text>
+<text class="d-m" x="514" y="38.5" text-anchor="middle">ring ID, opcode, request</text>
+<rect class="d-card" x="222" y="92" width="160" height="50" rx="6"/>
+<text class="d-b" x="302" y="113.5" text-anchor="middle">Forward it</text>
+<text class="d-m" x="302" y="130.5" text-anchor="middle">if the library has to</text>
+<rect class="d-card" x="424" y="92" width="180" height="50" rx="6"/>
+<text class="d-b" x="514" y="113.5" text-anchor="middle">Own node? Guard?</text>
+<text class="d-m" x="514" y="130.5" text-anchor="middle">then it is not used</text>
+<rect class="d-card" x="646" y="92" width="160" height="50" rx="6"/>
+<text class="d-b" x="726" y="113.5" text-anchor="middle">Flush logic</text>
+<text class="d-m" x="726" y="130.5" text-anchor="middle">(node ID, BPR) pairs</text>
+<path class="d-arrow" d="M181 25L212 25"/>
+<path class="d-tip" d="M221 25L212 29.6L212 20.4Z"/>
+<path class="d-arrow" d="M383 25L414 25"/>
+<path class="d-tip" d="M423 25L414 29.6L414 20.4Z"/>
+<path class="d-arrow" d="M302 51L302 82"/>
+<path class="d-tip" d="M302 91L297.4 82L306.6 82Z"/>
+<path class="d-arrow" d="M514 51L514 82"/>
+<path class="d-tip" d="M514 91L509.4 82L518.6 82Z"/>
+<path class="d-arrow" d="M605 25L726 25L726 82"/>
+<path class="d-tip" d="M726 91L721.4 82L730.6 82Z"/>
+<rect class="d-card" x="0" y="184" width="180" height="50" rx="6"/>
+<text class="d-b" x="90" y="205.5" text-anchor="middle">Signal fail</text>
+<text class="d-m" x="90" y="222.5" text-anchor="middle">hold-off timer</text>
+<rect class="d-card" x="0" y="252" width="180" height="50" rx="6"/>
+<text class="d-c" x="90" y="273.5" text-anchor="middle">erps_command()</text>
+<text class="d-m" x="90" y="290.5" text-anchor="middle">compatibility filter</text>
+<rect class="d-card" x="646" y="218" width="160" height="50" rx="6"/>
+<text class="d-b" x="726" y="239.5" text-anchor="middle">WTR, WTB</text>
+<text class="d-m" x="726" y="256.5" text-anchor="middle">running, expired</text>
+<rect class="d-card d-l-link" x="332" y="184" width="260" height="118" rx="8"/>
+<text class="d-b" x="462" y="232" text-anchor="middle">Priority logic</text>
+<text class="d-m" x="462" y="252" text-anchor="middle">Table 10-1: one top request</text>
+<path class="d-arrow" d="M181 209L322 209"/>
+<path class="d-tip" d="M331 209L322 213.6L322 204.4Z"/>
+<path class="d-arrow" d="M181 277L322 277"/>
+<path class="d-tip" d="M331 277L322 281.6L322 272.4Z"/>
+<path class="d-arrow" d="M514 143L514 174"/>
+<path class="d-tip" d="M514 183L509.4 174L518.6 174Z"/>
+<path class="d-arrow" d="M645 243L602 243"/>
+<path class="d-tip" d="M593 243L602 238.4L602 247.6Z"/>
+<rect class="d-card d-l-link" x="332" y="344" width="260" height="62" rx="8"/>
+<text class="d-b" x="462" y="372" text-anchor="middle">Request processing</text>
+<text class="d-m" x="462" y="391" text-anchor="middle">Table 10-2: one row</text>
+<path class="d-arrow" d="M462 303L462 334"/>
+<path class="d-tip" d="M462 343L457.4 334L466.6 334Z"/>
+<rect class="d-card" x="60" y="462" width="180" height="50" rx="6"/>
+<text class="d-b" x="150" y="483.5" text-anchor="middle">Ports</text>
+<text class="d-c" x="150" y="500.5" text-anchor="middle">set_port_state</text>
+<path class="d-arrow" d="M462 407L462 434L150 434L150 452"/>
+<path class="d-tip" d="M150 461L145.4 452L154.6 452Z"/>
+<rect class="d-card" x="266" y="462" width="180" height="50" rx="6"/>
+<text class="d-b" x="356" y="483.5" text-anchor="middle">Messages</text>
+<text class="d-c" x="356" y="500.5" text-anchor="middle">tx</text>
+<path class="d-arrow" d="M462 407L462 434L356 434L356 452"/>
+<path class="d-tip" d="M356 461L351.4 452L360.6 452Z"/>
+<rect class="d-card" x="472" y="462" width="180" height="50" rx="6"/>
+<text class="d-b" x="562" y="483.5" text-anchor="middle">Timers</text>
+<text class="d-m" x="562" y="500.5" text-anchor="middle">WTR, WTB, guard</text>
+<path class="d-arrow" d="M462 407L462 434L562 434L562 452"/>
+<path class="d-tip" d="M562 461L557.4 452L566.6 452Z"/>
+<rect class="d-card" x="678" y="462" width="180" height="50" rx="6"/>
+<text class="d-b" x="768" y="483.5" text-anchor="middle">Flush</text>
+<text class="d-c" x="768" y="500.5" text-anchor="middle">flush_fdb</text>
+<path class="d-arrow" d="M462 407L462 434L768 434L768 452"/>
+<path class="d-tip" d="M768 461L763.4 452L772.6 452Z"/>
+<path class="d-arrow" d="M807 117L846 117L846 440L786 440L786 452"/>
+<path class="d-tip" d="M786 461L781.4 452L790.6 452Z"/>
+</svg>

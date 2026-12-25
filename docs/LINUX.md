@@ -1,101 +1,129 @@
-# Linux deployment
+# Linux: erpsd
 
-`erpsd` is a foreground C11 daemon for one or more ERPS instances. It needs `CAP_NET_RAW` for
-the ring-port packet sockets and `CAP_NET_ADMIN` for bridge VLAN and FDB netlink operations.
-The control socket defaults to `/run/erpsd.sock` and is created with mode `0660`; set its
-directory and process group for your operators.
+`erpsd` runs rings on Linux bridges. It is a complete daemon and needs no code from you: a bridge, a configuration file,
+`erpsctl` to look at it. `erpsd` is also the reference for writing a platform: it uses only the public interface
+([lnx.c](../src/platform/linux/lnx.c)).
 
-## Dataplane setup
-
-Create a Linux bridge with `vlan_filtering=1`, enslave both ring netdevs, and add each protected
-VID as a **tagged** member on both ports. Put host ports in the relevant VLANs. Remove the
-default VLAN 1 from ring ports if it is not protected. Keep the R-APS VID off the bridge:
-`erpsd` receives and sends tagged R-APS directly on AF_PACKET sockets, while the core forwards
-R-APS in software. Use the same ring ID and R-APS VID on every node in a ring, and a distinct
-node ID for each node. Do not
-assign the same protected VID to two instances sharing a bridge port.
-
-Example for one node, with ring ports `ring0` and `ring1` on bridge `br0`:
+## Install
 
 ```sh
-ip link add name br0 type bridge vlan_filtering 1
-ip link set ring0 master br0
-ip link set ring1 master br0
-bridge vlan add dev ring0 vid 10
-bridge vlan add dev ring1 vid 10
-ip link set br0 up
-ip link set ring0 up
-ip link set ring1 up
+make && sudo make install PREFIX=/usr/local
+sudo cp /usr/local/share/doc/liberps/erpsd.conf /etc/erpsd.conf     # then edit it
+sudo systemctl daemon-reload && sudo systemctl enable --now erpsd
 ```
 
-The daemon requires both ports to have the same bridge master and confirms VLAN filtering over
-rtnetlink (`IFLA_BR_VLAN_FILTERING`). Sysfs is not used because it reflects the network
-namespace it was mounted in, which is wrong in containers. It uses the bridge
-master's MAC as the automatic node ID when it can identify the bridge from the most recently
-configured ring port; otherwise it takes the first non-loopback Ethernet MAC. Explicit `node-id`
-is recommended, especially when configuring several rings before enabling them.
+This installs `erpsd`, `erpsctl`, a systemd unit and a sample configuration. The unit gives the daemon the two capabilities that
+it needs, `CAP_NET_ADMIN` and `CAP_NET_RAW`, and nothing else. systemd waits until the configuration is in effect
+(`Type=notify`). A ring that cannot start is an error, and the daemon is started again.
 
-## Configuration and control
+## The bridge
 
-Save one CLI command per line in a configuration script:
+![ERPS on a Linux bridge](assets/draw/linux.svg)
 
-```text
-erps ring R1 ring-id 1 raps-vid 100 port0 ring0 port1 ring1
-erps ring R1 node-id 02:00:00:00:00:01
-erps ring R1 protected-vlans 10
-erps ring R1 role owner rpl-port 1
+```sh
+ip link add br0 type bridge vlan_filtering 1 vlan_default_pvid 0
+ip link set eth1 master br0
+ip link set eth2 master br0
+ip link set br0 up; ip link set eth1 up; ip link set eth2 up
+```
+
+- Both ring ports are in the same bridge, and it has `vlan_filtering 1`.
+- **Do not put the protected VLANs on the ring ports.** `erpsd` does it as soon as there can be no loop, and takes them away to
+  block a port. If someone else adds one to a blocked port, `erpsd` removes it and says so in the log.
+- **Do not put the R-APS VLAN into the bridge at all.** `erpsd` receives and forwards R-APS itself.
+- **No other VLAN on both ring ports, and no PVID.** The ring blocks only its protected VLANs, so any other VLAN that all nodes
+  forward is a loop. A new bridge port is in VLAN 1: avoid that with `vlan_default_pvid 0`, or remove it with `bridge vlan del dev
+  eth1 vid 1`. `continuity-check mode software` refuses ring ports with a PVID, because the bridge would forward the CCM.
+- Leave spanning tree off on this bridge (the default). It does not know about the ring.
+
+## Configure and run
+
+```
+erps ring R1 ring-id 1 raps-vid 100 port0 eth1 port1 eth2
+erps ring R1 protected-vlans 10,20-29
+erps ring R1 role owner rpl-port 0
 erps ring R1 enable
 ```
 
-On the RPL neighbour, configure `role neighbour` and its matching `rpl-port`; ordinary nodes
-omit the role line. Production timers use the defaults. For short lab tests only, use
-`erps ring R1 relaxed-timers on` and `erps ring R1 timers wtr 10s guard 100ms` before enabling.
-
-```sh
-build/gcc/erpsd -c /etc/erpsd.conf -s /run/erpsd.sock -l notice
-build/gcc/erpsctl -s /run/erpsd.sock show erps summary json
-build/gcc/erpsctl -s /run/erpsd.sock erps ring R1 force-switch port 0
-build/gcc/erpsctl -s /run/erpsd.sock    # interactive terminal or stdin script
+```
+$ erpsctl show erps
+Ring         ID   VID   Role          State          Port0              Port1              Top request
+R1           1    100   rpl-owner     Idle           eth1:B             eth2:F             WTR-expires
 ```
 
-`erpsd` logs to stderr with monotonic timestamps. SIGINT and SIGTERM stop it cleanly. By
-default, it removes protected VLAN membership from enabled ring ports on exit so an
-unprotected loop cannot remain forwarding. `-n` leaves the current memberships in place.
+All commands: [COMMANDS.md](COMMANDS.md). Options of the daemon:
 
-The control socket accepts multiple newline-terminated commands per connection. Replies are
-the command output followed by ASCII Record Separator, the decimal command result, and a
-newline. Requests are limited to 2048 bytes. Each client's pending output is capped at 128 KiB;
-larger replies are marked as truncated and return a nonzero result.
+| Option | |
+|---|---|
+| `-c`, `--config FILE` | commands to run at the start |
+| `-s`, `--socket PATH` | control socket (`/run/erpsd.sock`, mode 0660: use `erpsctl` as root, or give the group of the socket to your operators) |
+| `-l`, `--level LEVEL` | log level (`notice`). The log goes to stderr |
+| `-n`, `--keep-ports` | leave the ring ports as they are at the end |
+| `-t`, `--self-test PORT0,PORT1[,...]` | test this computer with one cable between two ports, then end. The ports must be in no VLAN that is in use: the cable would be a loop |
+
+**At the end** (SIGTERM, SIGINT) `erpsd` blocks the ring ports, so that nothing can loop while nobody watches. For a restart
+that traffic survives, use `-n` or `shutdown-action keep`: the ports stay as they are, and the new process takes over.
+
+**The node ID** is the MAC address of the bridge unless you set `node-id`.
+
+## Continuity check
+
+Without it, `erpsd` sees only failures that change the link state. `continuity-check mode auto` finds the others:
+
+| Mode | Who sends and checks CCM |
+|---|---|
+| `software` | `erpsd` |
+| `hardware` | the kernel: bridge CFM, since Linux 5.11, if it was built with `CONFIG_BRIDGE_CFM` |
+| `auto` | the kernel if it can, otherwise `erpsd` |
+
+**Which interval?** Begin with 100 ms. With 10 ms a loss is noticed after 35 ms, but a computer that is busy for that long looks
+like a broken link. `erpsd` needs real-time priority for it: there is a commented line in the systemd unit.
+
+What the kernel can and cannot do:
+
+- One session for each port, only without a VLAN tag. Other wishes: `software`, or `auto`.
+- It keeps every CFM frame of our level and below that arrives on this port, in all VLANs, and does not forward it. If others
+  use CFM through this bridge, stay with level 0, the default.
+- It does not say when a wrong CCM arrives (another MEG ID or MEP ID) as long as the right ones come too. `erpsd` in mode
+  `software` does.
+- If `erpsd` dies, the kernel stops sending after 10 s, so the neighbours notice. A new `erpsd` removes what the dead one has
+  left.
+- If another program has a CFM instance on the port, `hardware` refuses.
+
+## What happens when
+
+| Event | Result |
+|---|---|
+| A port is deleted, or taken out of the bridge | the port has failed, and counts as blocked: it forwards nothing |
+| It comes back into the bridge | `erpsd` gives it the right VLANs, then uses it |
+| An interface with the same name is created again | the rings on it start again with the new one |
+| Both ports move to another bridge | the same. If another ring still has one of them in the old bridge, the ring waits until that has moved too or is deleted |
+| Somebody switches off `vlan_filtering` | the bridge forwards everything then, also on blocked ports. `erpsd` cannot stop that; it writes the error `there may be a loop` |
+| A ring cannot start with the new interfaces | it stays enabled, `show erps` says why, and it is tried again every second |
+| The kernel drops link events under load | `erpsd` notices, says `lost link events`, and reads all states again |
+| Sending fails because the port is down or its queue is full | the frame is lost, as on a wire. Not an error |
 
 ## Limits
 
-This adapter supports a single ring per ERPS instance and Linux software bridges with VLAN
-filtering. It does not program switch hardware or protect unlisted VLANs. The R-APS VID must
-not be configured on the bridge. Bulk FDB deletion uses the Linux 6.0 API when available;
-older kernels fall back to a bounded FDB dump (up to 8192 matching dynamic entries per flush).
-The daemon's netlink operations are synchronous with a five-second timeout. During a large FDB
-flush the event loop can pause for that operation. Port configuration changes after enabling
-an instance require disabling and re-enabling it.
+- Linux bridges only. For a switch chip that the kernel does not drive, see [INTEGRATION.md](INTEGRATION.md). Bridges with
+  `switchdev` drivers were not tested.
+- To forget MAC addresses, `erpsd` asks the kernel once per VLAN and port, with many requests in one message. Kernels before
+  6.0 cannot do this: `erpsd` lists the addresses and deletes them one by one, at most 8192 at a time.
+- `erpsd` waits for answers of the kernel, at most 5 s.
+- The normal scheduler gives no guarantee for 50 ms. For products use an ASIC that forwards, and measure.
 
-A transmit on a ring port that is down (ENETDOWN, ENXIO, ENODEV) or momentarily out of buffers
-(ENOBUFS) counts as a frame lost on the wire, not as a platform error. R-APS is deliberately sent
-on both ports even when one has failed (G.8032 §10.1.3).
+## Tests
 
-FDB flushes are issued per ring port and protected VID. With thousands of protected VLANs a
-flush costs that many netlink requests.
+`make e2e` needs no root: each script builds its own network namespaces.
 
-## End-to-end test
+| Script | Tests |
+|---|---|
+| [ring4.sh](../tests/linux/ring4.sh) | four `erpsd` on four bridges: Idle, no storm, failure, recovery, end |
+| [node.sh](../tests/linux/node.sh) | one `erpsd` and a neighbour that is played: commands, VLAN tags, lost link events, vanishing interfaces, the sample configuration |
+| [cc.sh](../tests/linux/cc.sh) | continuity check: the kernel at one end, `erpsd` at the other; failures in one direction, a killed daemon |
+| [move.sh](../tests/linux/move.sh) | two rings whose ports move between bridges again and again |
+| [mixed.sh](../tests/linux/mixed.sh) | `erpsd` and two kinds of `erps-node` in one ring, with hosts that send traffic |
+| [hw.sh](../tests/linux/hw.sh) | `erps-hwtest` against our own nodes, and against a bridge without ERPS, which must fail |
+| [selftest.sh](../tests/linux/selftest.sh) | `erpsd --self-test` |
 
-`tests/linux/ring4.sh` needs no root. It re-executes itself in a user, network and mount
-namespace (`unshare -Urnm`) and remounts sysfs. It then builds four VLAN-filtering bridges joined
-by veth pairs into a ring, and runs one `erpsd` per bridge (D is the RPL owner, A the RPL
-neighbour). It checks, in order:
-
-1. Idle convergence, with VLAN 10 removed only at the RPL ends.
-2. Broadcasts cross the ring without a storm.
-3. A link failure leads to Protection with the RPL opened.
-4. Recovery leads, after WTR, back to Idle.
-5. No platform error occurred on any node.
-
-The kernel must allow unprivileged user namespaces, and the host must have `ip`, `bridge` and
-Python 3.
+They need `ip`, `bridge`, Python 3, and a kernel that allows user namespaces without root.

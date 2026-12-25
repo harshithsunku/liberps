@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
+# SPDX-License-Identifier: Apache-2.0
+name: Something does not work
+description: A fault in the library, the tools, the build or the documentation
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Can a stranger use the fault to crash a switch or to open a loop? Then please send a
+        [private report](https://github.com/harshithsunku/liberps/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How can we see it?
+      description: Commands, configuration, or a small program. For a failed random ring, its seed.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: How do you run liberps?
+      options:
+        - In my own NOS or program
+        - erpsd on Linux bridges
+        - The simulator or the lab
+        - I only build it
+        - I read the documentation
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: '"show version", or the commit'
+      placeholder: 0.2.0
+    validations:
+      required: true
+  - type: textarea
+    id: support
+    attributes:
+      label: show erps tech-support
+      description: >-
+        It prints the state, the history and the counters of all rings. It has names, VLANs and MAC addresses in it:
+        remove what must not be public.
+      render: text
+  - type: input
+    id: system
+    attributes:
+      label: Compiler, operating system, CPU
+      placeholder: gcc 13, Linux 6.8, arm64

@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
+# SPDX-License-Identifier: Apache-2.0
+name: codeql
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  c:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: c-cpp
+          build-mode: manual
+          queries: security-and-quality
+      - run: make -j$(nproc) lib apps
+      - uses: github/codeql-action/analyze@v3

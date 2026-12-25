@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Instance manager (demux, fan-out, polling) and remaining configuration validation branches. */
 #include "erps/erps_mgr.h"

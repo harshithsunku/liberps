@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -2 740 319" width="740" height="319" role="img" aria-labelledby="t d">
+<title id="t">A failure, step by step</title>
+<desc id="d">At 0 milliseconds a cable goes dead without a link-down event. After 3.5 intervals of 10 milliseconds without CCM the node reports a loss. It blocks its port, waits until the switch confirms that, and sends R-APS with signal fail. The owner opens the ring protection link, all nodes forget their addresses, and traffic goes the other way.</desc>
+<style>svg{--paper:#f4f6f8;--ink:#15212c;--muted:#566776;--rule:#c3ced7;--link:#2d5f88;--block:#b86e00;--amber:#8a5300;--fail:#c0392b;--ok:#2c7a4b;--ground:#e3e9ee;--edge:#8fa0ae;--shade:#15212c;--nos-t:#ffffff;--nos-l:#e0e7ed;--nos-r:#cdd7df;--nos-i:#15212c;--lib-t:#8dbbe2;--lib-l:#3a72a1;--lib-r:#2a587f;--lib-i:#ffffff;--you-t:#9fd6b5;--you-l:#2f8052;--you-r:#23653f;--you-i:#ffffff;--chip-t:#4b5c6b;--chip-l:#33414e;--chip-r:#26313b;--chip-i:#ffffff;--stop-t:#f2b65a;--stop-l:#d38510;--stop-r:#b86e00;--stop-i:#ffffff;}@media (prefers-color-scheme:dark){svg{--paper:#0f161d;--ink:#e2e8ee;--muted:#93a3b2;--rule:#33424f;--link:#74a9d8;--block:#e8a23c;--amber:#e8a23c;--fail:#ec6b5d;--ok:#63c08b;--ground:#17222c;--edge:#50626f;--shade:#000000;--nos-t:#3a4a58;--nos-l:#273541;--nos-r:#1e2a34;--nos-i:#e2e8ee;--lib-t:#6fa6d6;--lib-l:#2f638f;--lib-r:#234d70;--lib-i:#ffffff;--you-t:#6cc492;--you-l:#2a7449;--you-r:#1f5a38;--you-i:#ffffff;--chip-t:#5c6f7f;--chip-l:#3f4f5c;--chip-r:#303d48;--chip-i:#ffffff;--stop-t:#ffd089;--stop-l:#e8a23c;--stop-r:#c17f1f;--stop-i:#15212c;}}
+.d-nos-t{fill:var(--nos-t)}.d-nos-i{fill:var(--nos-i)}.d-nos-l{fill:var(--nos-l)}.d-nos-r{fill:var(--nos-r)}.d-lib-t{fill:var(--lib-t)}.d-lib-i{fill:var(--lib-i)}.d-lib-l{fill:var(--lib-l)}.d-lib-r{fill:var(--lib-r)}.d-you-t{fill:var(--you-t)}.d-you-i{fill:var(--you-i)}.d-you-l{fill:var(--you-l)}.d-you-r{fill:var(--you-r)}.d-chip-t{fill:var(--chip-t)}.d-chip-i{fill:var(--chip-i)}.d-chip-l{fill:var(--chip-l)}.d-chip-r{fill:var(--chip-r)}.d-stop-t{fill:var(--stop-t)}.d-stop-i{fill:var(--stop-i)}.d-stop-l{fill:var(--stop-l)}.d-stop-r{fill:var(--stop-r)}
+.d-e{stroke:var(--edge);stroke-width:.8;stroke-linejoin:round}
+.d-g{fill:var(--ground)}
+.d-s{fill:var(--shade);opacity:.13}
+.d-glass{fill:var(--link);fill-opacity:.07;stroke:var(--link);stroke-opacity:.55;stroke-width:1.2;stroke-dasharray:5 4;stroke-linejoin:round}
+.d-cable-o{fill:none;stroke:var(--shade);stroke-opacity:.28;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+.d-cable{fill:none;stroke:var(--link);stroke-width:4.4;stroke-linecap:round;stroke-linejoin:round}
+.d-cable-f{fill:none;stroke:var(--fail);stroke-width:4;stroke-dasharray:7 8;stroke-linecap:round}
+.d-thin{fill:none;stroke:var(--muted);stroke-width:1.3}
+.d-dash{stroke-dasharray:4 4}
+.d-arrow{fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linejoin:round}
+.d-tip{fill:var(--ink)}
+.d-link{fill:var(--link)}.d-ok{fill:var(--ok)}.d-fail{fill:var(--fail)}.d-block{fill:var(--block)}.d-amber{fill:var(--amber)}.d-paper{fill:var(--paper)}
+.d-muted{fill:var(--muted)}.d-ink{fill:var(--ink)}
+.d-l-link{stroke:var(--link)}.d-l-ok{stroke:var(--ok)}.d-l-fail{stroke:var(--fail)}.d-l-block{stroke:var(--block)}
+.d-frames{fill:none;stroke-width:7;stroke-linecap:round;stroke-dasharray:.1 34;animation:d-go 1.1s linear infinite}
+.d-back{animation-direction:reverse}
+.d-slow{animation-duration:2.2s}
+@keyframes d-go{from{stroke-dashoffset:34.1}to{stroke-dashoffset:0}}
+.d-card{fill:var(--paper);stroke:var(--rule);stroke-width:1.2}
+.d-t{font:400 14px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;fill:var(--ink)}
+.d-b{font:600 16px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;fill:var(--ink)}
+.d-m{font:400 13px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;fill:var(--muted)}
+.d-c{font:400 12.5px "Spline Sans Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;fill:var(--ink)}
+.d-f{font:600 15px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif}
+.d-n{font:700 17px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif}
+@media (prefers-reduced-motion:reduce){.d-frames{animation:none}}
+</style>
+<rect class="d-paper" x="-10" y="-2" width="740" height="319" rx="10"/>
+<text class="d-m" x="16" y="34">your traffic</text>
+<rect class="d-ok" x="16" y="46" width="24" height="26" rx="0"/>
+<rect class="d-fail" x="40" y="46" width="556.9" height="26" rx="0"/>
+<rect class="d-ok" x="596.9" y="46" width="106.1" height="26" rx="0"/>
+<text class="d-f d-paper" x="313" y="64" text-anchor="middle">lost</text>
+<text class="d-f d-paper" x="650" y="64" text-anchor="middle">other way</text>
+<path class="d-arrow" d="M16 150L698.7 150"/>
+<path class="d-tip" d="M707.7 150L698.7 154.6L698.7 145.4Z"/>
+<path class="d-thin" d="M40 145L40 155"/>
+<text class="d-m" x="40" y="172" text-anchor="middle">0 ms</text>
+<path class="d-thin" d="M196 145L196 155"/>
+<text class="d-m" x="196" y="172" text-anchor="middle">10 ms</text>
+<path class="d-thin" d="M352 145L352 155"/>
+<text class="d-m" x="352" y="172" text-anchor="middle">20 ms</text>
+<path class="d-thin" d="M508 145L508 155"/>
+<text class="d-m" x="508" y="172" text-anchor="middle">30 ms</text>
+<path class="d-thin" d="M664 145L664 155"/>
+<text class="d-m" x="664" y="172" text-anchor="middle">40 ms</text>
+<text class="d-m" x="46" y="136">last CCM</text>
+<circle class="d-ok" cx="40" cy="150" r="5"/>
+<text class="d-m" x="196" y="136" text-anchor="middle">no CCM</text>
+<circle class="d-fail" cx="196" cy="150" r="5"/>
+<text class="d-m" x="352" y="136" text-anchor="middle">no CCM</text>
+<circle class="d-fail" cx="352" cy="150" r="5"/>
+<text class="d-m" x="508" y="136" text-anchor="middle">no CCM</text>
+<circle class="d-fail" cx="508" cy="150" r="5"/>
+<circle class="d-block" cx="586" cy="150" r="5"/>
+<path class="d-thin" d="M586 155L586 196"/>
+<rect class="d-card" x="13" y="214" width="98" height="50" rx="6"/>
+<text class="d-b" x="62" y="235.5" text-anchor="middle">Loss</text>
+<text class="d-m" x="62" y="252.5" text-anchor="middle">3.5 intervals</text>
+<rect class="d-card" x="129" y="214" width="98" height="50" rx="6"/>
+<text class="d-b" x="178" y="235.5" text-anchor="middle">Block</text>
+<text class="d-m" x="178" y="252.5" text-anchor="middle">the dead port</text>
+<path class="d-arrow" d="M112 239L119 239"/>
+<path class="d-tip" d="M128 239L119 243.6L119 234.4Z"/>
+<rect class="d-card" x="245" y="214" width="98" height="50" rx="6"/>
+<text class="d-b" x="294" y="235.5" text-anchor="middle">Confirmed</text>
+<text class="d-m" x="294" y="252.5" text-anchor="middle">by the switch</text>
+<path class="d-arrow" d="M228 239L235 239"/>
+<path class="d-tip" d="M244 239L235 243.6L235 234.4Z"/>
+<rect class="d-card" x="361" y="214" width="98" height="50" rx="6"/>
+<text class="d-b" x="410" y="235.5" text-anchor="middle">R-APS(SF)</text>
+<text class="d-m" x="410" y="252.5" text-anchor="middle">to both sides</text>
+<path class="d-arrow" d="M344 239L351 239"/>
+<path class="d-tip" d="M360 239L351 243.6L351 234.4Z"/>
+<rect class="d-card" x="477" y="214" width="98" height="50" rx="6"/>
+<text class="d-b" x="526" y="235.5" text-anchor="middle">Open</text>
+<text class="d-m" x="526" y="252.5" text-anchor="middle">the RPL</text>
+<path class="d-arrow" d="M460 239L467 239"/>
+<path class="d-tip" d="M476 239L467 243.6L467 234.4Z"/>
+<rect class="d-card" x="593" y="214" width="98" height="50" rx="6"/>
+<text class="d-b" x="642" y="235.5" text-anchor="middle">Flush</text>
+<text class="d-m" x="642" y="252.5" text-anchor="middle">addresses</text>
+<path class="d-arrow" d="M576 239L583 239"/>
+<path class="d-tip" d="M592 239L583 243.6L583 234.4Z"/>
+<text class="d-m" x="352" y="290" text-anchor="middle">less than a millisecond in liberps, plus the time that your switch needs</text>
+</svg>

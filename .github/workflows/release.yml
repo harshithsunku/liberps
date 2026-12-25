@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
+# SPDX-License-Identifier: Apache-2.0
+# A tag "v<version>" on main becomes a release: git tag -a v0.2.0 -m "liberps 0.2.0" && git push origin v0.2.0
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write       # the release
+      id-token: write       # the signed statement of where the archives come from
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: the tag is a commit of main
+        run: git merge-base --is-ancestor HEAD origin/main
+      - name: archives, checksums and the text of the release
+        run: tools/dist.sh "$GITHUB_REF_NAME"
+      - name: the archives work
+        run: |
+          mkdir "$RUNNER_TEMP/try"
+          tar -xzf build/dist/liberps-*-single-file.tar.gz -C "$RUNNER_TEMP/try" --strip-components=1
+          cc -Wall -Wextra -Werror -c "$RUNNER_TEMP/try/liberps.c" -o "$RUNNER_TEMP/try/liberps.o"
+          mkdir "$RUNNER_TEMP/source"
+          tar -xzf "build/dist/liberps-${GITHUB_REF_NAME#v}.tar.gz" -C "$RUNNER_TEMP/source" --strip-components=1
+          make -C "$RUNNER_TEMP/source" -j"$(nproc)" test
+      - uses: actions/attest@v4
+        with:
+          subject-path: build/dist/*.tar.gz
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "liberps ${GITHUB_REF_NAME#v}"
+          --notes-file build/dist/notes.md build/dist/*.tar.gz build/dist/SHA256SUMS

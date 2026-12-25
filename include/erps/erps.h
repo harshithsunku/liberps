@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * liberps — ITU-T G.8032/Y.1344 (03/2020) Ethernet Ring Protection Switching, single ring.
@@ -35,7 +36,7 @@ extern "C" {
 #endif
 
 #define ERPS_VERSION_MAJOR 0
-#define ERPS_VERSION_MINOR 1
+#define ERPS_VERSION_MINOR 2
 #define ERPS_VERSION_PATCH 0
 
 /** Library version string, e.g. "0.1.0". */
@@ -202,6 +203,30 @@ typedef enum {
     ERPS_LOG_TRACE
 } erps_log_level_t;
 
+/** Parts of the library that write messages: a bit mask for erps_set_debug(). */
+typedef enum {
+    ERPS_CAT_FSM = 1 << 0,      /**< Table 10-2 rows, state changes */
+    ERPS_CAT_PRIO = 1 << 1,     /**< priority logic, commands */
+    ERPS_CAT_RX = 1 << 2,       /**< received R-APS */
+    ERPS_CAT_TX = 1 << 3,       /**< transmitted R-APS */
+    ERPS_CAT_TIMER = 1 << 4,    /**< WTR, WTB, guard, hold-off */
+    ERPS_CAT_FLUSH = 1 << 5,    /**< flush logic */
+    ERPS_CAT_PORT = 1 << 6,     /**< port blocking, signal fail */
+    ERPS_CAT_CC = 1 << 7,       /**< continuity check */
+    ERPS_CAT_PLATFORM = 1 << 8, /**< calls into the platform and their errors */
+    ERPS_CAT_CLI = 1 << 9,      /**< commands and configuration */
+    ERPS_CAT_ALL = (1 << 10) - 1
+} erps_cat_t;
+
+/** One log message, for erps_ops_t.log_record(). Valid during the call only. */
+typedef struct {
+    erps_log_level_t level;
+    unsigned category;   /**< one ERPS_CAT_* bit */
+    const char *ring;    /**< name of the ring */
+    const char *text;    /**< without the ring name and without a newline */
+    erps_time_t time;
+} erps_log_record_t;
+
 /* ------------------------------------------------------------------------------------------ */
 /* Configuration                                                                              */
 /* ------------------------------------------------------------------------------------------ */
@@ -217,7 +242,8 @@ typedef struct {
 } erps_port_cfg_t;
 
 typedef struct {
-    char name[ERPS_NAME_MAX];  /**< instance name used in logs / CLI, e.g. "R1" */
+    char name[ERPS_NAME_MAX];  /**< instance name used in logs / CLI, e.g. "R1": visible ASCII,
+                                    no spaces or quotes (port names likewise) */
     uint8_t ring_id;           /**< 1..239 (§10.1.1); default 1 */
     uint16_t raps_vid;         /**< 1..4094; R-APS VLAN (§9.5) */
     uint8_t mel;               /**< 0..7; ring MEL (§10.3); default 7 */
@@ -250,22 +276,28 @@ typedef struct {
 
     uint16_t history_depth;    /**< transitions kept for erps_get_history(); <= ERPS_HISTORY_MAX */
     erps_log_level_t log_level;/**< default ERPS_LOG_NOTICE */
+    uint32_t debug;            /**< ERPS_CAT_* whose debug and trace messages are on at any
+                                    log_level; default 0 */
 } erps_config_t;
 
 #define ERPS_TX_VERSION_AUTO 0xFF
 #ifndef ERPS_HISTORY_MAX
-#define ERPS_HISTORY_MAX 128
+#define ERPS_HISTORY_MAX 128 /* also in erps_port.h, which the library itself uses */
 #endif
 
 /** Fill @p cfg with spec defaults. Caller must still set node_id and raps_vid. */
 ERPS_API void erps_config_init(erps_config_t *cfg);
+
+/** True if @p name can name a ring: 1..31 visible ASCII characters without spaces, quotes or
+ *  backslashes. Such a name needs no escaping in commands, JSON and log lines. */
+ERPS_API bool erps_name_valid(const char *name);
 
 /**
  * Validate a configuration. On error, writes a human-readable reason into @p why (if non-NULL).
  */
 ERPS_API erps_err_t erps_config_validate(const erps_config_t *cfg, char *why, size_t why_len);
 
-/** Validate only the timer and Tx timing fields (WTR, guard, hold-off, Tx interval / burst,
+/** Validate only the timer and Tx timing fields (WTR, guard, hold-off, Tx interval / burst, FOP timeout,
  *  under relaxed_timers). Used by configuration front ends to reject bad timers early. */
 ERPS_API erps_err_t erps_config_validate_timers(const erps_config_t *cfg, char *why,
                                                 size_t why_len);
@@ -287,6 +319,7 @@ typedef enum {
     ERPS_EV_CMD_REJECTED,     /**< operator command rejected */
     ERPS_EV_SF,               /**< local SF declared / cleared (after hold-off) */
     ERPS_EV_PLATFORM_ERROR,   /**< a platform callback failed */
+    ERPS_EV_CC,               /**< state of the continuity check changed (runtime only, erps_rt.h) */
     ERPS_EV_COUNT
 } erps_event_type_t;
 
@@ -300,12 +333,18 @@ typedef struct {
         struct { erps_cmd_t cmd; erps_port_t port; erps_reject_t reason; } reject;
         struct { erps_port_t port; bool sf; } sf;
         struct { const char *op; int rc; erps_port_t port; } platform;
+        struct { erps_port_t port; unsigned state; bool signal_fail; } cc; /**< state: ERPS_CC_* */
     } u;
 } erps_event_t;
 
 /**
  * Platform callbacks. tx, set_port_state and flush_fdb are required. Return 0 on success,
- * non-zero on failure. A failed set_port_state() is retried from erps_poll() until it succeeds.
+ * non-zero on failure.
+ *
+ * A failed set_port_state() is retried from erps_poll() every 100 ms until it succeeds. While a
+ * block is not confirmed, the other port is not unblocked and no new R-APS information is sent,
+ * so a hardware error can cost connectivity but cannot create a loop. For the same reason, return
+ * 0 when asked to block a port that no longer exists: it cannot forward.
  */
 typedef struct {
     /** Transmit a complete Ethernet frame (DA .. End TLV/padding, no FCS) on a ring port. */
@@ -318,6 +357,9 @@ typedef struct {
     void (*notify)(void *user, const erps_event_t *ev);
     /** Optional: log sink. @p msg has no trailing newline. */
     void (*log)(void *user, erps_log_level_t level, const char *msg);
+    /** Optional: like log, with the parts separate; used instead of log. If both are NULL,
+     *  messages go to ERPS_PORT_LOG (erps_port.h), by default stderr. */
+    void (*log_record)(void *user, const erps_log_record_t *rec);
 } erps_ops_t;
 
 /* ------------------------------------------------------------------------------------------ */
@@ -331,14 +373,23 @@ ERPS_API erps_err_t erps_create(const erps_config_t *cfg, const erps_ops_t *ops,
 /** Size of an instance, for erps_init_static(). */
 ERPS_API size_t erps_instance_size(void);
 
-/** Initialise an instance in caller-provided memory (no malloc; e.g. embedded NOS). */
+/** Initialise an instance in caller-provided memory (no malloc). Use erps_static_t, which has the
+ *  right size and alignment:
+ *      static erps_static_t mem;
+ *      erps_init_static(&mem, sizeof mem, &cfg, &ops, user, &e);
+ *  Memory from elsewhere needs erps_instance_size() octets, aligned like malloc() memory.
+ *  ERPS_E_INVAL: not aligned; ERPS_E_NOMEM: too small. */
 ERPS_API erps_err_t erps_init_static(void *mem, size_t mem_len, const erps_config_t *cfg,
                                      const erps_ops_t *ops, void *user, erps_t **out);
 
 /** Release an instance created by erps_create(). Does not touch the dataplane. */
 ERPS_API void erps_destroy(erps_t *e);
 
-/** Run state machine initialisation (Table 10-2 row 1). Ports are programmed, Tx starts. */
+/**
+ * Run state machine initialisation (Table 10-2 row 1). Ports are programmed, Tx starts.
+ * Until this call returns the ring is unprotected: keep the ring ports from forwarding the
+ * protected VLANs before it (e.g. from the start-up configuration of the switch).
+ */
 ERPS_API erps_err_t erps_start(erps_t *e, erps_time_t now);
 
 /**
@@ -355,6 +406,10 @@ ERPS_API erps_err_t erps_set_timers(erps_t *e, uint32_t wtr_ms, uint32_t guard_m
 ERPS_API erps_err_t erps_set_revertive(erps_t *e, bool revertive);
 
 ERPS_API void erps_set_log_level(erps_t *e, erps_log_level_t level);
+
+/** Turn debug and trace messages on for some parts of the library, whatever the log level is:
+ *  a mask of ERPS_CAT_*, 0 = off. */
+ERPS_API void erps_set_debug(erps_t *e, uint32_t categories);
 ERPS_API const erps_config_t *erps_get_config(const erps_t *e);
 ERPS_API void *erps_get_user(const erps_t *e);
 
@@ -420,6 +475,8 @@ typedef struct {
     bool flush_pair_valid; /**< flush logic (node ID, BPR) pair stored (§10.1.10) */
     uint8_t flush_node[6];
     uint8_t flush_bpr;
+    bool hw_pending;      /**< the dataplane does not have the `blocked` state yet: the platform
+                               refused it, or an unblock waits for the other port's block */
 } erps_port_status_t;
 
 typedef struct {
@@ -461,6 +518,7 @@ typedef struct {
     uint64_t fop_pm, fop_to;   /**< raise events */
     uint64_t platform_errors;
     uint64_t clock_backwards;  /**< calls with a time earlier than a previous call */
+    uint64_t internal_errors;  /**< impossible state found (see ERPS_PORT_PANIC); expected: 0 */
 } erps_counters_t;
 
 /** Actions recorded in the transition history (Table 10-2 action list, effective ones). */
@@ -491,12 +549,21 @@ typedef struct {
     erps_time_t last_time;     /**< time of the last folded repeat */
 } erps_trace_t;
 
+/** Memory for one instance, see erps_init_static(). The members are not for direct use. If you build
+ *  the library with another ERPS_HISTORY_MAX, build your code with the same value. */
+typedef union {
+    erps_time_t time_;
+    void *ptr_;
+    unsigned char mem_[1536 + sizeof(erps_trace_t) * ERPS_HISTORY_MAX];
+} erps_static_t;
+
 ERPS_API erps_err_t erps_get_status(const erps_t *e, erps_status_t *st);
 ERPS_API erps_err_t erps_get_counters(const erps_t *e, erps_counters_t *c);
 ERPS_API void erps_clear_counters(erps_t *e);
 
 /** Copy up to @p max history entries, oldest first. Returns the number copied. */
 ERPS_API size_t erps_get_history(const erps_t *e, erps_trace_t *out, size_t max);
+ERPS_API void erps_clear_history(erps_t *e);
 
 /** Table 10-2 rows executed since creation: bit r of @p bitmap[r/8] for row r (1..71). */
 ERPS_API void erps_get_row_coverage(const erps_t *e, uint8_t bitmap[9]);
@@ -534,6 +601,7 @@ ERPS_API const char *erps_msg_kind_str(erps_msg_kind_t k);
 ERPS_API const char *erps_action_str(erps_action_t a);
 ERPS_API const char *erps_event_str(erps_event_type_t t);
 ERPS_API const char *erps_log_level_str(erps_log_level_t l);
+ERPS_API const char *erps_cat_str(unsigned category);   /**< one ERPS_CAT_* bit: "fsm", "rx", ... */
 
 /** "R-APS(SF,DNF) 00:11:22:33:44:55 bpr1" style rendering. Returns snprintf-style length. */
 ERPS_API int erps_raps_msg_format(const erps_raps_msg_t *m, char *buf, size_t len);

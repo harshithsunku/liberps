@@ -1,56 +1,80 @@
 # liberps design
 
+How the library is built, and why it is built that way. For those who change it, and for those who want to know what they put into
+their switch. To use it, read [the integration guide](INTEGRATION.md)
+instead.
+
 ## Goals
 
 1. **Correct by construction against G.8032.** The state machine is Table 10-2, transcribed with the
    Recommendation's row numbers, so every behaviour can be traced to a row.
-2. **Pluggable.** The protocol core has no knowledge of the OS, the clock or the dataplane. The same objects run
-   in a switch NOS, in `erpsd` on Linux, in the simulator and in unit tests.
+2. **Easy to connect.** A NOS writes one table of functions, of which three are required, and chooses who runs the
+   library: its own thread, an event loop, a process. Everything around the protocol is included.
 3. **Deterministic and testable.** Time is an input. Given the same inputs, the library produces the same outputs.
    This is what makes property testing over 300k random ring histories practical.
 4. **Debuggable in the field.** Every decision is observable: row number, triggering request, actions, counters,
    drop reasons, JSON dumps.
+5. **Portable.** C11 or C++17, no assumption about byte order, alignment or the size of types: frames are read and written byte
+   by byte. The tests run on big-endian machines. The operating system is behind macros.
 
 ## Layers
 
-```
- apps/erpsd, apps/erps-sim, host NOS CLI
-        │ text commands
- src/cli/cli.c ─────────────── erps_cli: config model, enable/disable, show, running-config
-        │ erps_mgr / erps_t API
- src/core/ ─────────────────── protocol (pure C11, no OS)
-        │ erps_ops_t: tx, set_port_state, flush_fdb, notify, log
- src/platform/sim | linux ──── dataplane, I/O, clock, event loop
-```
+![The layers of the source](assets/draw/layers.svg)
+
+| Part | Contains |
+|---|---|
+| `src/rt/`, `src/rt/linux/` | inbox, rings, retries, log, self-test; for Linux the epoll loop, the control socket and `erps_main()` |
+| `src/cli/` | commands: parse, configure, show, debug |
+| `src/cc/` | continuity check: CCM codec, state of a software MEP |
+| `src/core/` | the protocol |
+| `erps_port.h` | C library, threads, clock and log as macros, for all of them |
+| `src/platform/linux/`, `src/platform/node/` | the platforms of `erpsd` (bridges, CCM of the kernel) and `erps-node` (a small switch with a simulated ASIC) |
+| `examples/nos/` | a platform for an imaginary SDK, to copy |
+
+Each layer uses only the public or the internal header of the one below. The core can be used without the rest; the simulator
+`erps-sim` does so.
+
+## Runtime
+
+**One thread runs everything, and no lock is held during calls into the platform.** The other solution, one big mutex around the
+library, leads to deadlocks as soon as an SDK calls back while it holds a lock of its own, and lets a slow SDK call stop the
+packet receive thread. Here, other threads leave a message and go on:
+
+![How events reach the ERPS thread](assets/draw/inbox.svg)
+
+- **States are never dropped,** since they are not queued. Only frames can get lost, as on a wire. Two failures between two rounds
+  count as one, but a failure is never missed.
+- **The time of the event counts,** not the time at which the thread sees it. So a busy CPU does not make the hold-off time
+  longer, and does not look like a loss of CCM: arrived frames are looked at before the timers are judged.
+- **A flood of one kind does not block another:** CCM need no queue, and R-APS have one of their own.
+- **IDs of CC sessions are never used again,** and a session accepts events before the ASIC is programmed. So there is no moment
+  in which an event could be lost, or hit the wrong session.
+
+**Configuration is declarative.** `erps_rt_ring_apply()` compares the wanted configuration with the running one and does what is
+needed: nothing, a change while the ring runs, or a restart. The commands only edit such a structure and call this function, so a
+CLI and a configuration database cannot behave differently. If a ring cannot start after a change, it stays blocked, says why,
+and is tried again.
+
+**The same loop in four run modes.** `erps_rt_start()`, `erps_rt_run()`, `erps_main()` and `erps_rt_process()` share one function
+that does a round of work; they differ only in who waits. On Linux the wait is an epoll set, which is itself a file descriptor
+that a host can watch.
+
+**Continuity check.** A session in software is a sender and a receiver that work on bytes and times, without any I/O
+([ccm_pdu.c](../src/cc/ccm_pdu.c), [cc.c](../src/rt/cc.c)). Sessions in software and in hardware end in the same state word and
+the same signal fail, so the core does not know the difference, and one set of scenarios tests both.
 
 ## Core data flow (Figure 10-1)
 
-```
- erps_rx_frame ─► Ethernet/VID/EtherType ─► R-APS DA ─► MEL ≥ ring MEL ─► [software R-APS_FF]
-                                                                 │
-                                    validity check (ring ID, MEL, opcode, TLV offset, request)
-                                                                 │
-              ┌──── Event flush indication (10 ms) ──────────────┤
-              ▼                                                  ▼
-          flush logic ◄──────────────────────── (node ID, BPR) pairs, every valid message
-                                                                 │
-                                                own node ID? ─► ignored
-                                                guard running? ─► discarded (counted)
-                                                                 ▼
- erps_set_signal_fail ─► hold-off ─► local SF ─────────► PRIORITY LOGIC ◄─── WTR / WTB running, expires
- erps_command ─► compat filter ─► local priority logic ─►   (Table 10-1)
-                                                                 │ top-priority request
-                                                                 ▼
-                                               R-APS REQUEST PROCESSING (Table 10-2)
-                                         block/unblock │ Tx R-APS │ timers │ flush
-                                                       ▼
-                     set_port_state ◄─ port_set   tx ◄─ tx scheduler   flush_fdb ◄─ coalesced at end of input
-```
+![The way of an R-APS message through the core](assets/draw/core.svg)
+
+Software forwarding comes before the validity check. An "event" message does not get as far as the priority logic: it only flushes,
+and the three copies of one burst do so once. All flushes that one input asks for are done together at its end.
 
 ## Key decisions
 
 **Table-driven state machine (fsm.c).**
-- The table is `fsm_table[state][request] = {row, action function, next state}`.
+- `fsm_table` lists rows 2 to 71 in the order of the Recommendation: `{row, state, request, action, next state}`. The
+  request type has the same order, so a row is found by arithmetic, and each entry can be read against the standard.
 - Action functions are named after the action lists they implement (`fs_switch`, `local_sf`, `owner_revert`, …).
   Rows sharing an action list share the function.
 - The primitives mirror spec actions a)–r): `block_failed`, `unblock_non_rpl`, `tx(code, rb, dnf)`, …
@@ -76,9 +100,13 @@ model without rerunning rows needlessly:
 
 **Fail-safe dataplane.**
 - The state machine records the port state it wants; `hw_synced` records whether the platform confirmed it.
-- New R-APS information is held until all requested blocks are confirmed: peers unblock in response to it.
-- Failed blocks and failed flushes are retried every 100 ms.
+- Until all requested blocks are confirmed, unblocks are held (`unblock_held`) and so is new R-APS information:
+  peers unblock in response to it.
+- Failed port changes and flushes are retried every 100 ms, blocks before unblocks.
+- `hw_open` remembers the last state the platform confirmed, so the status stays true after a stop.
 - `erps_stop(…, true)` blocks both ports and reports a block that failed.
+- The runtime does not let go of a ring before its ports are blocked. Until then the platform keeps everything it has reserved,
+  the block is retried, and neither this ring with other ports nor another ring with the same VLANs can start.
 
 **Coalesced flushes.** The flush requests produced while processing one input (a row's "Flush FDB" plus the flush
 logic's) become a single `flush_fdb()` call. It is issued after all port changes for that input, so relearning
@@ -91,13 +119,21 @@ happens on the new topology.
   buffer therefore keeps real transitions even after hours in Protection.
 - Every dropped frame increments a reason counter.
 
+**Impossible states.** Each input first checks the state, and the state machine checks that the row exists. A failed
+check is counted and logged, then the ring restarts from row 1, which blocks a ring port. This is the safe reaction to
+memory damaged by other code: a wrong state must not leave both ports open.
+
 **Re-entrancy safety.**
 - Callbacks run inside the call that caused them.
 - A nested call into the same instance returns `ERPS_E_BUSY`.
 - `erps_destroy` from a callback is deferred until the outer call unwinds.
 
 **Memory.**
-- One instance is about 12 KB (12,408 bytes on x86-64). Most of that is the 128-entry history; `ERPS_HISTORY_MAX` sets the size.
+- One instance is about 12 KB (12,496 bytes on x86-64). Most of that is the 128-entry history; `ERPS_HISTORY_MAX` sets the size.
+- `struct erps` is ordered by use: what every frame and poll touches comes first (at most 640 bytes, checked at compile
+  time), then configuration and counters, last the history.
+- The next deadline is computed only when somebody asks after an input, then kept. Polling 128 idle rings costs about
+  75 ns (`make bench`).
 - Nothing is allocated after `erps_create`. `erps_init_static` allows fully static allocation.
 
 ## Simulator (src/platform/sim)
@@ -112,16 +148,24 @@ happens on the new topology.
 
 ## Linux platform (src/platform/linux)
 
-See [LINUX.md](LINUX.md). In summary:
-- **Ring ports** are bridge ports.
-- **Blocking** is VID membership: the protected VIDs are removed from or added to the port.
-- **The R-APS VLAN** is not bridged. AF_PACKET with a BPF filter receives it, and the core forwards it in software.
-- **FDB flush** uses netlink bulk delete.
-- **Signal fail** comes from the carrier state via rtnetlink.
-- **The event loop** is epoll with a timerfd.
-- **Control** is a Unix socket carrying the command layer.
+How to use it: [LINUX.md](LINUX.md). How it works:
+- **Blocking** is VLAN membership: the protected VLANs are taken off the port or put on it. If a change of several VLANs stops half
+  way, it is taken back.
+- **R-APS** do not go through the bridge. A packet socket with a BPF filter on each ring port receives them, and the library
+  forwards them.
+- **Flushing** uses the bulk delete of netlink, with many requests in one message.
+- **Signal fail** comes from the link events of the kernel. When events are lost, all states are read again, and what was still in
+  the queue is ignored, because it is older.
+- **CCM in the kernel** use the same `cc_*` functions as an ASIC. This tests the offload interface with an implementation that we
+  did not write.
 
-## Extension points (v2)
+## Node platform (src/platform/node)
+
+A switch in software for `erps-node`: VLANs, MAC learning, blocking, ports over UDP or packet sockets, numbered test frames that
+measure interruptions and find loops, and a simulated ASIC. The ASIC runs in its own thread, like the callback of an SDK, and can
+be told to refuse sessions and to lose, repeat or delay events.
+
+## Possible extensions
 
 - **Sub-rings / interconnection.**
   - `ERPS_BLOCK_TRAFFIC` and `ERPS_BLOCK_RAPS` are already separate bits for the §10.1.14 R-APS block logic.
@@ -129,4 +173,5 @@ See [LINUX.md](LINUX.md). In summary:
   - A Topology_Change output and an interconnection flush input would sit on `erps_mgr`.
 - **Appendix VIII flush optimisation.** It needs an RPL next-neighbour port in the config, a DNF status bit, and a
   per-port Tx mask in tx.c.
-- **CCM-based SF.** Any CFM implementation feeds `erps_set_signal_fail`.
+- **More of CFM** (loopback, link trace, delay and loss measurement) does not belong here; a CFM process of the NOS can report
+  its result with `erps_rt_sf()`.

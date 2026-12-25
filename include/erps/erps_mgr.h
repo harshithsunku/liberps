@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Instance manager: owns several ERP instances of one node and offers the operations a platform
@@ -39,6 +40,19 @@ ERPS_API erps_t *erps_mgr_at(const erps_mgr_t *m, size_t i);
  */
 ERPS_API erps_err_t erps_mgr_rx_frame(erps_mgr_t *m, uint32_t handle, const uint8_t *frame,
                                       size_t len, erps_time_t now);
+
+/** R-APS frames that matched no instance. Usually one side of a link has the wrong R-APS VLAN or
+ *  ring ID, or a switch in between removed the VLAN tag (vid 0). */
+typedef struct {
+    uint64_t count;
+    uint32_t handle;   /**< port, VID and ring ID of the last such frame */
+    uint16_t vid;
+    uint8_t ring_id;
+    erps_time_t when;
+} erps_mgr_unmatched_t;
+
+ERPS_API void erps_mgr_get_unmatched(const erps_mgr_t *m, erps_mgr_unmatched_t *out);
+ERPS_API void erps_mgr_clear_unmatched(erps_mgr_t *m);
 
 /** Signal fail of platform port @p handle, applied to every instance using it. */
 ERPS_API erps_err_t erps_mgr_set_signal_fail(erps_mgr_t *m, uint32_t handle, bool ssf,

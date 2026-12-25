@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Table 10-2, row by row. Each test forces the node state and port state, runs one row through
@@ -26,10 +27,10 @@ TEST(fsm_row_numbers_match_table_10_2)
     uint8_t row = 2;
     for (int s = 0; s < 5; s++)
         for (int r = 0; r < 14; r++)
-            CHECK_EQ(erps__fsm_row(states[s], order[r]), row++);
+            CHECK_EQ(erpsi_fsm_row(states[s], order[r]), row++);
     CHECK_EQ(row, 72);
-    CHECK_EQ(erps__fsm_row(ERPS_STATE_INIT, ERPS_REQ_CLEAR), 0);
-    CHECK_EQ(erps__fsm_row(A, ERPS_REQ_NONE), 0);
+    CHECK_EQ(erpsi_fsm_row(ERPS_STATE_INIT, ERPS_REQ_CLEAR), 0);
+    CHECK_EQ(erpsi_fsm_row(A, ERPS_REQ_NONE), 0);
 }
 
 /* ---- Row 1 --------------------------------------------------------------------------- */
@@ -585,7 +586,7 @@ TEST(no_action_rows)
         CHECK_EQ(m->flushes, 0);
         CHECK_EQ(m->e->tx.active, txa);
         CHECK(m->e->wtr_deadline == wtr);
-        CHECK(erps__fsm_row_is_noop(t[i].st, t[i].req));
+        CHECK(erpsi_fsm_row_is_noop(t[i].st, t[i].req));
         mock_free(m);
     }
 }

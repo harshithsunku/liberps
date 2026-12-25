@@ -1,20 +1,22 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include "erps/erps_pdu.h"
-
-#include <string.h>
+/* R-APS PDU codec (§10.3, Figure 10-2). Octet by octet, so it does not depend on byte order. */
+#include "erps_internal.h"
 
 const uint8_t erps_raps_dmac_prefix[5] = {0x01, 0x19, 0xA7, 0x00, 0x00};
 
 void erps_raps_dmac(uint8_t ring_id, uint8_t out[6])
 {
-    memcpy(out, erps_raps_dmac_prefix, sizeof(erps_raps_dmac_prefix));
+    if (!out)
+        return;
+    ERPS_PORT_MEMCPY(out, erps_raps_dmac_prefix, sizeof(erps_raps_dmac_prefix));
     out[5] = ring_id;
 }
 
 bool erps_is_raps_dmac(const uint8_t dst[6], uint8_t *ring_id)
 {
-    if (memcmp(dst, erps_raps_dmac_prefix, sizeof(erps_raps_dmac_prefix)) != 0)
+    if (!dst || memcmp(dst, erps_raps_dmac_prefix, sizeof(erps_raps_dmac_prefix)) != 0)
         return false;
 
     if (ring_id != NULL)
@@ -22,39 +24,41 @@ bool erps_is_raps_dmac(const uint8_t dst[6], uint8_t *ring_id)
     return true;
 }
 
+static uint16_t get_be16(const uint8_t *p)
+{
+    return (uint16_t)(((unsigned)p[0] << 8) | p[1]);
+}
+
+/* On error *eth is left untouched. */
 erps_drop_t erps_eth_parse(const uint8_t *frame, size_t len, erps_eth_t *eth)
 {
-    erps_eth_t parsed = {0};
-    size_t offset = ERPS_ETH_HDR_LEN;
-    uint16_t type;
-    unsigned tags = 0;
-
-    if (len < ERPS_ETH_HDR_LEN)
+    if (!frame || !eth || len < ERPS_ETH_HDR_LEN)
         return ERPS_DROP_SHORT;
 
-    memcpy(parsed.dst, frame, sizeof(parsed.dst));
-    memcpy(parsed.src, frame + 6, sizeof(parsed.src));
-    type = (uint16_t)(((uint16_t)frame[12] << 8) | frame[13]);
-
+    size_t offset = ERPS_ETH_HDR_LEN;
+    uint16_t type = get_be16(frame + 12);
+    uint16_t tpid = 0, tci = 0; /* of the outer tag */
+    uint8_t tags = 0;
     while ((type == ERPS_ETHERTYPE_VLAN || type == ERPS_ETHERTYPE_QINQ) && tags < 2u) {
-        uint16_t tci;
-
         if (len - offset < ERPS_VLAN_TAG_LEN)
             return ERPS_DROP_SHORT;
-        tci = (uint16_t)(((uint16_t)frame[offset] << 8) | frame[offset + 1]);
-        if (tags == 0u) {
-            parsed.tagged = true;
-            parsed.pcp = (uint8_t)(tci >> 13);
-            parsed.vid = (uint16_t)(tci & 0x0FFFu);
+        if (tags++ == 0u) {
+            tpid = type;
+            tci = get_be16(frame + offset);
         }
-        type = (uint16_t)(((uint16_t)frame[offset + 2] << 8) | frame[offset + 3]);
+        type = get_be16(frame + offset + 2);
         offset += ERPS_VLAN_TAG_LEN;
-        ++tags;
     }
 
-    parsed.ethertype = type;
-    parsed.hdr_len = offset;
-    *eth = parsed;
+    ERPS_PORT_MEMCPY(eth->dst, frame, sizeof eth->dst);
+    ERPS_PORT_MEMCPY(eth->src, frame + 6, sizeof eth->src);
+    eth->tagged = tags != 0u;
+    eth->tags = tags;
+    eth->tpid = tpid;
+    eth->pcp = (uint8_t)(tci >> 13);
+    eth->vid = (uint16_t)(tci & 0x0FFFu);
+    eth->ethertype = type;
+    eth->hdr_len = offset;
     return ERPS_DROP_NONE;
 }
 
@@ -63,10 +67,10 @@ erps_drop_t erps_pdu_decode(const uint8_t *pdu, size_t len, erps_pdu_t *out)
     uint8_t status;
 
     /* A truncated common header leaves the caller's output untouched. */
-    if (len < ERPS_PDU_HDR_LEN)
+    if (!pdu || !out || len < ERPS_PDU_HDR_LEN)
         return ERPS_DROP_SHORT;
 
-    memset(out, 0, sizeof(*out));
+    ERPS_PORT_MEMSET(out, 0, sizeof(*out));
     out->mel = (uint8_t)(pdu[0] >> 5);
     out->version = (uint8_t)(pdu[0] & 0x1Fu);
     out->opcode = pdu[1];
@@ -88,7 +92,7 @@ erps_drop_t erps_pdu_decode(const uint8_t *pdu, size_t len, erps_pdu_t *out)
     out->msg.rb = (status & ERPS_STATUS_RB) != 0u;
     out->msg.dnf = (status & ERPS_STATUS_DNF) != 0u;
     out->msg.bpr = (uint8_t)((status & ERPS_STATUS_BPR) != 0u);
-    memcpy(out->msg.node_id, pdu + 6, sizeof(out->msg.node_id));
+    ERPS_PORT_MEMCPY(out->msg.node_id, pdu + 6, sizeof(out->msg.node_id));
 
     /* G.8032 §10.1.6: only these Request/State values are assigned. */
     switch (out->msg.req) {
@@ -116,29 +120,29 @@ uint8_t erps_status_octet(bool rb, bool dnf, uint8_t bpr)
 size_t erps_pdu_encode(uint8_t mel, uint8_t version, const erps_raps_msg_t *msg,
                        uint8_t *buf, size_t len)
 {
-    if (len < ERPS_PDU_LEN)
+    if (!msg || !buf || len < ERPS_PDU_LEN)
         return 0;
 
-    memset(buf, 0, ERPS_PDU_LEN);
+    ERPS_PORT_MEMSET(buf, 0, ERPS_PDU_LEN);
     buf[0] = (uint8_t)(((mel & 0x07u) << 5) | (version & 0x1Fu));
     buf[1] = ERPS_OPCODE_RAPS;
     buf[3] = ERPS_TLV_OFFSET;
     buf[4] = (uint8_t)(((msg->req & 0x0Fu) << 4) |
                        (msg->req == ERPS_RAPS_EVENT ? (msg->subcode & 0x0Fu) : 0u));
     buf[5] = erps_status_octet(msg->rb, msg->dnf, msg->bpr);
-    memcpy(buf + 6, msg->node_id, sizeof(msg->node_id));
+    ERPS_PORT_MEMCPY(buf + 6, msg->node_id, sizeof(msg->node_id));
     return ERPS_PDU_LEN;
 }
 
 size_t erps_frame_encode(const erps_frame_params_t *p, const erps_raps_msg_t *msg,
                          uint8_t *buf, size_t len)
 {
-    if (len < ERPS_FRAME_MIN_LEN)
+    if (!p || !msg || !buf || len < ERPS_FRAME_MIN_LEN)
         return 0;
 
-    memset(buf, 0, ERPS_FRAME_MIN_LEN);
+    ERPS_PORT_MEMSET(buf, 0, ERPS_FRAME_MIN_LEN);
     erps_raps_dmac(p->ring_id, buf);
-    memcpy(buf + 6, p->src, sizeof(p->src));
+    ERPS_PORT_MEMCPY(buf + 6, p->src, sizeof(p->src));
     buf[12] = (uint8_t)(ERPS_ETHERTYPE_VLAN >> 8);
     buf[13] = (uint8_t)ERPS_ETHERTYPE_VLAN;
     {
@@ -156,6 +160,8 @@ size_t erps_frame_encode(const erps_frame_params_t *p, const erps_raps_msg_t *ms
 
 erps_msg_kind_t erps_msg_kind(const erps_raps_msg_t *m)
 {
+    if (!m)
+        return ERPS_MSG_COUNT;
     switch (m->req) {
     case ERPS_RAPS_NR:
         return m->rb ? ERPS_MSG_NR_RB : ERPS_MSG_NR;
@@ -176,6 +182,8 @@ int erps_node_id_cmp(const uint8_t a[6], const uint8_t b[6])
 {
     size_t i;
 
+    if (!a || !b)
+        return (a != NULL) - (b != NULL);
     for (i = 0; i < 6; ++i) {
         if (a[i] < b[i])
             return -1;

@@ -1,16 +1,14 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Configuration defaults and validation. Ranges are those of G.8032 §10.1.4/5/8 and §10.1.13. */
 #include "erps_internal.h"
-
-#include <stdio.h>
-#include <string.h>
 
 void erps_config_init(erps_config_t *c)
 {
     if (!c)
         return;
-    memset(c, 0, sizeof *c);
-    snprintf(c->name, sizeof c->name, "erps");
+    ERPS_PORT_MEMSET(c, 0, sizeof *c);
+    ERPS_PORT_SNPRINTF(c->name, sizeof c->name, "erps");
     c->ring_id = 1;
     c->raps_vid = 0; /* must be set by the caller */
     c->mel = 7;
@@ -39,7 +37,7 @@ void erps_config_init(erps_config_t *c)
 #define FAIL(...)                                                                            \
     do {                                                                                     \
         if (why && why_len)                                                                  \
-            snprintf(why, why_len, __VA_ARGS__);                                             \
+            ERPS_PORT_SNPRINTF(why, why_len, __VA_ARGS__);                                             \
         return ERPS_E_CONFIG;                                                                \
     } while (0)
 
@@ -75,21 +73,51 @@ erps_err_t erps_config_validate_timers(const erps_config_t *c, char *why, size_t
     if (!c->relaxed_timers && (c->tx_interval_ms != 5000u || c->tx_burst_us > 3333u))
         FAIL("R-APS timing must be a burst spaced <= 3.33 ms then every 5 s (G.8032 10.1.3); "
              "set relaxed_timers for lab values");
+    if (c->fop_timeout_ms < 1 || c->fop_timeout_ms > MAX_RELAXED_MS)
+        FAIL("FOP timeout %u ms out of range", c->fop_timeout_ms);
     return ERPS_OK;
+}
+
+/* Names are words in the command line, keys in JSON and part of log lines: visible ASCII only,
+ * without quotes and backslashes. */
+static bool name_char(char ch)
+{
+    return ch >= '!' && ch <= '~' && ch != '"' && ch != '\'' && ch != '\\';
+}
+
+static bool name_ok(const char *s)
+{
+    while (name_char(*s))
+        s++;
+    return *s == '\0';
+}
+
+bool erps_name_valid(const char *name)
+{
+    size_t n = 0; /* never look further: the name may be an array without an end */
+    while (name && n < ERPS_NAME_MAX && name_char(name[n]))
+        n++;
+    return n > 0 && n < ERPS_NAME_MAX && name[n] == '\0';
 }
 
 erps_err_t erps_config_validate(const erps_config_t *c, char *why, size_t why_len)
 {
-    static const uint8_t zero[6];
+    static const uint8_t zero[6] = { 0 };
     if (why && why_len)
         why[0] = '\0';
     if (!c)
         return ERPS_E_INVAL;
     if (!memchr(c->name, '\0', sizeof c->name))
         FAIL("name is not NUL-terminated within %d octets", ERPS_NAME_MAX);
-    for (int p = 0; p < 2; p++)
+    if (!c->name[0] || !name_ok(c->name))
+        FAIL("name must be 1..%d visible ASCII characters without spaces or quotes",
+             ERPS_NAME_MAX - 1);
+    for (int p = 0; p < 2; p++) {
         if (!memchr(c->port[p].name, '\0', sizeof c->port[p].name))
             FAIL("port %d name is not NUL-terminated", p);
+        if (!name_ok(c->port[p].name))
+            FAIL("port %d name must be visible ASCII without spaces or quotes", p);
+    }
     if (c->ring_id < 1 || c->ring_id > 239)
         FAIL("ring-id %u out of range 1..239", c->ring_id);
     if (c->raps_vid < 1 || c->raps_vid > 4094)
@@ -116,8 +144,6 @@ erps_err_t erps_config_validate(const erps_config_t *c, char *why, size_t why_le
         FAIL("R-APS PCP %u out of range 0..7", c->raps_pcp);
     if (c->tx_version != ERPS_TX_VERSION_AUTO && c->tx_version > 31)
         FAIL("tx version %u out of range 0..31", c->tx_version);
-    if (c->fop_timeout_ms < 1 || c->fop_timeout_ms > MAX_RELAXED_MS)
-        FAIL("FOP timeout %u ms out of range", c->fop_timeout_ms);
     if (c->history_depth > ERPS_HISTORY_MAX)
         FAIL("history depth %u exceeds %d", c->history_depth, ERPS_HISTORY_MAX);
     if (c->log_level > ERPS_LOG_TRACE)

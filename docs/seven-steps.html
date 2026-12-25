@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Integrate liberps in 7 steps</title>
+<meta name="description" content="From the source to a protected ring on your switch: the code to write, what you should see after each step, and what to do if you see something else.">
+<meta property="og:title" content="Integrate liberps in 7 steps">
+<meta property="og:description" content="From the source to a protected ring on your switch: the code to write, what you should see after each step, and what to do if you see something else.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="liberps">
+<meta property="og:url" content="https://harshithsunku.github.io/liberps/seven-steps.html">
+<meta property="og:image" content="https://harshithsunku.github.io/liberps/assets/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A ring of switches with one blocked link">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f4f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f161d" media="(prefers-color-scheme: dark)">
+<script>var d=document.documentElement;d.classList.add("js");try{var t=localStorage.getItem("liberps-theme");if(t==="dark"||t==="light")d.setAttribute("data-theme",t);if(localStorage.getItem("liberps-motion")==="off")d.classList.add("still")}catch(e){}</script>
+<link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/styles.css?4adc6953">
+<link rel="stylesheet" href="assets/draw.css?ca44115b">
+</head>
+<body>
+<a class="skip" href="#content">Skip to the text</a>
+<header class="topbar">
+  <div class="bar">
+    <details class="menu">
+      <summary aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+      <nav aria-label="All pages"><h2>Start</h2><ul><li><a href="./">Home</a></li><li><a href="getting-started.html">Try it on a PC</a></li><li><a href="seven-steps.html" aria-current="page">Integrate in 7 steps</a></li></ul><h2>Integrate</h2><ul><li><a href="integration.html">Integration guide</a></li><li><a href="offload.html">CCM in the ASIC</a></li><li><a href="hardware-lab.html">Simulator and lab</a></li><li><a href="api.html">C API</a></li></ul><h2>Use</h2><ul><li><a href="cli.html">Commands</a></li><li><a href="linux.html">Linux bridges</a></li></ul><h2>Inside</h2><ul><li><a href="architecture.html">Design</a></li><li><a href="conformance.html">Conformance</a></li><li><a href="quality.html">Testing</a></li></ul></nav>
+    </details>
+    <a class="brand" href="./"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="44 13" transform="rotate(-62 13 13)" style="color:var(--link)"/><path d="M8.6 4.6 L11.4 6.9" stroke="var(--block)" stroke-width="3" stroke-linecap="round"/></svg><span>liberps</span></a>
+    <span class="version">0.2.0</span>
+    <nav class="main-links" aria-label="Main pages"><a href="getting-started.html">Try it</a><a href="seven-steps.html" aria-current="page">Integrate</a><a href="cli.html">Commands</a><a href="architecture.html">Design</a></nav>
+    <button class="search-open" type="button" aria-label="Search" aria-keyshortcuts="/" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Search</span><kbd>/</kbd></button>
+    <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
+    <button class="theme" type="button" aria-label="Light or dark colours" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg></button>
+  </div>
+</header>
+<div class="shell">
+<nav class="side" aria-label="All pages"><h2>Start</h2><ul><li><a href="./">Home</a></li><li><a href="getting-started.html">Try it on a PC</a></li><li><a href="seven-steps.html" aria-current="page">Integrate in 7 steps</a></li></ul><h2>Integrate</h2><ul><li><a href="integration.html">Integration guide</a></li><li><a href="offload.html">CCM in the ASIC</a></li><li><a href="hardware-lab.html">Simulator and lab</a></li><li><a href="api.html">C API</a></li></ul><h2>Use</h2><ul><li><a href="cli.html">Commands</a></li><li><a href="linux.html">Linux bridges</a></li></ul><h2>Inside</h2><ul><li><a href="architecture.html">Design</a></li><li><a href="conformance.html">Conformance</a></li><li><a href="quality.html">Testing</a></li></ul></nav>
+<main id="content" class="doc">
+<details class="toc"><summary>On this page</summary><nav aria-label="On this page"><a class="l2" href="#1-get-the-library">1. Get the library</a><a class="l2" href="#2-write-your-functions">2. Write your functions</a><a class="l2" href="#3-pass-events-in">3. Pass events in</a><a class="l2" href="#4-start-it">4. Start it</a><a class="l2" href="#5-test-with-one-cable">5. Test with one cable</a><a class="l2" href="#6-configure-the-ring">6. Configure the ring</a><a class="l2" href="#7-go-live">7. Go live</a></nav></details>
+<header class="page-head">
+<p class="eyebrow">Start</p>
+<h1>Integrate liberps in 7 steps</h1>
+<p class="lead">From the source to a protected ring on your switch. You write one file, <code>my_erps.c</code>, of about a hundred lines. Every step says what you should see before you go on, and what to do if you see something else.</p>
+</header>
+<p>You need a switch that forwards by VLAN, an SDK that can send a frame, block a VLAN on a port and forget MAC addresses, and a compiler for C11 or C++17. The functions named <code>sdk_...</code> stand for those of your SDK. The code and the commands of this page are tested: they run in a ring of three simulated switches after every change of the library.</p>
+<figure class="fig">
+<svg class="drawing" viewBox="-154 -308 737 529" style="--w:737px" role="img" aria-label="The pieces. Four layers. On top your network operating system with its command line, its configuration and its events. Below it liberps with commands, queues and timers, the protocol, and the continuity check. Below that the table of functions that you write: tx, set_port_state, flush_fdb and some that are optional. At the bottom your switch with its SDK.">
+<path class="d-s" d="M0 5L216.5 130L69.3 215L-147.2 90Z"/>
+<path class="d-nos-l d-e" d="M-147.2 85L69.3 210L69.3 180L-147.2 55Z"/>
+<path class="d-nos-r d-e" d="M69.3 210L216.5 125L216.5 95L69.3 180Z"/>
+<path class="d-nos-t d-e" d="M0 -30L216.5 95L69.3 180L-147.2 55Z"/>
+<path class="d-chip-r" d="M-128.8 86.6L-117.5 93.1L-117.5 82.7L-128.8 76.2Z"/>
+<circle class="d-ok" cx="-123.2" cy="75.5" r="2"/>
+<path class="d-chip-r" d="M-104.7 100.5L-93.5 107L-93.5 96.6L-104.7 90.1Z"/>
+<circle class="d-ok" cx="-99.1" cy="89.4" r="2"/>
+<path class="d-chip-r" d="M-80.7 114.4L-69.4 120.9L-69.4 110.5L-80.7 104Z"/>
+<path class="d-chip-r" d="M-56.6 128.3L-45.4 134.8L-45.4 124.4L-56.6 117.9Z"/>
+<path class="d-chip-r" d="M-32.6 142.2L-21.3 148.7L-21.3 138.3L-32.6 131.8Z"/>
+<circle class="d-ok" cx="-26.9" cy="131" r="2"/>
+<path class="d-chip-r" d="M-8.5 156.1L2.7 162.6L2.7 152.2L-8.5 145.7Z"/>
+<path class="d-chip-r" d="M15.5 170L26.8 176.5L26.8 166.1L15.5 159.6Z"/>
+<path class="d-chip-r" d="M39.6 183.9L50.9 190.4L50.9 180L39.6 173.5Z"/>
+<text class="d-f d-nos-i" transform="matrix(0.866 -0.500 0.000 1.000 79.7 194)">SDK, ASIC</text>
+<path class="d-s" d="M0 -87L216.5 38L69.3 123L-147.2 -2Z"/>
+<path class="d-you-l d-e" d="M-147.2 -7L69.3 118L69.3 98L-147.2 -27Z"/>
+<path class="d-you-r d-e" d="M69.3 118L216.5 33L216.5 13L69.3 98Z"/>
+<path class="d-you-t d-e" d="M0 -112L216.5 13L69.3 98L-147.2 -27Z"/>
+<text class="d-f d-you-i" transform="matrix(0.866 0.500 0.000 1.000 -136.8 -6)">tx · set_port_state · flush_fdb</text>
+<path class="d-s" d="M0 -179L216.5 -54L69.3 31L-147.2 -94Z"/>
+<path class="d-lib-l d-e" d="M-147.2 -99L69.3 26L69.3 0L-147.2 -125Z"/>
+<path class="d-lib-r d-e" d="M69.3 26L216.5 -59L216.5 -85L69.3 0Z"/>
+<path class="d-lib-t d-e" d="M0 -210L216.5 -85L69.3 0L-147.2 -125Z"/>
+<text class="d-n d-lib-i" transform="matrix(0.866 0.500 0.000 1.000 -136.8 -101)">liberps</text>
+<text class="d-f d-lib-i" transform="matrix(0.866 -0.500 0.000 1.000 79.7 12)">one thread</text>
+<path class="d-s" d="M0 -271L216.5 -146L69.3 -61L-147.2 -186Z"/>
+<path class="d-nos-l d-e" d="M-147.2 -191L69.3 -66L69.3 -92L-147.2 -217Z"/>
+<path class="d-nos-r d-e" d="M69.3 -66L216.5 -151L216.5 -177L69.3 -92Z"/>
+<path class="d-nos-t d-e" d="M0 -302L216.5 -177L69.3 -92L-147.2 -217Z"/>
+<text class="d-n d-nos-i" transform="matrix(0.866 0.500 0.000 1.000 -136.8 -193)">your NOS</text>
+<path class="d-nos-l d-e" d="M-105.7 -229L-46.8 -195L-46.8 -211L-105.7 -245Z"/>
+<path class="d-nos-r d-e" d="M-46.8 -195L39.8 -245L39.8 -261L-46.8 -211Z"/>
+<path class="d-nos-t d-e" d="M-19.1 -295L39.8 -261L-46.8 -211L-105.7 -245Z"/>
+<text class="d-f d-nos-i" transform="matrix(0.866 0.500 -0.866 0.500 -38.1 -250)" text-anchor="middle">CLI</text>
+<path class="d-nos-l d-e" d="M-38.1 -190L20.8 -156L20.8 -172L-38.1 -206Z"/>
+<path class="d-nos-r d-e" d="M20.8 -156L107.4 -206L107.4 -222L20.8 -172Z"/>
+<path class="d-nos-t d-e" d="M48.5 -256L107.4 -222L20.8 -172L-38.1 -206Z"/>
+<text class="d-f d-nos-i" transform="matrix(0.866 0.500 -0.866 0.500 29.4 -211)" text-anchor="middle">config</text>
+<path class="d-nos-l d-e" d="M29.4 -151L88.3 -117L88.3 -133L29.4 -167Z"/>
+<path class="d-nos-r d-e" d="M88.3 -117L174.9 -167L174.9 -183L88.3 -133Z"/>
+<path class="d-nos-t d-e" d="M116 -217L174.9 -183L88.3 -133L29.4 -167Z"/>
+<text class="d-f d-nos-i" transform="matrix(0.866 0.500 -0.866 0.500 97 -172)" text-anchor="middle">events</text>
+<path class="d-thin" d="M190.5 125L228.5 116L243.5 116"/>
+<circle class="d-muted" cx="190.5" cy="125" r="2.6"/>
+<text class="d-b" x="250.5" y="121">Your switch</text>
+<text class="d-m" x="250.5" y="139">with its SDK: you have this</text>
+<path class="d-thin" d="M190.5 38L228.5 29L243.5 29"/>
+<circle class="d-muted" cx="190.5" cy="38" r="2.6"/>
+<text class="d-b" x="250.5" y="34">Your table of functions</text>
+<text class="d-m" x="250.5" y="52">you write this: three are required</text>
+<path class="d-thin" d="M190.5 -57L228.5 -66L243.5 -66"/>
+<circle class="d-muted" cx="190.5" cy="-57" r="2.6"/>
+<text class="d-b" x="250.5" y="-61">The library</text>
+<text class="d-m" x="250.5" y="-43">queues, timers, rings, R-APS, CCM,</text>
+<text class="d-m" x="250.5" y="-25">commands, log, debug output</text>
+<path class="d-thin" d="M190.5 -149L228.5 -158L243.5 -158"/>
+<circle class="d-muted" cx="190.5" cy="-149" r="2.6"/>
+<text class="d-b" x="250.5" y="-153">Your NOS</text>
+<text class="d-m" x="250.5" y="-135">calls it from any thread:</text>
+<text class="d-c" x="250.5" y="-117">erps_rt_exec  erps_rt_rx  erps_rt_link</text>
+</svg>
+</figure>
+<div class="tw"><table>
+<thead><tr><th scope="col">Step</th><th scope="col">Result</th></tr></thead>
+<tbody>
+<tr><td><a href="#1-get-the-library">1. Get the library</a></td><td>it compiles in your build</td></tr>
+<tr><td><a href="#2-write-your-functions">2. Write your functions</a></td><td class="wrap">the library can control your switch</td></tr>
+<tr><td><a href="#3-pass-events-in">3. Pass events in</a></td><td>it hears frames and link changes</td></tr>
+<tr><td><a href="#4-start-it">4. Start it</a></td><td>it runs in your NOS</td></tr>
+<tr><td><a href="#5-test-with-one-cable">5. Test with one cable</a></td><td>your functions are right</td></tr>
+<tr><td><a href="#6-configure-the-ring">6. Configure the ring</a></td><td>three switches, one ring</td></tr>
+<tr><td><a href="#7-go-live">7. Go live</a></td><td>a cable breaks and traffic goes on</td></tr>
+</tbody></table></div>
+<p>A few words that you will meet:</p>
+<div class="tw"><table>
+<thead><tr><th scope="col">Word</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><td>RPL</td><td class="wrap">ring protection link: the link that is blocked while the ring is whole. Its <em>owner</em> is the switch that blocks it</td></tr>
+<tr><td>R-APS</td><td class="wrap">the control frames in which the switches of a ring tell each other about failures</td></tr>
+<tr><td>CCM</td><td class="wrap">continuity check messages: both ends of a link send them all the time, so a dead link is noticed even if it looks "up"</td></tr>
+<tr><td>FDB</td><td class="wrap">the table of MAC addresses that a switch has learned. When the ring changes, it must forget them</td></tr>
+<tr><td>Idle, Protection, Pending</td><td class="wrap">the ring is whole; a link has failed; it is repaired, and the ring waits before it goes back</td></tr>
+</tbody></table></div>
+<h2 id="1-get-the-library">1. Get the library<a class="anchor" href="#1-get-the-library" aria-label="Link to: 1. Get the library">#</a></h2>
+<pre class="code">git clone https://github.com/harshithsunku/liberps &amp;&amp; cd liberps
+make amalgamation
+ls build/amalgamation           <span class="c"> # LICENSE  erps_port.h  liberps.c  liberps.h</span></pre>
+<p>The <a href="https://github.com/harshithsunku/liberps/releases">releases</a> have the same four files as an archive.</p>
+<p>Copy them into your source tree and add <code>liberps.c</code> to your build. It needs no compiler flags; on Linux, link with <code>-pthread</code>. You use CMake or pkg-config? See <a href="integration.html#1-get-it-into-your-build">the other ways</a>.</p>
+<p><strong>You should see:</strong> <code>cc -c liberps.c</code> ends without a warning.</p>
+<div class="tw"><table>
+<thead><tr><th scope="col">If not</th><th scope="col">Then</th></tr></thead>
+<tbody>
+<tr><td>your system has no <code>pthread.h</code></td><td class="wrap">threads, mutexes and clock are macros in <code>erps_port.h</code>: <a href="integration.html#8-the-porting-header">the porting header</a></td></tr>
+<tr><td>your compiler is older than C11</td><td class="wrap">compile <code>liberps.c</code> as C++17, or with a newer compiler; the header works in both</td></tr>
+</tbody></table></div>
+<h2 id="2-write-your-functions">2. Write your functions<a class="anchor" href="#2-write-your-functions" aria-label="Link to: 2. Write your functions">#</a></h2>
+<p>Three functions are required. They run in the thread of the library, one at a time, and no lock is held meanwhile.</p>
+<pre class="code"><span class="c">/* my_erps.c */</span>
+<span class="p">#include</span> <span class="s">&lt;stdio.h&gt;</span>
+<span class="p">#include</span> <span class="s">"liberps.h"</span>
+<span class="p">#include</span> <span class="s">"sdk.h"</span>                                <span class="c">/* your SDK */</span>
+
+<span class="c">/* Send one complete Ethernet frame, also out of a blocked port. */</span>
+<span class="k">static</span> <span class="k">int</span> my_tx(<span class="k">void</span> *ctx, <span class="t">uint32_t</span> port, <span class="k">const</span> <span class="t">uint8_t</span> *frame, <span class="t">size_t</span> len)
+{
+    <span class="k">return</span> sdk_packet_tx(port, frame, len);     <span class="c">/* 0 = sent */</span>
+}
+
+<span class="c">/* Stop or allow forwarding in the VLANs of the ring. Return 0 only when it is done. */</span>
+<span class="k">static</span> <span class="k">int</span> my_set_port_state(<span class="k">void</span> *ctx, <span class="k">const</span> <span class="t">erps_ring_t</span> *ring, <span class="t">uint32_t</span> port,
+                             <span class="k">unsigned</span> block)
+{
+    <span class="k">for</span> (<span class="k">unsigned</span> vlan = <span class="n">1</span>; vlan &lt;= <span class="n">4094</span>; vlan++)
+        <span class="k">if</span> (<span class="m">erps_vlans_has</span>(&amp;ring-&gt;config-&gt;vlans, vlan))
+            <span class="k">if</span> (sdk_vlan_port_forward(vlan, port, !(block &amp; <span class="m">ERPS_BLOCK_TRAFFIC</span>)) != <span class="n">0</span>)
+                <span class="k">return</span> -<span class="n">1</span>;                      <span class="c">/* the library tries again */</span>
+    <span class="k">return</span> <span class="n">0</span>;
+}
+
+<span class="c">/* Forget the MAC addresses that were learned on the two ring ports. */</span>
+<span class="k">static</span> <span class="k">int</span> my_flush_fdb(<span class="k">void</span> *ctx, <span class="k">const</span> <span class="t">erps_ring_t</span> *ring)
+{
+    <span class="k">const</span> <span class="t">erps_port_cfg_t</span> *port = ring-&gt;config-&gt;cfg.port;
+    <span class="c">/* the VLANs are an erps_vlans_t: ask it with erps_vlans_has(), as above */</span>
+    <span class="k">return</span> sdk_fdb_flush(port[<span class="n">0</span>].handle, port[<span class="n">1</span>].handle, &amp;ring-&gt;config-&gt;vlans);
+}</pre>
+<p>The second one keeps your network free of loops. This is what the library does with its answer:</p>
+<figure class="fig">
+<svg class="drawing" viewBox="-6 -6 640 130" style="--w:640px" role="img" aria-label="Block, confirm, open. First the library blocks the failed port. Only when the switch has confirmed this, it tells the other nodes, and only then the blocked link opens. If the switch refuses, nothing opens, and the block is tried again every 100 milliseconds.">
+<rect class="d-card" x="0" y="0" width="176" height="66" rx="6"/>
+<text class="d-b" x="88" y="21" text-anchor="middle">1. Block</text>
+<text class="d-c" x="88" y="38" text-anchor="middle">set_port_state()</text>
+<text class="d-m" x="88" y="55" text-anchor="middle">for the failed port</text>
+<rect class="d-card" x="226" y="0" width="176" height="66" rx="6"/>
+<text class="d-b" x="314" y="21" text-anchor="middle">2. Confirm</text>
+<text class="d-m" x="314" y="38" text-anchor="middle">your function returns 0:</text>
+<text class="d-m" x="314" y="55" text-anchor="middle">the hardware has done it</text>
+<rect class="d-card" x="452" y="0" width="176" height="66" rx="6"/>
+<text class="d-b" x="540" y="21" text-anchor="middle">3. Tell and open</text>
+<text class="d-m" x="540" y="38" text-anchor="middle">R-APS(SF) leaves;</text>
+<text class="d-m" x="540" y="55" text-anchor="middle">the other link opens</text>
+<path class="d-arrow" d="M177 33L216 33"/>
+<path class="d-tip" d="M225 33L216 37.6L216 28.4Z"/>
+<path class="d-arrow" d="M403 33L442 33"/>
+<path class="d-tip" d="M451 33L442 37.6L442 28.4Z"/>
+<path class="d-arrow" d="M314 67L314 118L88 118L88 77"/>
+<path class="d-tip" d="M88 68L92.6 77L83.4 77Z"/>
+<text class="d-m" x="201" y="112" text-anchor="middle">error: again after 100 ms</text>
+</svg>
+</figure>
+<p>Three more are short, and with them your commands can say <code>eth1</code>:</p>
+<pre class="code"><span class="k">static</span> <span class="k">int</span> my_port_lookup(<span class="k">void</span> *ctx, <span class="k">const</span> <span class="k">char</span> *name, <span class="t">uint32_t</span> *port, <span class="t">uint8_t</span> mac[<span class="n">6</span>])
+{
+    <span class="k">return</span> sdk_port_by_name(name, port) == <span class="n">0</span> ? sdk_port_mac(*port, mac) : -<span class="n">1</span>;
+}
+
+<span class="k">static</span> <span class="k">int</span> my_port_link(<span class="k">void</span> *ctx, <span class="t">uint32_t</span> port)
+{
+    <span class="k">return</span> sdk_port_is_up(port);                <span class="c">/* 1 up, 0 down */</span>
+}
+
+<span class="k">static</span> <span class="k">int</span> my_system_mac(<span class="k">void</span> *ctx, <span class="t">uint8_t</span> mac[<span class="n">6</span>])
+{
+    <span class="k">return</span> sdk_base_mac(mac);
+}</pre>
+<p><strong>You should see:</strong> the file compiles.</p>
+<div class="tw"><table>
+<thead><tr><th scope="col">Check this now</th><th scope="col">Why</th></tr></thead>
+<tbody>
+<tr><td class="wrap">a blocked port still sends and receives control frames</td><td class="wrap">R-APS and CCM must pass it, or the ring cannot recover. Block <em>forwarding in a VLAN</em>, for example with a spanning tree state, not the port</td></tr>
+<tr><td class="wrap">an error of the SDK becomes a return value that is not 0</td><td class="wrap">if you report a block that did not happen, the ring opens the other port, and there is a loop</td></tr>
+<tr><td class="wrap">the function waits until the hardware is ready</td><td class="wrap">the next steps of the protocol rely on it</td></tr>
+</tbody></table></div>
+<h2 id="3-pass-events-in">3. Pass events in<a class="anchor" href="#3-pass-events-in" aria-label="Link to: 3. Pass events in">#</a></h2>
+<p>The library must hear two things from your switch: control frames and link changes. These calls never wait, so you can make them in any callback of your SDK.</p>
+<figure class="fig">
+<svg class="drawing" viewBox="-221 -167 619 393" style="--w:619px" role="img" aria-label="Events go up, calls go down. The switch passes control frames and link changes up to the library with erps_rt_rx and erps_rt_link. The library calls your functions: tx to send a frame, set_port_state to block or open a port, flush_fdb to forget addresses.">
+<path class="d-s" d="M0 5L242.5 145L112.6 220L-129.9 80Z"/>
+<path class="d-nos-l d-e" d="M-129.9 75L112.6 215L112.6 189L-129.9 49Z"/>
+<path class="d-nos-r d-e" d="M112.6 215L242.5 140L242.5 114L112.6 189Z"/>
+<path class="d-nos-t d-e" d="M0 -26L242.5 114L112.6 189L-129.9 49Z"/>
+<path class="d-chip-r" d="M-108.6 79.5L-97.3 86L-97.3 75.6L-108.6 69.1Z"/>
+<circle class="d-ok" cx="-103" cy="68.4" r="2"/>
+<path class="d-chip-r" d="M-81.6 95.1L-70.4 101.6L-70.4 91.2L-81.6 84.7Z"/>
+<circle class="d-ok" cx="-76" cy="83.9" r="2"/>
+<path class="d-chip-r" d="M-54.7 110.6L-43.4 117.1L-43.4 106.7L-54.7 100.2Z"/>
+<path class="d-chip-r" d="M-27.8 126.2L-16.5 132.7L-16.5 122.3L-27.8 115.8Z"/>
+<path class="d-chip-r" d="M-0.8 141.7L10.4 148.2L10.4 137.8L-0.8 131.3Z"/>
+<path class="d-chip-r" d="M26.1 157.3L37.4 163.8L37.4 153.4L26.1 146.9Z"/>
+<path class="d-chip-r" d="M53.1 172.8L64.3 179.3L64.3 168.9L53.1 162.4Z"/>
+<path class="d-chip-r" d="M80 188.4L91.3 194.9L91.3 184.5L80 178Z"/>
+<path class="d-thin" d="M48.9 104.2L43.7 109.2"/>
+<path class="d-thin" d="M165.6 110.4L170.8 115.4"/>
+<path class="d-thin" d="M67.1 114.8L61.9 119.8"/>
+<path class="d-thin" d="M150.5 119.1L155.7 124.1"/>
+<path class="d-thin" d="M85.3 125.2L80.1 130.2"/>
+<path class="d-thin" d="M135.3 127.9L140.5 132.9"/>
+<path class="d-thin" d="M103.5 135.8L98.3 140.8"/>
+<path class="d-thin" d="M120.2 136.6L125.4 141.6"/>
+<path class="d-chip-l d-e" d="M39.8 101L112.6 143L112.6 134L39.8 92Z"/>
+<path class="d-chip-r d-e" d="M112.6 143L173.2 108L173.2 99L112.6 134Z"/>
+<path class="d-chip-t d-e" d="M100.5 57L173.2 99L112.6 134L39.8 92Z"/>
+<text class="d-f d-chip-i" transform="matrix(0.866 0.500 -0.866 0.500 102.2 98)" text-anchor="middle">ASIC</text>
+<path class="d-lib-l d-e" d="M-103.9 -70L103.9 50L103.9 24L-103.9 -96Z"/>
+<path class="d-lib-r d-e" d="M103.9 50L216.5 -15L216.5 -41L103.9 24Z"/>
+<path class="d-lib-t d-e" d="M8.7 -161L216.5 -41L103.9 24L-103.9 -96Z"/>
+<text class="d-n d-lib-i" transform="matrix(0.866 0.500 0.000 1.000 -93.5 -72)">liberps</text>
+<path class="d-arrow d-l-ok" d="M-77.9 63L-77.9 -44"/>
+<path class="d-ok" d="M-77.9 -53L-73.3 -44L-82.5 -44Z"/>
+<path class="d-arrow d-l-ok" d="M-41.6 84L-41.6 -23"/>
+<path class="d-ok" d="M-41.6 -32L-37 -23L-46.2 -23Z"/>
+<path class="d-arrow d-l-link" d="M27.7 8L27.7 115"/>
+<path class="d-link" d="M27.7 124L23.1 115L32.3 115Z"/>
+<path class="d-arrow d-l-link" d="M64.1 29L64.1 136"/>
+<path class="d-link" d="M64.1 145L59.5 136L68.7 136Z"/>
+<text class="d-b" x="-93.9" y="-14" text-anchor="end">Events</text>
+<text class="d-c" x="-93.9" y="4" text-anchor="end">erps_rt_rx()</text>
+<text class="d-c" x="-93.9" y="22" text-anchor="end">erps_rt_link()</text>
+<text class="d-b" x="254.1" y="35">Calls</text>
+<text class="d-c" x="254.1" y="53">tx()</text>
+<text class="d-c" x="254.1" y="71">set_port_state()</text>
+<text class="d-c" x="254.1" y="89">flush_fdb()</text>
+<path class="d-thin" d="M70.1 45L222.1 30L246.1 30"/>
+</svg>
+</figure>
+<pre class="code"><span class="k">static</span> <span class="t">erps_rt_t</span> *rt;
+
+<span class="k">static</span> <span class="k">void</span> on_packet(<span class="t">uint32_t</span> port, <span class="k">const</span> <span class="t">uint8_t</span> *frame, <span class="t">size_t</span> len)
+{
+    <span class="c">/* the whole frame, with its VLAN tag if it has one, without the FCS */</span>
+    <span class="m">erps_rt_rx</span>(rt, port, frame, len);
+}
+
+<span class="k">static</span> <span class="k">void</span> on_link(<span class="t">uint32_t</span> port, <span class="k">bool</span> up)
+{
+    <span class="m">erps_rt_link</span>(rt, port, up);
+}
+
+<span class="c">/* Called when the library is ready for events, and when it needs no more. */</span>
+<span class="k">static</span> <span class="k">int</span> my_open(<span class="k">void</span> *ctx, <span class="t">erps_rt_t</span> *runtime)
+{
+    rt = runtime;
+    <span class="k">return</span> sdk_register(on_packet, on_link);
+}
+
+<span class="k">static</span> <span class="k">void</span> my_close(<span class="k">void</span> *ctx, <span class="t">erps_rt_t</span> *runtime)
+{
+    sdk_unregister();                           <span class="c">/* waits for running callbacks */</span>
+}
+
+<span class="k">static</span> <span class="k">const</span> <span class="t">erps_platform_t</span> my_switch = {
+    .abi = <span class="m">ERPS_PLATFORM_ABI</span>,
+    .flags = <span class="m">ERPS_PLATFORM_SW_RAPS_FORWARDING</span>,  <span class="c">/* the library forwards R-APS */</span>
+    .tx = my_tx,
+    .set_port_state = my_set_port_state,
+    .flush_fdb = my_flush_fdb,
+    .port_lookup = my_port_lookup,
+    .port_link = my_port_link,
+    .system_mac = my_system_mac,
+    .open = my_open,
+    .close = my_close,
+};</pre>
+<p>The library copies the frame, so the buffer is yours again when <code>erps_rt_rx()</code> returns. Make both calls from a normal thread, not from an interrupt.</p>
+<p>Then tell your switch to send these frames to the CPU, in a queue of high priority, and not to forward them:</p>
+<div class="tw"><table>
+<thead><tr><th scope="col">Frame</th><th scope="col">Destination</th><th scope="col">EtherType</th><th scope="col">VLAN tag</th></tr></thead>
+<tbody>
+<tr><td>R-APS</td><td><code>01-19-A7-00-00-xx</code></td><td><code>0x8902</code></td><td>the R-APS VLAN, here 100</td></tr>
+<tr><td class="wrap">CCM, if the library checks the links</td><td><code>01-80-C2-00-00-3x</code></td><td><code>0x8902</code></td><td>none, unless you configure one</td></tr>
+</tbody></table></div>
+<div class="tw"><table>
+<thead><tr><th scope="col">If your SDK</th><th scope="col">Then</th></tr></thead>
+<tbody>
+<tr><td class="wrap">takes the VLAN tag out of the frame</td><td class="wrap">use <code>erps_rt_rx_pdu()</code> and give it the VLAN: <a href="integration.html#4-pass-events-in">pass events in</a></td></tr>
+<tr><td>cannot stop forwarding R-APS</td><td class="wrap">leave out the flag in the table: <a href="integration.html#who-forwards-r-aps">who forwards R-APS</a></td></tr>
+<tr><td>has no link callback</td><td class="wrap">ask it every few milliseconds, or let the continuity check watch the links</td></tr>
+<tr><td class="wrap">controls several switches, for example in a chassis</td><td class="wrap">create one runtime for each. <code>ctx</code> is the pointer that you give to <code>erps_rt_create()</code>: keep <code>rt</code> and the number of the switch there, instead of the global variable</td></tr>
+</tbody></table></div>
+<h2 id="4-start-it">4. Start it<a class="anchor" href="#4-start-it" aria-label="Link to: 4. Start it">#</a></h2>
+<figure class="fig">
+<svg class="drawing" viewBox="-97 -68 868 245" style="--w:868px" role="img" aria-label="Four ways to run it. One: a thread of its own inside your process, erps_rt_start. Two: a task of yours, erps_rt_run. Three: inside your event loop, without any thread, erps_rt_process. Four: a process of its own beside your NOS, erps_main.">
+<path class="d-glass" d="M0 0L90.1 52L0 104L-90.1 52Z"/>
+<path class="d-glass" d="M-90.1 52L-90.1 -10L0 -62L90.1 -10L90.1 52"/>
+<path class="d-glass" d="M0 0L0 -62"/>
+<path class="d-s" d="M0 15L69.3 55L39.8 72L-29.4 32Z"/>
+<path class="d-nos-l d-e" d="M-29.4 29L39.8 69L39.8 39L-29.4 -1Z"/>
+<path class="d-nos-r d-e" d="M39.8 69L69.3 52L69.3 22L39.8 39Z"/>
+<path class="d-nos-t d-e" d="M0 -18L69.3 22L39.8 39L-29.4 -1Z"/>
+<path class="d-s" d="M-41.6 39L27.7 79L1.7 94L-67.5 54Z"/>
+<path class="d-lib-l d-e" d="M-67.5 51L1.7 91L1.7 61L-67.5 21Z"/>
+<path class="d-lib-r d-e" d="M1.7 91L27.7 76L27.7 46L1.7 61Z"/>
+<path class="d-lib-t d-e" d="M-41.6 6L27.7 46L1.7 61L-67.5 21Z"/>
+<text class="d-f d-lib-i" transform="matrix(0.866 0.500 0.000 1.000 -62.4 44)">liberps</text>
+<text class="d-f d-nos-i" transform="matrix(0.866 0.500 -0.866 0.500 14.7 13.5)" text-anchor="middle">NOS</text>
+<text class="d-b" x="0" y="146" text-anchor="middle">A thread of its own</text>
+<text class="d-c" x="0" y="166" text-anchor="middle">erps_rt_start()</text>
+<path class="d-glass" d="M221.7 0L311.8 52L221.7 104L131.6 52Z"/>
+<path class="d-glass" d="M131.6 52L131.6 -10L221.7 -62L311.8 -10L311.8 52"/>
+<path class="d-glass" d="M221.7 0L221.7 -62"/>
+<path class="d-s" d="M223.4 13L292.7 53L279.7 60.5L210.4 20.5Z"/>
+<path class="d-nos-l d-e" d="M210.4 18.5L279.7 58.5L279.7 32.5L210.4 -7.5Z"/>
+<path class="d-nos-r d-e" d="M279.7 58.5L292.7 51L292.7 25L279.7 32.5Z"/>
+<path class="d-nos-t d-e" d="M223.4 -15L292.7 25L279.7 32.5L210.4 -7.5Z"/>
+<path class="d-s" d="M204.4 24L273.7 64L260.7 71.5L191.4 31.5Z"/>
+<path class="d-nos-l d-e" d="M191.4 29.5L260.7 69.5L260.7 43.5L191.4 3.5Z"/>
+<path class="d-nos-r d-e" d="M260.7 69.5L273.7 62L273.7 36L260.7 43.5Z"/>
+<path class="d-nos-t d-e" d="M204.4 -4L273.7 36L260.7 43.5L191.4 3.5Z"/>
+<path class="d-s" d="M185.3 35L254.6 75L241.6 82.5L172.3 42.5Z"/>
+<path class="d-lib-l d-e" d="M172.3 40.5L241.6 80.5L241.6 54.5L172.3 14.5Z"/>
+<path class="d-lib-r d-e" d="M241.6 80.5L254.6 73L254.6 47L241.6 54.5Z"/>
+<path class="d-lib-t d-e" d="M185.3 7L254.6 47L241.6 54.5L172.3 14.5Z"/>
+<path class="d-s" d="M166.3 46L235.6 86L222.6 93.5L153.3 53.5Z"/>
+<path class="d-nos-l d-e" d="M153.3 51.5L222.6 91.5L222.6 65.5L153.3 25.5Z"/>
+<path class="d-nos-r d-e" d="M222.6 91.5L235.6 84L235.6 58L222.6 65.5Z"/>
+<path class="d-nos-t d-e" d="M166.3 18L235.6 58L222.6 65.5L153.3 25.5Z"/>
+<text class="d-f d-lib-t-ink" transform="matrix(0.866 0.500 -0.866 0.500 208.7 33.5)" text-anchor="middle">liberps</text>
+<text class="d-b" x="221.7" y="146" text-anchor="middle">Your own task</text>
+<text class="d-c" x="221.7" y="166" text-anchor="middle">erps_rt_run()</text>
+<path class="d-glass" d="M443.4 0L533.5 52L443.4 104L353.3 52Z"/>
+<path class="d-glass" d="M353.3 52L353.3 -10L443.4 -62L533.5 -10L533.5 52"/>
+<path class="d-glass" d="M443.4 0L443.4 -62"/>
+<path class="d-s" d="M443.4 15L512.7 55L445.1 94L375.9 54Z"/>
+<path class="d-nos-l d-e" d="M375.9 51L445.1 91L445.1 67L375.9 27Z"/>
+<path class="d-nos-r d-e" d="M445.1 91L512.7 52L512.7 28L445.1 67Z"/>
+<path class="d-nos-t d-e" d="M443.4 -12L512.7 28L445.1 67L375.9 27Z"/>
+<text class="d-f d-nos-i" transform="matrix(0.866 0.500 0.000 1.000 381.1 46)">NOS</text>
+<path class="d-lib-l d-e" d="M403.6 27L445.1 51L445.1 33L403.6 9Z"/>
+<path class="d-lib-r d-e" d="M445.1 51L486.7 27L486.7 9L445.1 33Z"/>
+<path class="d-lib-t d-e" d="M445.1 -15L486.7 9L445.1 33L403.6 9Z"/>
+<text class="d-f d-lib-i" transform="matrix(0.866 0.500 0.000 1.000 406.2 24.5)">liberps</text>
+<text class="d-b" x="443.4" y="146" text-anchor="middle">Your event loop</text>
+<text class="d-c" x="443.4" y="166" text-anchor="middle">erps_rt_process()</text>
+<path class="d-glass" d="M675.5 -6L765.6 46L724 70L633.9 18Z"/>
+<path class="d-glass" d="M633.9 18L633.9 -26L675.5 -50L765.6 2L765.6 46"/>
+<path class="d-glass" d="M675.5 -6L675.5 -50"/>
+<path class="d-s" d="M677.2 6L748.2 47L722.3 62L651.3 21Z"/>
+<path class="d-nos-l d-e" d="M651.3 19L722.3 60L722.3 34L651.3 -7Z"/>
+<path class="d-nos-r d-e" d="M722.3 60L748.2 45L748.2 19L722.3 34Z"/>
+<path class="d-nos-t d-e" d="M677.2 -22L748.2 19L722.3 34L651.3 -7Z"/>
+<text class="d-f d-nos-i" transform="matrix(0.866 0.500 -0.866 0.500 694.6 9)" text-anchor="middle">NOS</text>
+<path class="d-glass" d="M604.5 35L694.6 87L653 111L562.9 59Z"/>
+<path class="d-glass" d="M562.9 59L562.9 15L604.5 -9L694.6 43L694.6 87"/>
+<path class="d-glass" d="M604.5 35L604.5 -9"/>
+<path class="d-s" d="M606.2 47L677.2 88L651.3 103L580.2 62Z"/>
+<path class="d-lib-l d-e" d="M580.2 60L651.3 101L651.3 75L580.2 34Z"/>
+<path class="d-lib-r d-e" d="M651.3 101L677.2 86L677.2 60L651.3 75Z"/>
+<path class="d-lib-t d-e" d="M606.2 19L677.2 60L651.3 75L580.2 34Z"/>
+<text class="d-f d-lib-i" transform="matrix(0.866 0.500 0.000 1.000 586.3 55.5)">liberps</text>
+<text class="d-b" x="665.1" y="146" text-anchor="middle">A process of its own</text>
+<text class="d-c" x="665.1" y="166" text-anchor="middle">erps_main()</text>
+</svg>
+</figure>
+<p>Most systems take the first way, a thread inside their process:</p>
+<pre class="code"><span class="k">int</span> my_erps_start(<span class="k">void</span>)
+{
+    <span class="t">erps_rt_t</span> *new_rt;
+    <span class="k">if</span> (<span class="m">erps_rt_create</span>(&amp;my_switch, <span class="k">NULL</span>, <span class="k">NULL</span>, &amp;new_rt) != <span class="m">ERPS_OK</span>)
+        <span class="k">return</span> -<span class="n">1</span>;
+    <span class="k">if</span> (<span class="m">erps_rt_start</span>(new_rt) == <span class="m">ERPS_OK</span>)
+        <span class="k">return</span> <span class="n">0</span>;                               <span class="c">/* its thread is running */</span>
+    <span class="m">erps_rt_destroy</span>(new_rt);
+    <span class="k">return</span> -<span class="n">1</span>;
+}
+
+<span class="k">void</span> my_erps_stop(<span class="k">void</span>)
+{
+    <span class="m">erps_rt_destroy</span>(rt);                        <span class="c">/* blocks the ports, ends the thread */</span>
+}</pre>
+<div class="tw"><table>
+<thead><tr><th scope="col">You prefer</th><th scope="col">Call instead of <code>erps_rt_start()</code></th></tr></thead>
+<tbody>
+<tr><td class="wrap">a task of yours, with your priority and stack</td><td><code>erps_rt_run(rt)</code> in it</td></tr>
+<tr><td>your event loop, no thread</td><td class="wrap"><code>erps_rt_process(rt)</code> when <code>erps_rt_fd(rt)</code> is readable</td></tr>
+<tr><td>a process of its own</td><td class="wrap">write <code>int main(int c, char **v) { return erps_main(c, v, &amp;my_switch, NULL); }</code> instead of these two functions</td></tr>
+</tbody></table></div>
+<p>Everything else on this page stays the same. More: <a href="integration.html#3-choose-who-runs-it">choose who runs it</a>.</p>
+<p><strong>You should see:</strong> <code>my_erps_start()</code> returns 0, and nothing else happens. Without a ring, the library is quiet.</p>
+<h2 id="5-test-with-one-cable">5. Test with one cable<a class="anchor" href="#5-test-with-one-cable" aria-label="Link to: 5. Test with one cable">#</a></h2>
+<p>Before there is a ring, the library tests your functions with two ports of <strong>one</strong> switch and one cable.</p>
+<ol>
+<li>Choose two VLANs that nobody uses, here 100 for R-APS and 10 as the protected one. Create them in the switch, with both ports in them.</li>
+<li><strong>Take both ports out of all other VLANs.</strong> For them the cable would be a loop.</li>
+<li>Connect the two ports with the cable.</li>
+</ol>
+<figure class="fig">
+<svg class="drawing" viewBox="-348 -40 670 321" style="--w:670px" role="img" aria-label="The self-test. One switch, and one cable between its two ring ports. Continuity check messages and R-APS go through the cable in both directions. One of the two ports is always blocked for traffic, so the cable makes no loop.">
+<path class="d-s" d="M0 5L259.8 155L155.9 215L-103.9 65Z"/>
+<path class="d-nos-l d-e" d="M-103.9 60L155.9 210L155.9 176L-103.9 26Z"/>
+<path class="d-nos-r d-e" d="M155.9 210L259.8 150L259.8 116L155.9 176Z"/>
+<path class="d-nos-t d-e" d="M0 -34L259.8 116L155.9 176L-103.9 26Z"/>
+<path class="d-chip-r" d="M-80.7 63.2L-69.4 69.7L-69.4 59.3L-80.7 52.8Z"/>
+<path class="d-chip-r" d="M-51.8 79.9L-40.6 86.4L-40.6 76L-51.8 69.5Z"/>
+<circle class="d-ok" cx="-46.2" cy="68.7" r="2"/>
+<path class="d-chip-r" d="M-22.9 96.5L-11.7 103L-11.7 92.7L-22.9 86.2Z"/>
+<path class="d-chip-r" d="M5.9 113.2L17.2 119.7L17.2 109.3L5.9 102.8Z"/>
+<path class="d-chip-r" d="M34.8 129.9L46 136.4L46 126L34.8 119.5Z"/>
+<path class="d-chip-r" d="M63.7 146.6L74.9 153.1L74.9 142.7L63.7 136.2Z"/>
+<circle class="d-ok" cx="69.3" cy="135.4" r="2"/>
+<path class="d-chip-r" d="M92.5 163.2L103.8 169.7L103.8 159.3L92.5 152.8Z"/>
+<path class="d-chip-r" d="M121.4 179.9L132.6 186.4L132.6 176L121.4 169.5Z"/>
+<path class="d-thin" d="M26 69L20.8 74"/>
+<path class="d-thin" d="M132.1 77.8L137.3 82.8"/>
+<path class="d-thin" d="M43.3 79L38.1 84"/>
+<path class="d-thin" d="M119.1 85.2L124.3 90.2"/>
+<path class="d-thin" d="M60.6 89L55.4 94"/>
+<path class="d-thin" d="M106.1 92.8L111.3 97.8"/>
+<path class="d-thin" d="M77.9 99L72.7 104"/>
+<path class="d-thin" d="M93.1 100.2L98.3 105.2"/>
+<path class="d-chip-l d-e" d="M17.3 66L86.6 106L86.6 97L17.3 57Z"/>
+<path class="d-chip-r d-e" d="M86.6 106L138.6 76L138.6 67L86.6 97Z"/>
+<path class="d-chip-t d-e" d="M69.3 27L138.6 67L86.6 97L17.3 57Z"/>
+<text class="d-f d-chip-i" transform="matrix(0.866 0.500 -0.866 0.500 73.6 64.5)" text-anchor="middle">ASIC</text>
+<path class="d-cable-o" d="M-46.2 77.9L-86 112.3L-86 124.3L8.7 179L29.4 179L69.3 144.6"/>
+<path class="d-cable" d="M-46.2 77.9L-86 112.3L-86 124.3L8.7 179L29.4 179L69.3 144.6"/>
+<path class="d-frames d-l-ok" d="M-46.2 77.9L-86 112.3L-86 124.3L8.7 179L29.4 179L69.3 144.6"/>
+<path class="d-stop-l d-e" d="M32 173L46.8 181.5L46.8 155.5L32 147Z"/>
+<path class="d-stop-r d-e" d="M46.8 181.5L61.5 173L61.5 147L46.8 155.5Z"/>
+<path class="d-stop-t d-e" d="M46.8 138.5L61.5 147L46.8 155.5L32 147Z"/>
+<path class="d-paper" d="M35 164.3L43.8 169.4L43.8 163.7L35 158.6Z"/>
+<path class="d-paper" d="M49.7 169.4L58.5 164.3L58.5 158.6L49.7 163.7Z"/>
+<path class="d-thin" d="M-72.2 102.3L-114.4 90L-129.4 90"/>
+<circle class="d-muted" cx="-72.2" cy="102.3" r="2.6"/>
+<text class="d-b" x="-136.4" y="95" text-anchor="end">port0</text>
+<text class="d-m" x="-136.4" y="113" text-anchor="end">open</text>
+<path class="d-thin" d="M50.2 165L119.3 229L134.3 229"/>
+<circle class="d-muted" cx="50.2" cy="165" r="2.6"/>
+<text class="d-b" x="141.3" y="234">port1</text>
+<text class="d-m" x="141.3" y="252">blocked for traffic,</text>
+<text class="d-m" x="141.3" y="270">open for control frames</text>
+<path class="d-thin" d="M-38.7 151.7L-76.7 194.7L-91.7 194.7"/>
+<circle class="d-muted" cx="-38.7" cy="151.7" r="2.6"/>
+<text class="d-b" x="-98.7" y="199.7" text-anchor="end">One cable</text>
+<text class="d-m" x="-98.7" y="217.7" text-anchor="end">CCM and R-APS in both directions</text>
+</svg>
+</figure>
+<pre class="code"><span class="k">static</span> <span class="k">void</span> print(<span class="k">void</span> *session, <span class="k">const</span> <span class="k">char</span> *text)
+{
+    fputs(text, stdout);                        <span class="c">/* or your CLI session */</span>
+}
+
+<span class="c">/* Instead of my_erps_start(). Returns the number of failures. */</span>
+<span class="k">int</span> my_erps_self_test(<span class="k">const</span> <span class="k">char</span> *port0, <span class="k">const</span> <span class="k">char</span> *port1)
+{
+    <span class="c">/* ports, a VLAN for R-APS, a protected VLAN, CCM interval. Use free VLANs. */</span>
+    <span class="k">const</span> <span class="t">erps_self_test_t</span> test = { port0, port1, <span class="n">100</span>, <span class="n">10</span>, <span class="m">ERPS_CC_10MS</span> };
+    <span class="t">erps_rt_t</span> *new_rt;
+    <span class="k">if</span> (<span class="m">erps_rt_create</span>(&amp;my_switch, <span class="k">NULL</span>, <span class="k">NULL</span>, &amp;new_rt) != <span class="m">ERPS_OK</span>)
+        <span class="k">return</span> -<span class="n">1</span>;
+    <span class="k">int</span> failures = <span class="m">erps_rt_self_test</span>(new_rt, &amp;test, print, <span class="k">NULL</span>);
+    <span class="m">erps_rt_destroy</span>(new_rt);
+    <span class="k">return</span> failures;
+}</pre>
+<p><strong>You should see</strong>, for <code>my_erps_self_test("eth1", "eth2")</code>:</p>
+<pre class="code"><span class="ok">ok</span>    clock        a wait of 20000 us takes 20056 us
+<span class="ok">ok</span>    link         port0 eth1: handle 1, up; port1 eth2: handle 2, up
+<span class="ok">ok</span>    r-aps        sent and received on both ports, also on the blocked one, after 0 ms
+<span class="ok">ok</span>    blocking     set_port_state() takes up to 0.002 ms
+<span class="ok">ok</span>    flush        flush_fdb() takes 0.002 ms
+<span class="ok">ok</span>    ccm software both ends hear each other after 0 ms
+<span class="ok">ok</span>    ccm software RDI of port0 is seen at port1 after 10 ms
+<span class="ok">ok</span>    ccm software loss is noticed after 35 ms; 3.5 intervals are 35 ms
+<span class="ok">ok</span>    ccm software and works again after 10 ms
+<span class="ok">ok</span>    end          both ports are blocked, the ring is deleted</pre>
+<p>The times differ, and so does the duration: less than a second here, up to half a minute with slow CCM. Log messages about failures are normal during the test, since it causes some.</p>
+<div class="tw"><table>
+<thead><tr><th scope="col">If you see</th><th scope="col">Look at</th></tr></thead>
+<tbody>
+<tr><td><code>link ... down</code></td><td class="wrap">the cable, <code>my_port_link()</code>, and whether <code>my_port_lookup()</code> returns the right number</td></tr>
+<tr><td class="wrap"><code>r-aps: nothing from port0 has arrived at port1</code></td><td class="wrap">in this order: does <code>sdk_packet_tx()</code> send it (look at the port counters)? Does the trap send it to the CPU? Does <code>on_packet()</code> get it with its VLAN tag?</td></tr>
+<tr><td>... only if the port is blocked</td><td class="wrap">your function blocks the port and not the forwarding</td></tr>
+<tr><td class="wrap"><code>blocking: ... an error again and again</code></td><td class="wrap">the return value of <code>sdk_vlan_port_forward()</code>; does VLAN 10 exist?</td></tr>
+<tr><td class="wrap"><code>ccm: do CCM leave both ports and arrive?</code></td><td class="wrap">the trap for <code>01-80-C2-00-00-3x</code>; CCM have no VLAN tag</td></tr>
+<tr><td class="wrap"><code>note blocking: 3 calls reported an error at first</code></td><td class="wrap">your SDK was busy. Try again inside <code>my_set_port_state()</code> for a few milliseconds</td></tr>
+</tbody></table></div>
+<h2 id="6-configure-the-ring">6. Configure the ring<a class="anchor" href="#6-configure-the-ring" aria-label="Link to: 6. Configure the ring">#</a></h2>
+<p>Pass the lines that contain the word <code>erps</code> from your CLI, or from a file, to the library:</p>
+<pre class="code"><span class="k">bool</span> my_cli_line(<span class="k">const</span> <span class="k">char</span> *line)
+{
+    <span class="c">/* prints the answer, or "% reason" */</span>
+    <span class="k">return</span> <span class="m">erps_rt_exec</span>(rt, line, print, <span class="k">NULL</span>) == <span class="m">ERPS_OK</span>;
+}</pre>
+<p>Now three switches. In each of them, create VLANs 10 to 20 for your traffic and VLAN 100 for R-APS, with both ring ports in all of them. No other port may be in VLAN 100. Then connect port <code>eth2</code> of each switch with <code>eth1</code> of the next, but <strong>leave out the last cable</strong>, from switch 3 to switch 1, until all three are configured.</p>
+<figure class="fig">
+<svg class="drawing" viewBox="-307 -156 667 327" style="--w:667px" role="img" aria-label="Three switches in a ring. Port eth2 of each switch is connected with port eth1 of the next one. The link between switch 3 and switch 1 is the ring protection link, blocked at both ends. Switch 1 is its owner, switch 3 its neighbour.">
+<ellipse class="d-g" cx="0" cy="0" rx="259.6" ry="149.9"/>
+<path class="d-cable-o" d="M162.2 -56.8L0 99.1"/>
+<path class="d-cable" d="M162.2 -56.8L0 99.1"/>
+<path class="d-cable-o" d="M0 99.1L-162.2 -56.8"/>
+<path class="d-cable" d="M0 99.1L-162.2 -56.8"/>
+<path class="d-cable-o" d="M-162.2 -56.8L162.2 -56.8"/>
+<path class="d-cable" d="M-162.2 -56.8L162.2 -56.8"/>
+<path class="d-frames d-l-ok" d="M162.2 -58.8L0 97.1L-162.2 -58.8"/>
+<path class="d-s" d="M-162.2 -78.8L-103.3 -44.8L-162.2 -10.8L-221.1 -44.8Z"/>
+<path class="d-nos-l d-e" d="M-221.1 -49.8L-162.2 -15.8L-162.2 -35.8L-221.1 -69.8Z"/>
+<path class="d-nos-r d-e" d="M-162.2 -15.8L-103.3 -49.8L-103.3 -69.8L-162.2 -35.8Z"/>
+<path class="d-nos-t d-e" d="M-162.2 -103.8L-103.3 -69.8L-162.2 -35.8L-221.1 -69.8Z"/>
+<path class="d-chip-r" d="M-210.7 -49.8L-202 -44.8L-202 -52.8L-210.7 -57.8Z"/>
+<circle class="d-ok" cx="-206.4" cy="-59.3" r="2"/>
+<path class="d-chip-r" d="M-196 -41.3L-187.3 -36.3L-187.3 -44.3L-196 -49.3Z"/>
+<circle class="d-ok" cx="-191.7" cy="-50.8" r="2"/>
+<path class="d-chip-r" d="M-181.3 -32.8L-172.6 -27.8L-172.6 -35.8L-181.3 -40.8Z"/>
+<text class="d-n d-ink" transform="matrix(0.866 0.500 -0.866 0.500 -167.4 -66.8)" text-anchor="middle">3</text>
+<path class="d-stop-l d-e" d="M-99.3 -49.8L-86.3 -42.3L-86.3 -66.3L-99.3 -73.8Z"/>
+<path class="d-stop-r d-e" d="M-86.3 -42.3L-73.3 -49.8L-73.3 -73.8L-86.3 -66.3Z"/>
+<path class="d-stop-t d-e" d="M-86.3 -81.3L-73.3 -73.8L-86.3 -66.3L-99.3 -73.8Z"/>
+<path class="d-paper" d="M-96.7 -57.9L-88.9 -53.4L-88.9 -58.7L-96.7 -63.2Z"/>
+<path class="d-paper" d="M-83.7 -53.4L-75.9 -57.9L-75.9 -63.2L-83.7 -58.7Z"/>
+<path class="d-s" d="M162.2 -78.8L221.1 -44.8L162.2 -10.8L103.3 -44.8Z"/>
+<path class="d-nos-l d-e" d="M103.3 -49.8L162.2 -15.8L162.2 -35.8L103.3 -69.8Z"/>
+<path class="d-nos-r d-e" d="M162.2 -15.8L221.1 -49.8L221.1 -69.8L162.2 -35.8Z"/>
+<path class="d-nos-t d-e" d="M162.2 -103.8L221.1 -69.8L162.2 -35.8L103.3 -69.8Z"/>
+<path class="d-chip-r" d="M113.7 -49.8L122.4 -44.8L122.4 -52.8L113.7 -57.8Z"/>
+<circle class="d-ok" cx="118" cy="-59.3" r="2"/>
+<path class="d-chip-r" d="M128.4 -41.3L137.1 -36.3L137.1 -44.3L128.4 -49.3Z"/>
+<circle class="d-ok" cx="132.8" cy="-50.8" r="2"/>
+<path class="d-chip-r" d="M143.2 -32.8L151.8 -27.8L151.8 -35.8L143.2 -40.8Z"/>
+<text class="d-n d-ink" transform="matrix(0.866 0.500 -0.866 0.500 157 -66.8)" text-anchor="middle">1</text>
+<path class="d-stop-l d-e" d="M73.3 -49.8L86.3 -42.3L86.3 -66.3L73.3 -73.8Z"/>
+<path class="d-stop-r d-e" d="M86.3 -42.3L99.3 -49.8L99.3 -73.8L86.3 -66.3Z"/>
+<path class="d-stop-t d-e" d="M86.3 -81.3L99.3 -73.8L86.3 -66.3L73.3 -73.8Z"/>
+<path class="d-paper" d="M75.9 -57.9L83.7 -53.4L83.7 -58.7L75.9 -63.2Z"/>
+<path class="d-paper" d="M88.9 -53.4L96.7 -57.9L96.7 -63.2L88.9 -58.7Z"/>
+<path class="d-s" d="M0 77.1L58.9 111.1L0 145.1L-58.9 111.1Z"/>
+<path class="d-nos-l d-e" d="M-58.9 106.1L0 140.1L0 120.1L-58.9 86.1Z"/>
+<path class="d-nos-r d-e" d="M0 140.1L58.9 106.1L58.9 86.1L0 120.1Z"/>
+<path class="d-nos-t d-e" d="M0 52.1L58.9 86.1L0 120.1L-58.9 86.1Z"/>
+<path class="d-chip-r" d="M-48.5 106.1L-39.8 111.1L-39.8 103.1L-48.5 98.1Z"/>
+<circle class="d-ok" cx="-44.2" cy="96.6" r="2"/>
+<path class="d-chip-r" d="M-33.8 114.6L-25.1 119.6L-25.1 111.6L-33.8 106.6Z"/>
+<circle class="d-ok" cx="-29.4" cy="105.1" r="2"/>
+<path class="d-chip-r" d="M-19.1 123.1L-10.4 128.1L-10.4 120.1L-19.1 115.1Z"/>
+<text class="d-n d-ink" transform="matrix(0.866 0.500 -0.866 0.500 -5.2 89.1)" text-anchor="middle">2</text>
+<text class="d-c" x="129" y="-5.5">eth2</text>
+<text class="d-c" x="59.3" y="-31.8" text-anchor="middle">eth1</text>
+<text class="d-c" x="-70.2" y="50.9" text-anchor="end">eth2</text>
+<text class="d-c" x="70.2" y="50.9">eth1</text>
+<text class="d-c" x="-59.3" y="-31.8" text-anchor="middle">eth2</text>
+<text class="d-c" x="-129" y="-5.5" text-anchor="end">eth1</text>
+<text class="d-b" x="232.2" y="-77.8">Switch 1</text>
+<text class="d-m" x="232.2" y="-59.8">owner of the RPL</text>
+<text class="d-b" x="0" y="160.1" text-anchor="middle">Switch 2</text>
+<text class="d-b" x="-232.2" y="-77.8" text-anchor="end">Switch 3</text>
+<text class="d-m" x="-232.2" y="-59.8" text-anchor="end">neighbour</text>
+<text class="d-f d-amber" x="0" y="-77.8" text-anchor="middle">RPL</text>
+</svg>
+</figure>
+<p>Switch 1 is the owner of the ring protection link (RPL). That is the link which is blocked as long as all is well:</p>
+<pre class="code"><span class="k">erps</span> ring R1 ring-id 1 raps-vid 100 port0 eth1 port1 eth2
+<span class="k">erps</span> ring R1 protected-vlans 10-20
+<span class="k">erps</span> ring R1 role owner rpl-port 0
+<span class="k">erps</span> ring R1 enable</pre>
+<p>Switch 2:</p>
+<pre class="code"><span class="k">erps</span> ring R1 ring-id 1 raps-vid 100 port0 eth1 port1 eth2
+<span class="k">erps</span> ring R1 protected-vlans 10-20
+<span class="k">erps</span> ring R1 enable</pre>
+<p>Switch 3 is at the other end of the RPL:</p>
+<pre class="code"><span class="k">erps</span> ring R1 ring-id 1 raps-vid 100 port0 eth1 port1 eth2
+<span class="k">erps</span> ring R1 protected-vlans 10-20
+<span class="k">erps</span> ring R1 role neighbour rpl-port 1
+<span class="k">erps</span> ring R1 enable</pre>
+<p>As long as the last cable is missing, <code>show erps</code> says <code>Protection</code> everywhere. Plug it in now. The ring goes to <code>Pending</code>, and after 5 minutes to <code>Idle</code>. To skip that wait, enter <code>erps ring R1 clear</code> at the owner. All switches are in <code>Idle</code> at most 5 seconds later.</p>
+<p><strong>You should see</strong>, with <code>show erps</code> at switch 1:</p>
+<pre class="code">Ring         ID   VID   Role          State          Port0              Port1              Top request
+R1           1    100   rpl-owner     Idle           eth1:B             eth2:F             R-APS(NR) 02:00:00:00:00:03 bpr1 @p1</pre>
+<p><code>B</code> is blocked and <code>F</code> forwards. Switch 3 shows <code>eth2:B</code>, and switch 2 has no blocked port. The last column is what the ring has acted on last: a message, a timer or a command, so it can be another one than here. Now a host at one switch reaches the hosts at the others.</p>
+<div class="tw"><table>
+<thead><tr><th scope="col">If you see</th><th scope="col">Look at</th></tr></thead>
+<tbody>
+<tr><td><code>Not running</code> with a reason</td><td class="wrap">the reason: a port name, a VLAN, a missing node ID</td></tr>
+<tr><td class="wrap">two switches in <code>Idle</code>, one still in <code>Pending</code> after 5 seconds</td><td class="wrap"><code>show erps runtime</code> at that one: R-APS that belong to no ring. If the number keeps growing, its ring ID or R-APS VLAN differs. A few from the time before its configuration are normal</td></tr>
+<tr><td><code>?</code> behind a port state</td><td class="wrap">your <code>set_port_state()</code> returns an error</td></tr>
+<tr><td>frames run in circles</td><td class="wrap">pull a cable, then: is every VLAN that the ring ports carry in <code>protected-vlans</code>, on all switches?</td></tr>
+</tbody></table></div>
+<h2 id="7-go-live">7. Go live<a class="anchor" href="#7-go-live" aria-label="Link to: 7. Go live">#</a></h2>
+<p>Start a ping between two hosts, then pull a cable.</p>
+<figure class="fig">
+<svg class="drawing" viewBox="6 14 708 287" style="--w:708px" role="img" aria-label="A failure, step by step. At 0 milliseconds a cable goes dead without a link-down event. After 3.5 intervals of 10 milliseconds without CCM the node reports a loss. It blocks its port, waits until the switch confirms that, and sends R-APS with signal fail. The owner opens the ring protection link, all nodes forget their addresses, and traffic goes the other way.">
+<text class="d-m" x="16" y="34">your traffic</text>
+<rect class="d-ok" x="16" y="46" width="24" height="26" rx="0"/>
+<rect class="d-fail" x="40" y="46" width="556.9" height="26" rx="0"/>
+<rect class="d-ok" x="596.9" y="46" width="106.1" height="26" rx="0"/>
+<text class="d-f d-paper" x="313" y="64" text-anchor="middle">lost</text>
+<text class="d-f d-paper" x="650" y="64" text-anchor="middle">other way</text>
+<path class="d-arrow" d="M16 150L698.7 150"/>
+<path class="d-tip" d="M707.7 150L698.7 154.6L698.7 145.4Z"/>
+<path class="d-thin" d="M40 145L40 155"/>
+<text class="d-m" x="40" y="172" text-anchor="middle">0 ms</text>
+<path class="d-thin" d="M196 145L196 155"/>
+<text class="d-m" x="196" y="172" text-anchor="middle">10 ms</text>
+<path class="d-thin" d="M352 145L352 155"/>
+<text class="d-m" x="352" y="172" text-anchor="middle">20 ms</text>
+<path class="d-thin" d="M508 145L508 155"/>
+<text class="d-m" x="508" y="172" text-anchor="middle">30 ms</text>
+<path class="d-thin" d="M664 145L664 155"/>
+<text class="d-m" x="664" y="172" text-anchor="middle">40 ms</text>
+<text class="d-m" x="46" y="136">last CCM</text>
+<circle class="d-ok" cx="40" cy="150" r="5"/>
+<text class="d-m" x="196" y="136" text-anchor="middle">no CCM</text>
+<circle class="d-fail" cx="196" cy="150" r="5"/>
+<text class="d-m" x="352" y="136" text-anchor="middle">no CCM</text>
+<circle class="d-fail" cx="352" cy="150" r="5"/>
+<text class="d-m" x="508" y="136" text-anchor="middle">no CCM</text>
+<circle class="d-fail" cx="508" cy="150" r="5"/>
+<circle class="d-block" cx="586" cy="150" r="5"/>
+<path class="d-thin" d="M586 155L586 196"/>
+<rect class="d-card" x="13" y="214" width="98" height="50" rx="6"/>
+<text class="d-b" x="62" y="235.5" text-anchor="middle">Loss</text>
+<text class="d-m" x="62" y="252.5" text-anchor="middle">3.5 intervals</text>
+<rect class="d-card" x="129" y="214" width="98" height="50" rx="6"/>
+<text class="d-b" x="178" y="235.5" text-anchor="middle">Block</text>
+<text class="d-m" x="178" y="252.5" text-anchor="middle">the dead port</text>
+<path class="d-arrow" d="M112 239L119 239"/>
+<path class="d-tip" d="M128 239L119 243.6L119 234.4Z"/>
+<rect class="d-card" x="245" y="214" width="98" height="50" rx="6"/>
+<text class="d-b" x="294" y="235.5" text-anchor="middle">Confirmed</text>
+<text class="d-m" x="294" y="252.5" text-anchor="middle">by the switch</text>
+<path class="d-arrow" d="M228 239L235 239"/>
+<path class="d-tip" d="M244 239L235 243.6L235 234.4Z"/>
+<rect class="d-card" x="361" y="214" width="98" height="50" rx="6"/>
+<text class="d-b" x="410" y="235.5" text-anchor="middle">R-APS(SF)</text>
+<text class="d-m" x="410" y="252.5" text-anchor="middle">to both sides</text>
+<path class="d-arrow" d="M344 239L351 239"/>
+<path class="d-tip" d="M360 239L351 243.6L351 234.4Z"/>
+<rect class="d-card" x="477" y="214" width="98" height="50" rx="6"/>
+<text class="d-b" x="526" y="235.5" text-anchor="middle">Open</text>
+<text class="d-m" x="526" y="252.5" text-anchor="middle">the RPL</text>
+<path class="d-arrow" d="M460 239L467 239"/>
+<path class="d-tip" d="M476 239L467 243.6L467 234.4Z"/>
+<rect class="d-card" x="593" y="214" width="98" height="50" rx="6"/>
+<text class="d-b" x="642" y="235.5" text-anchor="middle">Flush</text>
+<text class="d-m" x="642" y="252.5" text-anchor="middle">addresses</text>
+<path class="d-arrow" d="M576 239L583 239"/>
+<path class="d-tip" d="M592 239L583 243.6L583 234.4Z"/>
+<text class="d-m" x="352" y="290" text-anchor="middle">less than a millisecond in liberps, plus the time that your switch needs</text>
+</svg>
+</figure>
+<p><strong>You should see</strong> almost no loss, and <code>Protection</code> on all three switches. <code>show erps ring R1 history</code> tells the story: what happened, when, and why. When you plug the cable in again, the ring goes to <code>Pending</code>, waits until the link has proved to be stable (5 minutes), and returns to <code>Idle</code>.</p>
+<p><strong>Watch the links.</strong> A cable can be dead while both ends show "up": one fibre of two is broken, or there is a media converter in between. The continuity check finds that. Give each link a name, and each of its ends a number. At switch 1:</p>
+<pre class="code"><span class="k">erps</span> ring R1 disable
+<span class="k">erps</span> ring R1 continuity-check port 0 meg-id icc LINK31 mep 1 peer 2
+<span class="k">erps</span> ring R1 continuity-check port 1 meg-id icc LINK12 mep 2 peer 1
+<span class="k">erps</span> ring R1 continuity-check interval 100ms mode software
+<span class="k">erps</span> ring R1 enable</pre>
+<p>At the other end of a link the name is the same, and the two numbers change places. <code>show erps continuity-check</code> shows each link.</p>
+<p>If your chip can send and check these messages itself, 3.33 ms or 10 ms are possible: <a href="offload.html">continuity check in the ASIC</a>.</p>
+<p><strong>Before you ship:</strong></p>
+<ol>
+<li>The self-test passes on each of your switch models.</li>
+<li>Frames of a protected VLAN do not pass a blocked port, in both directions, also broadcast. The self-test cannot see this; <a href="hardware-lab.html">erps-hwtest</a> or a traffic generator can.</li>
+<li>The interruption, measured with traffic, is below your limit when a cable is pulled, plugged, and when a switch loses its power.</li>
+<li><code>show erps ring R1 counters</code> shows 0 platform errors after all that.</li>
+<li><code>show running-config erps</code> is saved with the configuration of your switch.</li>
+</ol>
+<p><strong>Where to go from here</strong></p>
+<div class="tw"><table>
+<thead><tr><th scope="col">You want to</th><th scope="col">Read</th></tr></thead>
+<tbody>
+<tr><td>know every function and rule</td><td><a href="integration.html">Integration guide</a></td></tr>
+<tr><td>let the chip check the links</td><td><a href="offload.html">CCM in the ASIC</a></td></tr>
+<tr><td class="wrap">test your switch against a virtual ring</td><td><a href="hardware-lab.html">Simulator and lab</a></td></tr>
+<tr><td>know every command</td><td><a href="cli.html">Commands</a></td></tr>
+</tbody></table></div>
+<p class="edit"><a href="https://github.com/harshithsunku/liberps/edit/main/docs/SEVEN-STEPS.md">Edit this page</a> · <a href="https://github.com/harshithsunku/liberps/issues/new/choose">Report a problem</a></p>
+<nav class="neighbours" aria-label="Previous and next page"><a class="prev" href="getting-started.html"><span>Previous</span>Try it on a PC</a><a class="next" href="integration.html"><span>Next</span>Integration guide</a></nav>
+</main>
+<nav class="onpage" aria-label="Sections of this page"><h2>On this page</h2><a class="l2" href="#1-get-the-library">1. Get the library</a><a class="l2" href="#2-write-your-functions">2. Write your functions</a><a class="l2" href="#3-pass-events-in">3. Pass events in</a><a class="l2" href="#4-start-it">4. Start it</a><a class="l2" href="#5-test-with-one-cable">5. Test with one cable</a><a class="l2" href="#6-configure-the-ring">6. Configure the ring</a><a class="l2" href="#7-go-live">7. Go live</a></nav>
+</div>
+<footer class="site">
+  <div>
+    <p><strong>liberps</strong> 0.2.0 · © 2026 harshithsunku and liberps contributors · <a href="https://github.com/harshithsunku/liberps/blob/main/LICENSE">Apache-2.0</a></p>
+    <p>ITU-T G.8032 is © ITU. These pages are original documentation of this implementation.</p>
+  </div>
+  <nav aria-label="Project">
+    <a href="https://github.com/harshithsunku/liberps">Source</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/CHANGELOG.md">Changes</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/CONTRIBUTING.md">Contribute</a>
+    <a href="https://github.com/harshithsunku/liberps/blob/main/SECURITY.md">Security</a>
+    <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
+  </nav>
+</footer>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?c1084463" defer></script>
+</body>
+</html>

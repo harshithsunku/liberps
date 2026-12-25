@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=Ethernet ring protection (ITU-T G.8032)
+Documentation=https://github.com/harshithsunku/liberps
+# The bridge and the ring ports must exist: a ring that cannot start is an error, and erpsd is started again.
+After=network.target
+
+[Service]
+Type=notify
+ExecStart="@PREFIX@/sbin/erpsd" -c /etc/erpsd.conf
+Restart=on-failure
+RestartSec=1
+
+# A continuity check in software with short intervals needs the CPU on time:
+#CPUSchedulingPolicy=rr
+#CPUSchedulingPriority=20
+
+# All that it needs: netlink to the bridge, packet sockets on the ring ports, its control socket in /run.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_PACKET AF_INET
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

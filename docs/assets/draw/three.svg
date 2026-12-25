@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-323 -172 699 359" width="699" height="359" role="img" aria-labelledby="t d">
+<title id="t">Three switches in a ring</title>
+<desc id="d">Port eth2 of each switch is connected with port eth1 of the next one. The link between switch 3 and switch 1 is the ring protection link, blocked at both ends. Switch 1 is its owner, switch 3 its neighbour.</desc>
+<style>svg{--paper:#f4f6f8;--ink:#15212c;--muted:#566776;--rule:#c3ced7;--link:#2d5f88;--block:#b86e00;--amber:#8a5300;--fail:#c0392b;--ok:#2c7a4b;--ground:#e3e9ee;--edge:#8fa0ae;--shade:#15212c;--nos-t:#ffffff;--nos-l:#e0e7ed;--nos-r:#cdd7df;--nos-i:#15212c;--lib-t:#8dbbe2;--lib-l:#3a72a1;--lib-r:#2a587f;--lib-i:#ffffff;--you-t:#9fd6b5;--you-l:#2f8052;--you-r:#23653f;--you-i:#ffffff;--chip-t:#4b5c6b;--chip-l:#33414e;--chip-r:#26313b;--chip-i:#ffffff;--stop-t:#f2b65a;--stop-l:#d38510;--stop-r:#b86e00;--stop-i:#ffffff;}@media (prefers-color-scheme:dark){svg{--paper:#0f161d;--ink:#e2e8ee;--muted:#93a3b2;--rule:#33424f;--link:#74a9d8;--block:#e8a23c;--amber:#e8a23c;--fail:#ec6b5d;--ok:#63c08b;--ground:#17222c;--edge:#50626f;--shade:#000000;--nos-t:#3a4a58;--nos-l:#273541;--nos-r:#1e2a34;--nos-i:#e2e8ee;--lib-t:#6fa6d6;--lib-l:#2f638f;--lib-r:#234d70;--lib-i:#ffffff;--you-t:#6cc492;--you-l:#2a7449;--you-r:#1f5a38;--you-i:#ffffff;--chip-t:#5c6f7f;--chip-l:#3f4f5c;--chip-r:#303d48;--chip-i:#ffffff;--stop-t:#ffd089;--stop-l:#e8a23c;--stop-r:#c17f1f;--stop-i:#15212c;}}
+.d-nos-t{fill:var(--nos-t)}.d-nos-i{fill:var(--nos-i)}.d-nos-l{fill:var(--nos-l)}.d-nos-r{fill:var(--nos-r)}.d-lib-t{fill:var(--lib-t)}.d-lib-i{fill:var(--lib-i)}.d-lib-l{fill:var(--lib-l)}.d-lib-r{fill:var(--lib-r)}.d-you-t{fill:var(--you-t)}.d-you-i{fill:var(--you-i)}.d-you-l{fill:var(--you-l)}.d-you-r{fill:var(--you-r)}.d-chip-t{fill:var(--chip-t)}.d-chip-i{fill:var(--chip-i)}.d-chip-l{fill:var(--chip-l)}.d-chip-r{fill:var(--chip-r)}.d-stop-t{fill:var(--stop-t)}.d-stop-i{fill:var(--stop-i)}.d-stop-l{fill:var(--stop-l)}.d-stop-r{fill:var(--stop-r)}
+.d-e{stroke:var(--edge);stroke-width:.8;stroke-linejoin:round}
+.d-g{fill:var(--ground)}
+.d-s{fill:var(--shade);opacity:.13}
+.d-glass{fill:var(--link);fill-opacity:.07;stroke:var(--link);stroke-opacity:.55;stroke-width:1.2;stroke-dasharray:5 4;stroke-linejoin:round}
+.d-cable-o{fill:none;stroke:var(--shade);stroke-opacity:.28;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+.d-cable{fill:none;stroke:var(--link);stroke-width:4.4;stroke-linecap:round;stroke-linejoin:round}
+.d-cable-f{fill:none;stroke:var(--fail);stroke-width:4;stroke-dasharray:7 8;stroke-linecap:round}
+.d-thin{fill:none;stroke:var(--muted);stroke-width:1.3}
+.d-dash{stroke-dasharray:4 4}
+.d-arrow{fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linejoin:round}
+.d-tip{fill:var(--ink)}
+.d-link{fill:var(--link)}.d-ok{fill:var(--ok)}.d-fail{fill:var(--fail)}.d-block{fill:var(--block)}.d-amber{fill:var(--amber)}.d-paper{fill:var(--paper)}
+.d-muted{fill:var(--muted)}.d-ink{fill:var(--ink)}
+.d-l-link{stroke:var(--link)}.d-l-ok{stroke:var(--ok)}.d-l-fail{stroke:var(--fail)}.d-l-block{stroke:var(--block)}
+.d-frames{fill:none;stroke-width:7;stroke-linecap:round;stroke-dasharray:.1 34;animation:d-go 1.1s linear infinite}
+.d-back{animation-direction:reverse}
+.d-slow{animation-duration:2.2s}
+@keyframes d-go{from{stroke-dashoffset:34.1}to{stroke-dashoffset:0}}
+.d-card{fill:var(--paper);stroke:var(--rule);stroke-width:1.2}
+.d-t{font:400 14px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;fill:var(--ink)}
+.d-b{font:600 16px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;fill:var(--ink)}
+.d-m{font:400 13px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;fill:var(--muted)}
+.d-c{font:400 12.5px "Spline Sans Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;fill:var(--ink)}
+.d-f{font:600 15px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif}
+.d-n{font:700 17px "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif}
+@media (prefers-reduced-motion:reduce){.d-frames{animation:none}}
+</style>
+<rect class="d-paper" x="-323" y="-172" width="699" height="359" rx="10"/>
+<ellipse class="d-g" cx="0" cy="0" rx="259.6" ry="149.9"/>
+<path class="d-cable-o" d="M162.2 -56.8L0 99.1"/>
+<path class="d-cable" d="M162.2 -56.8L0 99.1"/>
+<path class="d-cable-o" d="M0 99.1L-162.2 -56.8"/>
+<path class="d-cable" d="M0 99.1L-162.2 -56.8"/>
+<path class="d-cable-o" d="M-162.2 -56.8L162.2 -56.8"/>
+<path class="d-cable" d="M-162.2 -56.8L162.2 -56.8"/>
+<path class="d-frames d-l-ok" d="M162.2 -58.8L0 97.1L-162.2 -58.8"/>
+<path class="d-s" d="M-162.2 -78.8L-103.3 -44.8L-162.2 -10.8L-221.1 -44.8Z"/>
+<path class="d-nos-l d-e" d="M-221.1 -49.8L-162.2 -15.8L-162.2 -35.8L-221.1 -69.8Z"/>
+<path class="d-nos-r d-e" d="M-162.2 -15.8L-103.3 -49.8L-103.3 -69.8L-162.2 -35.8Z"/>
+<path class="d-nos-t d-e" d="M-162.2 -103.8L-103.3 -69.8L-162.2 -35.8L-221.1 -69.8Z"/>
+<path class="d-chip-r" d="M-210.7 -49.8L-202 -44.8L-202 -52.8L-210.7 -57.8Z"/>
+<circle class="d-ok" cx="-206.4" cy="-59.3" r="2"/>
+<path class="d-chip-r" d="M-196 -41.3L-187.3 -36.3L-187.3 -44.3L-196 -49.3Z"/>
+<circle class="d-ok" cx="-191.7" cy="-50.8" r="2"/>
+<path class="d-chip-r" d="M-181.3 -32.8L-172.6 -27.8L-172.6 -35.8L-181.3 -40.8Z"/>
+<text class="d-n d-ink" transform="matrix(0.866 0.500 -0.866 0.500 -167.4 -66.8)" text-anchor="middle">3</text>
+<path class="d-stop-l d-e" d="M-99.3 -49.8L-86.3 -42.3L-86.3 -66.3L-99.3 -73.8Z"/>
+<path class="d-stop-r d-e" d="M-86.3 -42.3L-73.3 -49.8L-73.3 -73.8L-86.3 -66.3Z"/>
+<path class="d-stop-t d-e" d="M-86.3 -81.3L-73.3 -73.8L-86.3 -66.3L-99.3 -73.8Z"/>
+<path class="d-paper" d="M-96.7 -57.9L-88.9 -53.4L-88.9 -58.7L-96.7 -63.2Z"/>
+<path class="d-paper" d="M-83.7 -53.4L-75.9 -57.9L-75.9 -63.2L-83.7 -58.7Z"/>
+<path class="d-s" d="M162.2 -78.8L221.1 -44.8L162.2 -10.8L103.3 -44.8Z"/>
+<path class="d-nos-l d-e" d="M103.3 -49.8L162.2 -15.8L162.2 -35.8L103.3 -69.8Z"/>
+<path class="d-nos-r d-e" d="M162.2 -15.8L221.1 -49.8L221.1 -69.8L162.2 -35.8Z"/>
+<path class="d-nos-t d-e" d="M162.2 -103.8L221.1 -69.8L162.2 -35.8L103.3 -69.8Z"/>
+<path class="d-chip-r" d="M113.7 -49.8L122.4 -44.8L122.4 -52.8L113.7 -57.8Z"/>
+<circle class="d-ok" cx="118" cy="-59.3" r="2"/>
+<path class="d-chip-r" d="M128.4 -41.3L137.1 -36.3L137.1 -44.3L128.4 -49.3Z"/>
+<circle class="d-ok" cx="132.8" cy="-50.8" r="2"/>
+<path class="d-chip-r" d="M143.2 -32.8L151.8 -27.8L151.8 -35.8L143.2 -40.8Z"/>
+<text class="d-n d-ink" transform="matrix(0.866 0.500 -0.866 0.500 157 -66.8)" text-anchor="middle">1</text>
+<path class="d-stop-l d-e" d="M73.3 -49.8L86.3 -42.3L86.3 -66.3L73.3 -73.8Z"/>
+<path class="d-stop-r d-e" d="M86.3 -42.3L99.3 -49.8L99.3 -73.8L86.3 -66.3Z"/>
+<path class="d-stop-t d-e" d="M86.3 -81.3L99.3 -73.8L86.3 -66.3L73.3 -73.8Z"/>
+<path class="d-paper" d="M75.9 -57.9L83.7 -53.4L83.7 -58.7L75.9 -63.2Z"/>
+<path class="d-paper" d="M88.9 -53.4L96.7 -57.9L96.7 -63.2L88.9 -58.7Z"/>
+<path class="d-s" d="M0 77.1L58.9 111.1L0 145.1L-58.9 111.1Z"/>
+<path class="d-nos-l d-e" d="M-58.9 106.1L0 140.1L0 120.1L-58.9 86.1Z"/>
+<path class="d-nos-r d-e" d="M0 140.1L58.9 106.1L58.9 86.1L0 120.1Z"/>
+<path class="d-nos-t d-e" d="M0 52.1L58.9 86.1L0 120.1L-58.9 86.1Z"/>
+<path class="d-chip-r" d="M-48.5 106.1L-39.8 111.1L-39.8 103.1L-48.5 98.1Z"/>
+<circle class="d-ok" cx="-44.2" cy="96.6" r="2"/>
+<path class="d-chip-r" d="M-33.8 114.6L-25.1 119.6L-25.1 111.6L-33.8 106.6Z"/>
+<circle class="d-ok" cx="-29.4" cy="105.1" r="2"/>
+<path class="d-chip-r" d="M-19.1 123.1L-10.4 128.1L-10.4 120.1L-19.1 115.1Z"/>
+<text class="d-n d-ink" transform="matrix(0.866 0.500 -0.866 0.500 -5.2 89.1)" text-anchor="middle">2</text>
+<text class="d-c" x="129" y="-5.5">eth2</text>
+<text class="d-c" x="59.3" y="-31.8" text-anchor="middle">eth1</text>
+<text class="d-c" x="-70.2" y="50.9" text-anchor="end">eth2</text>
+<text class="d-c" x="70.2" y="50.9">eth1</text>
+<text class="d-c" x="-59.3" y="-31.8" text-anchor="middle">eth2</text>
+<text class="d-c" x="-129" y="-5.5" text-anchor="end">eth1</text>
+<text class="d-b" x="232.2" y="-77.8">Switch 1</text>
+<text class="d-m" x="232.2" y="-59.8">owner of the RPL</text>
+<text class="d-b" x="0" y="160.1" text-anchor="middle">Switch 2</text>
+<text class="d-b" x="-232.2" y="-77.8" text-anchor="end">Switch 3</text>
+<text class="d-m" x="-232.2" y="-59.8" text-anchor="end">neighbour</text>
+<text class="d-f d-amber" x="0" y="-77.8" text-anchor="middle">RPL</text>
+</svg>

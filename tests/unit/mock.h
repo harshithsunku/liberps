@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Mock platform for unit tests: records transmitted frames (decoded), port programming,
@@ -115,6 +116,14 @@ static void mock_log_cb(void *user, erps_log_level_t lvl, const char *msg)
     th_log("      log: %s\n", msg);
 }
 
+/* For callback tables without a struct mock: messages only with -l. */
+static inline void quiet_log(void *user, erps_log_level_t lvl, const char *msg)
+{
+    (void)user;
+    (void)lvl;
+    th_log("      log: %s\n", msg);
+}
+
 static const erps_ops_t mock_ops = {
     .tx = mock_tx_cb,
     .set_port_state = mock_port_cb,
@@ -225,7 +234,7 @@ static inline erps_req_t mk_raps(erps_req_type_t t, erps_port_t p, uint8_t id_la
 
 static inline void run_row(struct mock *m, erps_req_t r)
 {
-    erps__test_fsm_run(m->e, &r, m->now);
+    erpsi_test_fsm_run(m->e, &r, m->now);
 }
 
 /* Last transmitted R-APS (decoded); NULL if none. */

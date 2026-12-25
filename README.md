@@ -1,205 +1,177 @@
-# liberps — ITU-T G.8032 Ethernet Ring Protection Switching in C
+# liberps — Ethernet ring protection (ITU-T G.8032) for any NOS
 
 [![CI](https://github.com/harshithsunku/liberps/actions/workflows/ci.yml/badge.svg)](https://github.com/harshithsunku/liberps/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-harshithsunku.github.io%2Fliberps-2d5f88?style=flat-square)](https://harshithsunku.github.io/liberps/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-2d5f88?style=flat-square)](LICENSE)
-[![C11](https://img.shields.io/badge/C11-no%20dependencies-b86e00?style=flat-square)](#embedding-the-library)
+[![C11](https://img.shields.io/badge/C11%20%2F%20C%2B%2B17-no%20dependencies-b86e00?style=flat-square)](#what-you-get)
 
-**Documentation: [harshithsunku.github.io/liberps](https://harshithsunku.github.io/liberps/)**, covering
-getting started, the C API, the command reference, architecture, Linux deployment, G.8032 conformance and
-how it is tested.
+A ring of switches needs one blocked link, or frames circulate for ever. When another link fails, the blocked one must open within
+milliseconds, and never before the failed one is out of use. ERPS, ITU-T G.8032/Y.1344 (03/2020), is the protocol for that. liberps
+implements it for a **single ring**, complete with everything a network operating system needs around it: threads, timers, link
+supervision, commands and debug output.
 
-liberps implements **ITU-T G.8032/Y.1344 (03/2020) ERPS for a single ring** as a small, portable C11
-library. It is a deterministic state machine: you feed it frames, link state and operator commands, and it
-tells your dataplane what to do through four callbacks. It performs no I/O, reads no clock and spawns no threads,
-so it drops into a switch NOS, a Linux daemon or a simulator unchanged.
+![A ring of seven switches: a cable breaks, and the frames go the other way round](docs/assets/draw/ring.svg)
 
-```
- operator / CLI / NOS ──► erps_cli (embeddable command layer, text + JSON)
-                              │
- R-APS frames, SF ──────► liberps core (G.8032 state machine, Table 10-2 by row number)
-                              │ tx · set_port_state · flush_fdb · notify · log
-                              ▼
-          your dataplane:  ASIC SDK │ Linux bridge (erpsd) │ simulator (erps-sim)
-```
-
-## What is implemented
-
-**State machine.** All of G.8032 (03/2020) for one major ring:
-- **Table 10-2:** all 71 rows, transcribed literally with the spec's row numbers.
-- **Inputs and commands:** SF, NR, NR-RB, FS, MS and Clear.
-- **Modes:** revertive and non-revertive.
-- **Roles:** RPL owner, RPL neighbour and ordinary node.
-
-**Timers.** WTR, WTB (= guard + 5 s), guard and hold-off, with spec ranges and defaults.
-
-**R-APS messaging:**
-- **Transmission:** a burst of 3 at 3.33 ms, then one message every 5 s; event bursts run in parallel.
-- **Validity check:** validated on receive.
-- **PDU format:** the G.8013 OAM PDU, opcode 40.
-
-**Flush logic.** (node ID, BPR) pairs, DNF, and flushes coalesced per input.
-
-**Alarms.** FOP-PM, plus an optional FOP-TO.
-
-**Interworking.** Compatible-version 1 (G.8032v1 interworking) and 2.
-
-**Multiple instances.** Several ERP instances share the same ring ports, each with its own R-APS VID and VLAN set.
-
-**R-APS forwarding:**
-- **Hardware mode:** your ASIC forwards R-APS.
-- **Software mode:** the library forwards between the ring ports and honours R-APS channel blocking.
-
-**Fail-safe platform handling:**
-- New R-APS information is never advertised before the platform has confirmed the port blocks it relies on.
-- Failed blocks and flushes are retried.
-
-**Optional faster cold start.** `init_wtb` (`init-timer wtb`) makes the owner use WTB rather than WTR
-at initialisation, as Appendix VIII's Table VIII.1 does. Otherwise a whole ring powered up together can stay
-split for the full WTR.
-
-Not in v1: sub-rings and interconnection (§9.7, §10.1.11–12), and the Appendix VIII flush optimisation.
-
-## Quick start
-
-```bash
-make                                  # liberps.a/.so, erps-sim, erpsd, erpsctl (Linux)
-make test                             # unit + scenario + chaos tests
-build/cc/erps-sim -f examples/appendix3.erps   # Appendix III scenario A, live
-```
-
-```
-[  301.001000] n2 Idle -> Protection (row 5, local-SF)
-[  301.001000] n3 Idle -> Protection (row 5, local-SF)
-[  301.001050] n1 Idle -> Protection (row 7, R-APS(SF))
-[  301.001150] n6 port 1 unblocked                       <- RPL owner opens the RPL
-...
-t=608.000000 n0:A[B-] n1:A[--] n2:A[--] n3:A[--] n4:A[--] n5:A[--] n6:A[-B]
-```
-
-On Linux, `erpsd` runs the protocol on kernel bridges and `erpsctl` talks to it (details in
-[docs/LINUX.md](docs/LINUX.md)):
-
-```bash
-erpsd -c /etc/erpsd.conf &              # config = command script, see below
-erpsctl show erps
-erpsctl erps ring R1 force-switch port 0
-erpsctl show erps ring R1 detail json
-```
-
-To use the simulator shell interactively, run `build/cc/erps-sim`, then for example:
-- `sim create 5`
-- `run 6m`
-- `link 2 down`
-- `run 1s`
-- `show erps ring n4 detail`
-- `pcap ring.pcap`
-
-Wireshark decodes the capture natively.
-
-## Embedding the library
+You write three functions for your switch and choose who runs the library. The rest is there.
 
 ```c
-#include <erps/erps.h>
+#include <erps/erps_rt.h>
 
-static const erps_ops_t ops = {
-    .tx = my_tx,                         /* send frame on ring port 0/1          */
-    .set_port_state = my_block,          /* block/unblock the instance's VLANs   */
-    .flush_fdb = my_flush,               /* flush MACs learned on the ring ports */
-    .notify = my_alarm, .log = my_log,   /* optional                             */
+static const erps_platform_t nos = {
+    .abi = ERPS_PLATFORM_ABI,
+    .tx = nos_tx,                          /* send a frame out of a port        */
+    .set_port_state = nos_set_port_state,  /* block or open the VLANs of a ring */
+    .flush_fdb = nos_flush_fdb,            /* forget learned MAC addresses      */
 };
 
-erps_config_t cfg;
-erps_config_init(&cfg);                  /* spec defaults                        */
-cfg.raps_vid = 100;  memcpy(cfg.node_id, sys_mac, 6);
-cfg.role = ERPS_ROLE_RPL_OWNER;  cfg.rpl_port = ERPS_PORT1;
+erps_rt_t *rt;
+erps_rt_create(&nos, my_ctx, NULL, &rt);
+erps_rt_start(rt);                         /* ERPS now runs in a thread of its own */
 
-erps_t *e;
-erps_create(&cfg, &ops, my_ctx, &e);
-erps_start(e, now_us());
-
-/* event loop */
-erps_rx_frame(e, port, frame, len, now_us());          /* R-APS received       */
-erps_set_signal_fail(e, port, link_down, now_us());    /* link / CCM state     */
-erps_command(e, ERPS_CMD_FORCED_SWITCH, ERPS_PORT0, now_us(), NULL);
-if (now_us() >= erps_next_deadline(e)) erps_poll(e, now_us());
+/* from any thread, when it happens: */
+erps_rt_rx(rt, port, frame, len);          /* R-APS and CCM that your ASIC trapped */
+erps_rt_link(rt, port, up);
+erps_rt_exec(rt, "show erps", print, session);
 ```
 
-**Contract:**
-- An instance is single-threaded: serialise all calls to it.
-- Callbacks must not re-enter their own instance. Re-entry is detected and refused, and `erps_destroy` called from
-  a callback is deferred safely.
-- No-malloc builds are supported through `erps_init_static()`.
+**[Integrate it in 7 steps →](docs/SEVEN-STEPS.md)** · [Documentation site](https://harshithsunku.github.io/liberps/) ·
+[Commands](docs/COMMANDS.md) · [CCM in the ASIC](docs/OFFLOAD.md) · [Simulator and hardware lab](docs/HARDWARE-LAB.md)
 
-The full walkthrough is in [docs/API.md](docs/API.md), and [examples/two_nodes.c](examples/two_nodes.c) is a
-runnable integration.
+## See it work
 
-## Command layer (for any CLI)
+Four switches as four processes on your Linux PC. No root, no hardware:
 
 ```
-erps ring R1 ring-id 1 raps-vid 100 port0 eth1 port1 eth2
+$ make
+$ tools/erps-lab start 4 --cc hardware     # or software: CCM by the library
+$ tools/erps-lab status
+node 1   Idle           w: blocked                          e: open
+node 2   Idle           w: open                             e: open
+node 3   Idle           w: open                             e: open
+node 4   Idle           w: open                             e: blocked
+$ tools/erps-lab traffic 3 --from 2 & sleep 1; tools/erps-lab cut 2 --silent; wait
+node 2 to 3: received 2970, lost 30, twice 0, longest interruption 30 frames, 31.1 ms
+```
+
+Link 2 lost every frame while both of its ends still showed "up". The continuity check noticed after 3.5 intervals of 10 ms, and
+the ring opened its other way.
+
+## What you get
+
+![The pieces: your NOS, the library, your table of functions, your switch](docs/assets/draw/pieces.svg)
+
+**Runs the way your NOS works.** The same table of functions, four ways to run it:
+
+| You want | Call |
+|---|---|
+| a thread in your process | `erps_rt_start()` |
+| your own task or thread | `erps_rt_run()` |
+| your event loop, no thread | `erps_rt_process()`, with a file descriptor or a deadline to wait for |
+| a separate process | `int main(int c, char **v) { return erps_main(c, v, &nos, ctx); }` with options, configuration file, control socket, clean stop |
+
+**Watches the links, in software or in hardware.** Both ends of a ring link send each other CCM (Y.1731, 802.1ag). One setting for
+each ring says who does it: the library, or the ASIC (send and detect loss, with events to the CPU), or the ASIC if it can. The ring
+reacts in the same way. [OFFLOAD.md](docs/OFFLOAD.md) shows how to map this to the SDK of your chip.
+
+**Easy to adapt.** Threads, locks, clock, memory, log and assertions are macros in one header,
+[erps_port.h](include/erps/erps_port.h). Keep your version of it outside of this repository. The bodies may be C++, since the library
+compiles as C++17 too. It fits into one source file if you like (`make amalgamation`), and there is CMake and pkg-config.
+
+**Commands for your CLI.** Configuration, show and debug commands as text lines, with JSON output and a saved configuration that is
+again a list of commands:
+
+```
+erps ring R1 port0 eth1 port1 eth2 ring-id 1 raps-vid 100 protected-vlans 10-20
 erps ring R1 role owner rpl-port 1
-erps ring R1 timers wtr 5m guard 500ms holdoff 0
-erps ring R1 protected-vlans 10-20,30
+erps ring R1 continuity-check port 0 meg-id icc LINK12 mep 1 peer 2
+erps ring R1 continuity-check port 1 meg-id icc LINK41 mep 2 peer 1
+erps ring R1 continuity-check mode auto interval 10ms
 erps ring R1 enable
 erps ring R1 force-switch port 0
-show erps
 show erps ring R1 detail json
-show running-config erps
+show erps tech-support
+debug erps ring R1 fsm
 ```
 
-`erps_cli_exec(cli, line, out, ctx)` is transport-agnostic. `erps_cli_commands()` exports the grammar for host CLI
-frameworks. A configuration file is simply a command script.
+**The whole protocol, for one ring.** All 71 rows of the state table, literally, with their numbers in the code and in the log.
+Owner, neighbour and ordinary nodes; revertive or not; forced and manual switch; all timers; the flush logic; FOP alarms; version 1
+nodes in the same ring; many rings on the same ports. Not included: sub-rings and interconnected rings.
 
-## Debugging
+**Safe when things go wrong.** No port opens before the hardware has confirmed that the other one is blocked. What the hardware refuses is
+tried again. A lost SDK event is noticed by asking again. A busy CPU does not look like a broken link.
 
-- **Transition history.** Every executed Table 10-2 row is recorded with its time, the input that triggered it, the
-  row number, the actions it took and the port states. Repeated no-op rows are folded into one entry:
-  ```
-  #4 t=301.001150 A->B row 7 R-APS(SF) 02:..:3e bpr0 @p0 [unblock-p1 stop-tx] ports -B->--
-  #5 t=301.004483 B->B row 21 R-APS(SF) 02:..:59 bpr1 @p1 [] ports --->-- (x3 more, last t=301.007816)
-  ```
-- **Counters.** Per port and per message kind, plus drops by validity reason (ring-ID, VID, MEL, opcode, reserved
-  request…), guard discards, suppressed requests, flushes and platform errors.
-- **Dumps.** Text and JSON (`erps_dump`, `show erps ring R1 detail json`), plus a row-coverage bitmap.
-- **Simulator.** A loop-invariant checker and pcap capture, deterministic per seed.
+**Small.** No dependencies. About 160 KB of code and 140 KB of memory on a 64-bit CPU; 130 KB and 10 KB with small settings, and 15 KB for each
+ring. To receive an R-APS that says nothing new takes about 30 ns.
+
+## On Linux
+
+`erpsd` runs the protocol on Linux bridges, `erpsctl` sends it commands. The kernel can be its "ASIC": Linux sends and checks CCM by
+itself. See [LINUX.md](docs/LINUX.md).
+
+```bash
+sudo make install
+sudo erpsd -c /etc/erpsd.conf         # the file is a list of commands; systemd unit included
+erpsctl show erps
+```
+
+## With real switches
+
+Connect a Linux PC or VM to a switch with two cables. `erps-node` is then one node of the ring, with raw frames on the network
+interfaces. `erps-hwtest` tests a switch of any make from outside: does it block, open, flush, send the right R-APS, in how many
+milliseconds? See [HARDWARE-LAB.md](docs/HARDWARE-LAB.md).
 
 ## Quality
 
-| Check | Command |
+| | |
 |---|---|
-| 86 unit tests: every Table 10-2 row (both branches), priority logic, timers, Tx, flush, validity, FOP, manager, CLI, audit regressions | `make test` |
-| 24 scenario tests derived from the spec: Appendix III A–D, MS/FS/Clear, compat-v1, node failures, guard race, 1 h stability | `make test` |
-| Chaos/property test: random rings and faults; no loop ever, convergence to Idle. 300,000 seeds clean | `ERPS_CHAOS_SEEDS=300000 build/gcc/test-chaos` |
-| gcc + clang × {plain, ASan+UBSan}, `-Wall -Wextra -Wpedantic -Wconversion -Werror` | `make check` |
-| Line coverage: core 95.4 %, CLI 91 % | `make cov` |
-| Linux end-to-end: 4 `erpsd` on 4 kernel bridges in a ring (Idle, no storm, failure, revert, clean shutdown; also run under ASan) | `make e2e` |
-| libFuzzer: PDU decoder, instance Rx path, simulator event sequences, CLI | `make fuzz` |
-| Two independent AI conformance reviews; findings fixed, each with a regression test | `tests/unit/test_audit.c` |
+| **Tests** | more than 290 unit tests, 25 scenarios from the Recommendation, 300,000 random rings with failing links, nodes and hardware: never a loop |
+| **Compilers and CPUs** | gcc and clang, C11 and C++17; x86-64, 32-bit and 64-bit ARM, PowerPC and s390x (big endian) |
+| **Analysis** | AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer, six fuzzers, gcc `-fanalyzer`, clang-tidy, cppcheck: no findings |
+| **Coverage** | core 96 %, continuity check 98 %, runtime 97 %, commands 98 % of the lines |
+| **Real systems** | Linux bridges, and the CCM of the Linux kernel at the other end. Not yet a switch ASIC: test yours with `--self-test` |
 
-[docs/CONFORMANCE.md](docs/CONFORMANCE.md) maps every clause to its code and tests, and lists each spec
-interpretation with its rationale.
-
-## Layout
-
-```
-include/erps/   erps.h (core API) erps_pdu.h (codec) erps_mgr.h (multi-instance) erps_cli.h erps_sim.h
-src/core/       fsm.c (Table 10-2) priority.c tx.c flush.c fop.c erps.c trace.c pdu.c mgr.c config.c
-src/cli/        command layer
-src/platform/   sim/ (discrete-event ring simulator), linux/ (AF_PACKET + bridge netlink, erpsd)
-apps/           erps-sim, erpsd, erpsctl
-tests/          unit/ scenario/ chaos/ fuzz/ linux/
-docs/           API.md DESIGN.md CONFORMANCE.md LINUX.md spec/NOTES.md
-```
+`make check` runs the most important part; [TESTING.md](docs/TESTING.md) lists everything, with what the tests and reviews have found.
 
 ## Documentation
 
-The site at [harshithsunku.github.io/liberps](https://harshithsunku.github.io/liberps/) is built from
-`tools/docsite/` into `docs/` (`python3 tools/docsite/build.py`) and published by `.github/workflows/pages.yml`.
-The same material is in Markdown in the repository: [API](docs/API.md), [design](docs/DESIGN.md),
-[conformance](docs/CONFORMANCE.md), [Linux](docs/LINUX.md) and the [G.8032 notes](docs/spec/NOTES.md).
+| Document | For |
+|---|---|
+| [SEVEN-STEPS.md](docs/SEVEN-STEPS.md) | the shortest way into your NOS, step by step |
+| [INTEGRATION.md](docs/INTEGRATION.md) | the reference for an integration: every choice, rule and exception |
+| [OFFLOAD.md](docs/OFFLOAD.md) | continuity check in the ASIC |
+| [HARDWARE-LAB.md](docs/HARDWARE-LAB.md) | virtual rings, and tests of real switches |
+| [COMMANDS.md](docs/COMMANDS.md) | every command |
+| [LINUX.md](docs/LINUX.md) | `erpsd` and `erpsctl` |
+| [API.md](docs/API.md) | the headers; the protocol core alone; changes since 0.1 |
+| [DESIGN.md](docs/DESIGN.md) | how it is built, and why |
+| [CONFORMANCE.md](docs/CONFORMANCE.md) | each clause of G.8032: code, tests, interpretation |
+| [TESTING.md](docs/TESTING.md) | all checks, findings, how to repeat a failure |
+
+The [examples](examples/) are small programs: [examples/nos/](examples/nos/) connects the library to an imaginary switch SDK in all
+run modes and is written to be copied.
+
+## The source
+
+```
+include/erps/        erps_rt.h runtime · erps_cc.h continuity check · erps_port.h macros to adapt · erps.h protocol core
+src/core/            the protocol: fsm.c is Table 10-2. No I/O, no clock, no threads
+src/cc/              CCM frames and the state of a MEP
+src/rt/  src/cli/    thread, queues, rings, commands
+src/platform/        linux/ bridges · node/ simulated switch · sim/ ring simulator
+apps/  tools/        erpsd, erpsctl, erps-node, erps-sim · erps-lab, amalgamation
+tests/               see TESTING.md
+```
+
+## Contribute
+
+[CONTRIBUTING.md](CONTRIBUTING.md) shows how to build, test and extend liberps. [SECURITY.md](SECURITY.md) says how to report a
+fault that others could exploit, and what the protocol itself cannot protect against. [CHANGELOG.md](CHANGELOG.md) has the
+versions.
 
 ## License
 
-Apache-2.0. G.8032 is © ITU. This repository contains only original notes about it, never the Recommendation's
-text.
+Copyright 2026 harshithsunku and liberps contributors. [Apache-2.0](LICENSE): use it in open and in closed products, change it,
+ship it; keep the license and the copyright lines with it. It includes a patent license from everyone who contributes.
+Each file says who owns it and which license it has ([REUSE](https://reuse.software)).
+
+ITU-T G.8032 is © ITU. This repository contains original notes about it, never the text of the Recommendation.

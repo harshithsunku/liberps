@@ -1,6 +1,8 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 #include <errno.h>
 #include <limits.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -21,7 +23,9 @@ typedef struct {
 
 static void usage(FILE *out)
 {
-    fprintf(out, "usage: erpsctl [-s socket] [command words...]\n");
+    fprintf(out, "usage: erpsctl [-s socket] [command words...]\n"
+                 "Without a command: read commands from standard input. \"help\" lists them.\n"
+                 "\"monitor\" shows all messages as they come, until you press Ctrl-C. \"quit\" ends.\n");
 }
 
 static int write_all(int fd, const char *s, size_t len)
@@ -103,12 +107,72 @@ static int exchange(reader_t *r, const char *line, size_t len, int *remote_rc)
     return response(r, remote_rc);
 }
 
+/* One command from the words on the command line. Returns its length, 0 after a message. */
+static size_t join(char *command, size_t size, char **words, int n)
+{
+    size_t len = 0;
+    for (int i = 0; i < n; i++) {
+        size_t word = strlen(words[i]);
+        if (len + word + 1u >= size) {
+            fprintf(stderr, "erpsctl: command too long\n");
+            return 0;
+        }
+        for (const char *p = words[i]; *p; p++) {
+            if ((unsigned char)*p < ' ') { /* a line end would make two commands of it */
+                fprintf(stderr, "erpsctl: control character in '%s'\n", words[i]);
+                return 0;
+            }
+        }
+        if (i)
+            command[len++] = ' ';
+        memcpy(command + len, words[i], word);
+        len += word;
+    }
+    if (len == 0)
+        fprintf(stderr, "erpsctl: empty command\n");
+    return len;
+}
+
+/* "monitor" from a terminal: the next line that is typed ends it, also the end of the input. */
+static int monitor(reader_t *r, int *remote_rc)
+{
+    puts("(press Enter to stop)");
+    if (write_all(r->fd, "monitor\n", 8) < 0)
+        return -1;
+    struct pollfd p[2] = { { .fd = STDIN_FILENO, .events = POLLIN }, { .fd = r->fd, .events = POLLIN } };
+    for (;;) {
+        if (poll(p, 2, -1) < 0 && errno != EINTR)
+            return -1;
+        if (p[0].revents) {
+            int ch;
+            do {
+                ch = fgetc(stdin);
+            } while (ch != '\n' && ch != EOF);
+            return write_all(r->fd, "\n", 1) < 0 ? -1 : response(r, remote_rc);
+        }
+        while (p[1].revents) { /* all that has arrived */
+            int ch = next_byte(r);
+            if (ch < 0 || putchar(ch) == EOF)
+                return -1;
+            if (r->pos == r->len)
+                break;
+        }
+        p[0].revents = p[1].revents = 0;
+    }
+}
+
+static bool is_word(const char *line, size_t len, const char *word)
+{
+    return len == strlen(word) && memcmp(line, word, len) == 0;
+}
+
 int main(int argc, char **argv)
 {
     if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
         perror("erpsctl: signal SIGPIPE");
         return 1;
     }
+    (void)setvbuf(stdout, NULL, _IOLBF, 0); /* for "monitor" */
     const char *path = "/run/erpsd.sock";
     int opt;
     while ((opt = getopt(argc, argv, "s:h")) != -1) {
@@ -148,26 +212,13 @@ int main(int argc, char **argv)
     int status = 0;
     if (optind < argc) {
         char command[2048];
-        size_t len = 0;
-        for (int i = optind; i < argc; i++) {
-            size_t word = strlen(argv[i]);
-            if (len + word + (i != optind ? 1u : 0u) >= sizeof command) {
-                fprintf(stderr, "erpsctl: command too long\n");
-                close(fd);
-                return 1;
-            }
-            if (i != optind)
-                command[len++] = ' ';
-            memcpy(command + len, argv[i], word);
-            len += word;
-        }
+        size_t len = join(command, sizeof command, argv + optind, argc - optind);
         int remote_rc = 0;
-        if (exchange(&r, command, len, &remote_rc) < 0) {
+        if (len != 0 && exchange(&r, command, len, &remote_rc) < 0) {
             perror("erpsctl: request");
-            status = 1;
-        } else if (remote_rc != 0) {
-            status = 1;
+            remote_rc = 1;
         }
+        status = len == 0 || remote_rc != 0;
     } else {
         char line[2049];
         bool prompt = isatty(STDIN_FILENO) != 0;
@@ -191,8 +242,12 @@ int main(int argc, char **argv)
             }
             if (newline)
                 len--;
+            if (is_word(line, len, "quit") || is_word(line, len, "exit"))
+                break;
             int remote_rc = 0;
-            if (exchange(&r, line, len, &remote_rc) < 0) {
+            int rc = prompt && is_word(line, len, "monitor") ? monitor(&r, &remote_rc)
+                                                             : exchange(&r, line, len, &remote_rc);
+            if (rc < 0) {
                 perror("erpsctl: request");
                 status = 1;
                 break;

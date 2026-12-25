@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Internal definitions shared by the core translation units. Not installed.
@@ -14,14 +15,29 @@
  *   names.c     enum <-> string, formatting helpers
  *   config.c    defaults and validation (§10.1.4, §10.1.5, §10.1.8, §10.1.13)
  *   pdu.c       R-APS PDU codec (§10.3)
+ *   mgr.c       several rings: frame to ring lookup, signal fail for all rings of a port, polling
+ *   port.c      default log output (erps_port.h)
+ *
+ * Every input runs to completion: enter(), change the state, call the platform, leave().
  */
 #ifndef ERPS_INTERNAL_H
 #define ERPS_INTERNAL_H
 
+#include "erps/erps_port.h" /* first: it may change sizes used in erps.h */
 #include "erps/erps.h"
 #include "erps/erps_pdu.h"
 
+#include <assert.h>
 #include <stdarg.h>
+#include <stddef.h>
+#include <string.h>
+
+#ifdef __cplusplus
+extern "C" {
+#define ERPS_ALIGNOF(type) alignof(type)
+#else
+#define ERPS_ALIGNOF(type) _Alignof(type)
+#endif
 
 #define ERPS_MAGIC 0x45525053u /* "ERPS" */
 #define ERPS_ROWS 71           /* Table 10-2 */
@@ -30,7 +46,10 @@
 
 struct erps_port {
     bool blocked;          /* PortState as decided by the state machine */
-    bool hw_synced;        /* the platform accepted the last set_port_state() */
+    bool hw_synced;        /* the hardware has the state in `blocked` */
+    bool hw_known;         /* the platform accepted a set_port_state() at least once */
+    bool hw_open;          /* last state the hardware confirmed: forwarding */
+    bool unblock_held;     /* unblock not programmed yet: waits for the other port's block */
     bool ssf;              /* raw ETH_CI_SSF */
     bool sf;               /* SF declared by local defect logic (after hold-off) */
     erps_time_t holdoff_deadline;
@@ -57,146 +76,201 @@ struct erps_txslot {
     erps_time_t next;
 };
 
+/*
+ * One ring. The members are ordered by use: first what every received message and every poll touches,
+ * then configuration and counters, last the history, which is large and is written only when the
+ * state machine runs a row.
+ */
 struct erps {
     uint32_t magic;
-    erps_config_t cfg;
-    erps_ops_t ops;
-    void *user;
-    bool heap;             /* allocated by erps_create() */
-
-    bool running;
-    erps_state_t state;
-    erps_time_t now;       /* time of the input being processed */
-    bool now_valid;
     int depth;             /* re-entrancy guard */
-    bool destroy_pending;  /* erps_destroy() called from a callback: free on unwind */
-
-    struct erps_port port[2];
-
-    /* latched local operator commands (§10.1.9) */
-    bool fs_active;
+    erps_state_t state;
+    erps_port_t cmd_port;  /* port of the latched operator command */
+    bool running;
+    bool now_valid;
+    bool fs_active;        /* latched local operator commands (§10.1.9) */
     bool ms_active;
-    erps_port_t cmd_port;
+    bool state_changed;    /* set by a state machine run that changed state */
+    bool flush_pending;    /* coalesced flush, committed when the input completes */
+    bool flush_retry;      /* the platform failed the last flush: retried from erps_poll() */
+    bool fop_pm;
+    bool heap;             /* allocated by erps_create() */
+    bool destroy_pending;  /* erps_destroy() called from a callback: free on unwind */
+    bool reinit;           /* internal error found: run row 1 when the input completes */
+    uint8_t last_row;
+
+    erps_time_t now;       /* time of the input being processed */
+    erps_time_t next;      /* earliest deadline of all, 0 = not computed since the last input */
 
     /* timers; ERPS_TIME_NEVER when stopped */
     erps_time_t wtr_deadline;
     erps_time_t wtb_deadline;
     erps_time_t guard_deadline;
     erps_time_t retry_deadline;
+    erps_time_t fop_pm_deadline;
+    erps_time_t flush_ind_until; /* Event flush indication active until (§10.1.6: 10 ms) */
+    erps_time_t last_change;
 
+    struct erps_port port[2];
+    erps_req_t top;        /* last request signalled to the state machine */
     struct erps_txslot tx; /* continuous message */
     struct erps_txslot ev; /* event burst (parallel, §10.1.3) */
+    erps_ops_t ops;
+    void *user;
 
-    /* priority logic bookkeeping */
-    erps_req_t top;        /* last request signalled to the state machine */
-    uint8_t last_row;
-    erps_time_t last_change;
-    bool state_changed;    /* set by a state machine run that changed state */
-
-    bool fop_pm;
-    erps_time_t fop_pm_deadline;
-
-    bool flush_pending;    /* coalesced flush, committed when the input completes */
-    bool flush_retry;      /* the platform failed the last flush: retried from erps_poll() */
-    erps_time_t flush_ind_until; /* Event flush indication active until (§10.1.6: 10 ms) */
+    erps_config_t cfg;
+    erps_counters_t ctr;
 
     /* debugging */
-    erps_trace_t *cur;     /* history entry being filled by the running row */
-    erps_trace_t hist[ERPS_HISTORY_MAX];
-    uint32_t hist_next;    /* next slot to write */
-    uint32_t hist_count;
+    erps_trace_t *cur;     /* == &pend while a row is running, else NULL */
+    erps_trace_t pend;     /* entry being filled; stored in hist[] when the row completes */
     uint32_t seq;
     uint8_t rows_hit[9];
-    erps_counters_t ctr;
+    uint32_t hist_next;    /* next slot to write */
+    uint32_t hist_count;
+    erps_trace_t hist[ERPS_HISTORY_MAX];
 };
 
+static_assert(offsetof(struct erps, cfg) <= 640, "the part used by every input has grown");
+static_assert(offsetof(struct erps, hist) + sizeof(erps_trace_t[ERPS_HISTORY_MAX]) ==
+                  sizeof(struct erps),
+              "the history must stay last");
+static_assert(sizeof(struct erps) <= sizeof(erps_static_t), "erps_static_t is too small");
+static_assert(ERPS_ALIGNOF(struct erps) <= ERPS_ALIGNOF(erps_static_t), "erps_static_t: alignment");
+
+/* ---- messages -------------------------------------------------------------------------------
+ *
+ *   ERPS_LOG(e, NOTICE, PORT, "port %d: signal fail", p);     level ERR WARN NOTICE INFO
+ *   ERPS_DBG(e, RX, "dropped: %s", why);                      "debug erps rx"
+ *   ERPS_TRC(e, RX, "%s", dump);                              same switch, more detail
+ *
+ * The arguments are not evaluated while the message is off. If preparing them takes more than an
+ * expression, put it under "if (ERPS_DBG_ON(e, RX))". */
+#define ERPS_MSG_ON(e, lvl, cat)                                                             \
+    ((int)(lvl) <= ERPS_PORT_LOG_MAX &&                                                      \
+     ERPS_PORT_UNLIKELY((lvl) <= (e)->cfg.log_level ||                                       \
+                        ((e)->cfg.debug & (unsigned)(cat)) != 0u))
+#define ERPS_LOG(e, lvl, cat, ...)                                     \
+    do {                                                               \
+        if (ERPS_MSG_ON(e, ERPS_LOG_##lvl, ERPS_CAT_##cat))            \
+            erpsi_log(e, ERPS_LOG_##lvl, ERPS_CAT_##cat, __VA_ARGS__); \
+    } while (0)
+#define ERPS_DBG(e, cat, ...) ERPS_LOG(e, DEBUG, cat, __VA_ARGS__)
+#define ERPS_TRC(e, cat, ...) ERPS_LOG(e, TRACE, cat, __VA_ARGS__)
+#define ERPS_DBG_ON(e, cat) ERPS_MSG_ON(e, ERPS_LOG_DEBUG, ERPS_CAT_##cat)
+#define ERPS_TRC_ON(e, cat) ERPS_MSG_ON(e, ERPS_LOG_TRACE, ERPS_CAT_##cat)
+
+ERPS_PORT_COLD ERPS_PORT_PRINTF(4, 5) void erpsi_log(erps_t *e, erps_log_level_t lvl, unsigned cat,
+                                                     const char *fmt, ...);
+
+/* The state of the ring is impossible. Count it, report it, and restart from row 1. */
+ERPS_PORT_COLD void erpsi_internal_error(erps_t *e, const char *what);
+
 /* ---- erps.c ---------------------------------------------------------------------------- */
-void erps__log(erps_t *e, erps_log_level_t lvl, const char *fmt, ...)
-    __attribute__((format(printf, 3, 4)));
-void erps__notify(erps_t *e, erps_event_t *ev);
-void erps__platform_error(erps_t *e, const char *op, int rc, erps_port_t port);
-void erps__port_set(erps_t *e, erps_port_t p, bool blocked);
-erps_time_t erps__deadline_after(const erps_t *e, uint64_t ms);
-bool erps__blocks_confirmed(const erps_t *e);
+void erpsi_notify(erps_t *e, erps_event_t *ev);
+void erpsi_platform_error(erps_t *e, const char *op, int rc, erps_port_t port);
+void erpsi_port_set(erps_t *e, erps_port_t p, bool blocked);
+erps_time_t erpsi_deadline_after(const erps_t *e, uint64_t ms);
+bool erpsi_blocks_confirmed(const erps_t *e);
+erps_time_t erpsi_next(erps_t *e); /* erps_next_deadline() that keeps the result */
 
 /* Saturating time addition: never wraps into the past, never reaches ERPS_TIME_NEVER. */
-static inline erps_time_t erps__tadd(erps_time_t t, erps_time_t d)
+static inline erps_time_t erpsi_tadd(erps_time_t t, erps_time_t d)
 {
     return (t >= ERPS_TIME_NEVER - 1 - d) ? ERPS_TIME_NEVER - 1 : t + d;
 }
 
-static inline erps_port_t erps__other(erps_port_t p)
+static inline erps_event_t erpsi_event(erps_event_type_t type)
+{
+    erps_event_t ev;
+    ERPS_PORT_MEMSET(&ev, 0, sizeof ev);
+    ev.type = type;
+    return ev;
+}
+
+/* A running ring is in one of the states A..E of Table 10-2. */
+static inline bool erpsi_state_valid(erps_state_t s)
+{
+    return (int)s >= (int)ERPS_STATE_IDLE && (int)s <= (int)ERPS_STATE_PENDING;
+}
+
+static inline erps_port_t erpsi_other(erps_port_t p)
 {
     return p == ERPS_PORT0 ? ERPS_PORT1 : ERPS_PORT0;
 }
-static inline bool erps__is_owner(const erps_t *e)
+static inline bool erpsi_is_owner(const erps_t *e)
 {
     return e->cfg.role == ERPS_ROLE_RPL_OWNER;
 }
-static inline bool erps__is_neighbour(const erps_t *e)
+static inline bool erpsi_is_neighbour(const erps_t *e)
 {
     return e->cfg.role == ERPS_ROLE_RPL_NEIGHBOUR;
 }
 /* Revertive mode as seen by the state machine (compat v1 forces revertive, §10.1.13 a2). */
-static inline bool erps__revertive(const erps_t *e)
+static inline bool erpsi_revertive(const erps_t *e)
 {
     return e->cfg.compat_version == 1 ? true : e->cfg.revertive;
 }
-static inline uint8_t erps__ports_mask(const erps_t *e)
+static inline uint8_t erpsi_ports_mask(const erps_t *e)
 {
     return (uint8_t)((e->port[0].blocked ? 1u : 0u) | (e->port[1].blocked ? 2u : 0u));
 }
-static inline uint8_t erps__sf_mask(const erps_t *e)
+static inline uint8_t erpsi_sf_mask(const erps_t *e)
 {
     return (uint8_t)((e->port[0].sf ? 1u : 0u) | (e->port[1].sf ? 2u : 0u));
 }
 
 /* ---- priority.c ------------------------------------------------------------------------ */
-void erps__prio_persistent(const erps_t *e, erps_req_t *out);
-bool erps__req_same(const erps_req_t *a, const erps_req_t *b);
-void erps__prio_event(erps_t *e, const erps_req_t *ev);
-void erps__prio_raps(erps_t *e, const erps_req_t *ev);
-erps_err_t erps__prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_reject_t *why);
+void erpsi_prio_persistent(const erps_t *e, erps_req_t *out);
+bool erpsi_req_same(const erps_req_t *a, const erps_req_t *b);
+void erpsi_prio_event(erps_t *e, const erps_req_t *ev);
+void erpsi_prio_raps(erps_t *e, const erps_req_t *ev);
+erps_err_t erpsi_prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_reject_t *why);
 
 /* ---- fsm.c ------------------------------------------------------------------------------ */
-void erps__fsm_init(erps_t *e);                          /* row 1 */
-void erps__fsm_run(erps_t *e, const erps_req_t *req);    /* rows 2..71 */
-uint8_t erps__fsm_row(erps_state_t s, erps_req_type_t t);
-bool erps__fsm_row_is_noop(erps_state_t s, erps_req_type_t t);
+void erpsi_fsm_init(erps_t *e);                       /* row 1 */
+void erpsi_fsm_run(erps_t *e, const erps_req_t *req); /* rows 2..71 */
+uint8_t erpsi_fsm_row(erps_state_t s, erps_req_type_t t);
+bool erpsi_fsm_row_is_noop(erps_state_t s, erps_req_type_t t);
 
 /* ---- tx.c ------------------------------------------------------------------------------- */
-void erps__tx_start(erps_t *e, const erps_raps_msg_t *m);
-void erps__tx_stop(erps_t *e);
-void erps__tx_event(erps_t *e);
-void erps__tx_poll(erps_t *e);
-erps_time_t erps__tx_next(const erps_t *e);
-void erps__tx_reset(erps_t *e);
-bool erps__msg_same(const erps_raps_msg_t *a, const erps_raps_msg_t *b);
+void erpsi_tx_start(erps_t *e, const erps_raps_msg_t *m);
+void erpsi_tx_stop(erps_t *e);
+void erpsi_tx_event(erps_t *e);
+void erpsi_tx_release(erps_t *e); /* start held messages once the blocks are confirmed */
+void erpsi_tx_poll(erps_t *e);
+erps_time_t erpsi_tx_next(const erps_t *e);
+void erpsi_tx_reset(erps_t *e);
+bool erpsi_msg_same(const erps_raps_msg_t *a, const erps_raps_msg_t *b);
 
 /* ---- flush.c ---------------------------------------------------------------------------- */
-void erps__flush_rx(erps_t *e, erps_port_t p, const erps_raps_msg_t *m);
-void erps__flush_clear_pairs(erps_t *e);
-void erps__flush_request(erps_t *e);
-void erps__flush_commit(erps_t *e);
+void erpsi_flush_rx(erps_t *e, erps_port_t p, const erps_raps_msg_t *m);
+void erpsi_flush_clear_pairs(erps_t *e);
+void erpsi_flush_request(erps_t *e);
+void erpsi_flush_commit(erps_t *e);
 
 /* ---- fop.c ------------------------------------------------------------------------------ */
-void erps__fop_rx(erps_t *e, erps_port_t p, const erps_raps_msg_t *m);
-void erps__fop_poll(erps_t *e);
-erps_time_t erps__fop_next(const erps_t *e);
-void erps__fop_reset(erps_t *e);
+void erpsi_fop_rx(erps_t *e, erps_port_t p, const erps_raps_msg_t *m);
+void erpsi_fop_poll(erps_t *e);
+erps_time_t erpsi_fop_next(const erps_t *e);
+void erpsi_fop_reset(erps_t *e);
 
 /* ---- trace.c ---------------------------------------------------------------------------- */
-void erps__trace_begin(erps_t *e, const erps_req_t *req, uint8_t row);
-void erps__trace_action(erps_t *e, erps_action_t a);
-void erps__trace_tx(erps_t *e, const erps_raps_msg_t *m);
-void erps__trace_end(erps_t *e);
+void erpsi_trace_begin(erps_t *e, const erps_req_t *req, uint8_t row);
+void erpsi_trace_action(erps_t *e, erps_action_t a);
+void erpsi_trace_tx(erps_t *e, const erps_raps_msg_t *m);
+void erpsi_trace_end(erps_t *e);
 
 /* ---- names.c ---------------------------------------------------------------------------- */
-int erps__fmt_mac(const uint8_t mac[6], char *buf, size_t len);
+int erpsi_fmt_mac(const uint8_t mac[6], char *buf, size_t len);
 
 /* ---- test hooks: hidden (not exported), used by unit tests ------------------------------ */
 /* Run one Table 10-2 row for an arbitrary request, bypassing the priority logic. */
-void erps__test_fsm_run(erps_t *e, const erps_req_t *req, erps_time_t now);
-void erps__test_set_state(erps_t *e, erps_state_t s);
+void erpsi_test_fsm_run(erps_t *e, const erps_req_t *req, erps_time_t now);
+void erpsi_test_set_state(erps_t *e, erps_state_t s);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* ERPS_INTERNAL_H */

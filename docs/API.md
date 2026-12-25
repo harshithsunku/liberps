@@ -1,178 +1,138 @@
-# liberps API guide
+# C API
 
-This guide covers integrating liberps with a dataplane: a switch SDK, a Linux bridge, or anything else.
-The headers are the reference: `include/erps/erps.h`, `erps_pdu.h`, `erps_mgr.h`, `erps_cli.h` and `erps_sim.h`.
-[examples/two_nodes.c](../examples/two_nodes.c) is a complete integration in about 200 lines.
+The comments in the headers are the reference. This page says which header is for what, and explains the protocol core, which
+you need only if you do not use the runtime.
 
-## 1. Mental model
-
-One `erps_t` is one **ERP control process**: one ERP instance on one node (G.8032 Figure 10-1).
-
-You give it:
-- the R-APS frames received on its two ring ports;
-- the signal-fail state of those ports (ETH_CI_SSF: carrier, CCM loss, …);
-- operator commands (FS, MS, Clear);
-- the current time, as `erps_time_t`. This is a monotonic clock in microseconds whose origin is arbitrary, and you
-  pass it with every call.
-
-In return it calls you back:
-
-| Callback | When | What the platform does |
+| Header | What it is | Who needs it |
 |---|---|---|
-| `tx(user, port, frame, len)` | the instance sends R-APS | transmit the complete tagged Ethernet frame (no FCS) on the ring port |
-| `set_port_state(user, port, mask)` | a ring port is blocked or unblocked | `mask` = `ERPS_BLOCK_TRAFFIC\|ERPS_BLOCK_RAPS`, or 0 to forward: remove/add the instance's protected VIDs on that port (§9.4) and stop forwarding the R-APS VID through it (§9.5) |
-| `flush_fdb(user)` | topology changed | flush MACs learned on both ring ports, for this instance's VIDs only (§9.6) |
-| `notify(user, ev)` *(optional)* | state change, port change, flush, FOP-PM/TO, rejected command, signal fail, platform error | alarms, SNMP traps, logs |
-| `log(user, level, msg)` *(optional)* | diagnostics | your logger; the level is set per instance |
+| [erps_rt.h](../include/erps/erps_rt.h) | **runtime**: rings, threads, queues, timers, commands, log, `erps_main()` | everybody who connects a NOS: start with [INTEGRATION.md](INTEGRATION.md) |
+| [erps_cc.h](../include/erps/erps_cc.h) | continuity check: configuration, sessions for the ASIC, status | included by `erps_rt.h`. See [OFFLOAD.md](OFFLOAD.md) |
+| [erps_port.h](../include/erps/erps_port.h) | macros that a NOS may replace | the library sources only |
+| [erps.h](../include/erps/erps.h) | **core**: one ring at one node as a state machine; also the configuration and status types | those who have an event loop, timers and a CLI of their own and want only the protocol |
+| [erps_mgr.h](../include/erps/erps_mgr.h) | several core instances: who gets a frame, who is due | the same |
+| [erps_pdu.h](../include/erps/erps_pdu.h) | encode and decode R-APS | tools, tests |
+| [erps_sim.h](../include/erps/erps_sim.h) | the ring simulator, in its own library `liberps-sim.a` | tests |
 
-**Return codes.** A callback returns 0 on success.
-- A failed `set_port_state` is retried every 100 ms. Until the block is confirmed, the instance holds back any new
-  R-APS information, because peers would unblock in response to it.
-- A failed `flush_fdb` is retried.
-- A failed `tx` is counted; periodic retransmission covers it.
+All headers can be used from C and C++. Functions return `ERPS_OK` or a negative `erps_err_t`; `erps_strerror()` gives a text.
 
-## 2. Lifecycle
+## The runtime at a glance
+
+| Task | Functions | Threads |
+|---|---|---|
+| begin, end | `erps_rt_create`, `erps_rt_destroy` | one |
+| who runs it | `erps_rt_start`/`_stop`, or `erps_rt_run`/`_quit`, or `erps_rt_process` with `erps_rt_fd` or `erps_rt_next_deadline`, or `erps_main` | one |
+| events | `erps_rt_rx`, `erps_rt_rx_pdu`, `erps_rt_link`, `erps_rt_sf`, `erps_rt_cc_event`, `erps_rt_resync` | any; never wait |
+| rings | `erps_rt_ring_apply`, `_delete`, `_get`, `_list`, `_command`, `_status` | any; wait for the ERPS thread |
+| commands | `erps_rt_exec`, `erps_rt_exec_script`, `erps_rt_commands` | any; wait for the ERPS thread |
+| look inside | `erps_rt_get_stats`, `erps_rt_log`, `erps_rt_self_test` | see the header |
+| Linux | `erps_rt_fd_add`, `_mod`, `_del`, `erps_rt_listen` | the ERPS thread |
+
+## The core
+
+One `erps_t` is one ERP control process of the standard: one ring at one node (Figure 10-1). It has no thread, no clock, no
+I/O, and allocates nothing after its creation. You give it frames, signal fail, commands and the time; it calls your functions.
+[examples/two_nodes.c](../examples/two_nodes.c) is a complete program.
+
+### Callbacks: `erps_ops_t`
+
+| Callback | When | What to do |
+|---|---|---|
+| `tx(user, port, frame, len)` | R-APS to send | send the complete tagged Ethernet frame (no FCS) out of the ring port, also if it is blocked |
+| `set_port_state(user, port, mask)` | block or open a ring port | `mask` is 0 or `ERPS_BLOCK_TRAFFIC\|ERPS_BLOCK_RAPS`: protected VLANs (§9.4), forwarding of the R-APS VLAN (§9.5) |
+| `flush_fdb(user)` | the topology has changed | forget the MAC addresses of both ring ports in the protected VLANs (§9.6) |
+| `notify(user, ev)`, optional | state changes, alarms, errors | SNMP traps, state database |
+| `log_record(user, rec)` or `log(user, level, msg)`, optional | messages | without either they go to `ERPS_PORT_LOG` |
+
+0 means done. A `set_port_state` that failed is repeated every 100 ms, blocks first; until all blocks are confirmed no other
+port opens and no new R-APS information leaves, because either could close a loop. A failed `flush_fdb` is repeated too. A
+failed `tx` is counted. Return 0 when asked to block a port that does not exist any more: it forwards nothing.
+
+### Life of an instance
 
 ```c
 erps_config_t cfg;
-erps_config_init(&cfg);                 /* G.8032 defaults (WTR 5 min, guard 500 ms, ...) */
+erps_config_init(&cfg);                      /* the defaults of G.8032 */
 snprintf(cfg.name, sizeof cfg.name, "R1");
-cfg.ring_id  = 1;                       /* DA 01-19-A7-00-00-01 */
+cfg.ring_id  = 1;
 cfg.raps_vid = 100;
-cfg.mel      = 7;
 memcpy(cfg.node_id, system_mac, 6);
-cfg.role     = ERPS_ROLE_RPL_OWNER;     /* or _RPL_NEIGHBOUR / _NONE */
+cfg.role     = ERPS_ROLE_RPL_OWNER;          /* or _RPL_NEIGHBOUR, _NONE */
 cfg.rpl_port = ERPS_PORT1;
 
 char why[160];
-if (erps_config_validate(&cfg, why, sizeof why) != ERPS_OK) { puts(why); ... }
+if (erps_config_validate(&cfg, why, sizeof why) != ERPS_OK)
+    puts(why);
 
 erps_t *e;
-erps_create(&cfg, &ops, platform_ctx, &e);  /* or erps_init_static(mem, size, ...) */
-erps_start(e, now());                       /* Table 10-2 row 1: ports programmed, Tx starts */
+erps_create(&cfg, &ops, my_ctx, &e);         /* or erps_init_static(): no malloc at all */
+erps_start(e, now());                        /* row 1 of Table 10-2 */
 ...
-erps_stop(e, now(), true);                  /* stop, leaving both ring ports blocked */
+erps_stop(e, now(), true);                   /* true: leave both ports blocked */
 erps_destroy(e);
 ```
 
-**Timer ranges.** These are validated strictly by default:
-- WTR: 1–12 min, in 1 min steps
-- guard: 10 ms–2 s, in 10 ms steps
-- hold-off: 0–10 s, in 100 ms steps
-- R-APS timing: a burst of three ≤ 3.33 ms apart, then one message every 5 s
+While it runs, `erps_set_timers()`, `erps_set_revertive()`, `erps_set_log_level()` and `erps_set_debug()` change settings. All
+others need a new instance.
 
-`relaxed_timers = true` accepts lab values, such as a 10 s WTR.
-
-**Runtime changes:**
-- `erps_set_timers()` changes the timers.
-- `erps_set_revertive()` changes the mode. Going non-revertive cancels a pending WTR/WTB.
-- `erps_set_log_level()` changes the log level.
-- Any other change needs stop, destroy and create. The command layer does this for you.
-
-## 3. Driving it
+### Drive it
 
 ```c
-/* R-APS received on ring port p (full frame with the 802.1Q tag) */
-erps_rx_frame(e, p, frame, len, now());
-
-/* ...or, if your platform strips the tag / parses the header itself */
-erps_rx_meta_t m = { .vid = vid, .pcp = pcp };   /* + dst/src MAC */
-erps_rx_pdu(e, p, &m, pdu_starting_at_mel, pdu_len, now());
-
-/* link / CCM state of ring port p: call on every change (repeats are harmless) */
-erps_set_signal_fail(e, p, true_if_failed, now());
-
-/* operator */
-erps_reject_t why;
-if (erps_command(e, ERPS_CMD_MANUAL_SWITCH, ERPS_PORT0, now(), &why) == ERPS_E_REJECTED)
-    printf("rejected: %s\n", erps_reject_str(why));
-
-/* timers: arm your timer to erps_next_deadline(e) and call erps_poll(e, now()) when it fires */
+erps_rx_frame(e, p, frame, len, now());               /* an R-APS from ring port p */
+erps_set_signal_fail(e, p, failed, now());            /* link or CCM, on every change */
+erps_command(e, ERPS_CMD_FORCED_SWITCH, ERPS_PORT0, now(), &why_not);
+if (now() >= erps_next_deadline(e))                   /* set your timer to this time */
+    erps_poll(e, now());
 ```
 
-`erps_rx_frame()` returns `ERPS_OK` when the frame was accepted as an R-APS for this instance, and
-`ERPS_E_DROPPED` when the validity check discarded it. The reason is counted in `erps_counters_t.port[p].rx_drop[]`.
+- **Time** is a monotonic clock in microseconds with any origin. If it goes back, the last value counts, and
+  `clock_backwards` is increased.
+- **`erps_rx_pdu()`** is for platforms that have removed the Ethernet header.
+- `ERPS_E_DROPPED` means that the frame was not valid for this ring. `erps_counters_t.port[p].rx_drop[]` counts the reasons.
+- **Several rings:** `erps_mgr_rx_frame()` finds the ring by port, VLAN and ring ID, `erps_mgr_set_signal_fail()` tells all rings
+  on a port, `erps_mgr_poll()` polls those that are due.
 
-**R-APS forwarding (R-APS_FF).** There are two modes:
-- **Hardware forwards R-APS** (`sw_raps_forwarding = false`, the default). The ASIC forwards the R-APS VLAN between
-  the ring ports, and also copies frames to the CPU. `set_port_state` must also remove the port from the R-APS
-  VLAN's forwarding when blocking it.
-- **Software forwards** (`sw_raps_forwarding = true`). The R-APS VLAN is not bridged at all. Each received frame
-  is retransmitted by the instance on the other ring port when neither port is blocked, its MEG level is ≥ the ring
-  MEL, and it did not originate here. The Linux adapter and the simulator use this mode.
+**Threads.** An instance is not thread-safe: one thread at a time. Different instances are independent. Callbacks run inside the
+call that caused them and must not call the same instance; that returns `ERPS_E_BUSY`. `erps_destroy()` is allowed in a
+callback, and is carried out when the outer call returns.
 
-**Several instances.**
-- Use `erps_mgr`. `erps_mgr_rx_frame(mgr, port_handle, frame, len, now)` demultiplexes a frame by port handle,
-  R-APS VID and ring ID.
-- `erps_mgr_set_signal_fail` fans a port's state out to every instance on that port.
-- `erps_mgr_next_deadline` / `erps_mgr_poll` drive all of them.
-
-## 4. Threading and re-entrancy
-
-- An instance is **not thread-safe**. Serialise all calls on it: one event loop, or a lock per instance.
-  Distinct instances are independent.
-- Callbacks run synchronously inside the call that triggered them. A callback must not call into the **same**
-  instance; doing so returns `ERPS_E_BUSY`.
-- `erps_destroy()` may be called from a callback: the release is deferred until the outer call returns.
-- The library never blocks, sleeps, allocates after creation (with `erps_init_static` it never allocates at all)
-  or reads a clock.
-- A `now` earlier than a previous call is clamped and counted (`clock_backwards`).
-
-## 5. Observability
+### Look inside
 
 ```c
-erps_status_t st;   erps_get_status(e, &st);     /* state, ports, top request, timers, Tx, FOP  */
-erps_counters_t c;  erps_get_counters(e, &c);    /* per port/kind Rx/Tx, drops by reason, ...   */
-erps_trace_t h[32]; size_t n = erps_get_history(e, h, 32);  /* last Table 10-2 rows executed     */
-char buf[8192];     erps_dump(e, ERPS_DUMP_ALL, ERPS_FMT_JSON, buf, sizeof buf);
+erps_status_t st;   erps_get_status(e, &st);                 /* state, ports, alarms */
+erps_counters_t c;  erps_get_counters(e, &c);                /* messages, drops, ... */
+erps_trace_t h[32]; size_t n = erps_get_history(e, h, 32);   /* the last rows used */
+erps_dump(e, ERPS_DUMP_ALL, ERPS_FMT_JSON, buf, sizeof buf); /* all, text or JSON */
 ```
 
-A history entry records the time, the triggering request (with the R-APS node ID, BPR and receiving port), the
-state transition, the **Table 10-2 row number**, the actions in order and the port states before and after:
+`erps_get_row_coverage()` tells which of the 71 rows have run since the start, for conformance tests on a target.
 
-```
-#9 t=302.001150 B->E row 29 R-APS(NR) 02:00:00:00:00:59 bpr1 @p1 [start-wtr] ports --->--
-```
+If the library finds its own state impossible (a bug, or memory that something else has overwritten), it counts
+`internal_errors`, calls `ERPS_PORT_PANIC`, and starts the ring again from row 1 with one port blocked. This counter must stay 0.
 
-At log level `debug` the same line is also logged as each row runs.
+## Versions
 
-`erps_get_row_coverage()` returns which of the 71 rows have run. It is useful for conformance testing on a target.
+`ERPS_VERSION_MAJOR`, `_MINOR`, `_PATCH` are those of the headers, `erps_version()` is that of the library. Before 1.0 a new
+minor version may change the ABI, so the shared library is called `liberps.so.0.2`. `erps_rt_create()` compares the sizes of
+all structures (`ERPS_PLATFORM_ABI`) and refuses a library that does not fit your headers.
 
-## 6. Command layer
+### From 0.1 to 0.2
 
-`erps_cli` is a ready-made, transport-agnostic command interpreter for config, operator commands and show. It
-supports text and JSON output and `show running-config`. A host provides:
+`erps.h`, `erps_mgr.h`, `erps_pdu.h` and `erps_sim.h`: your source compiles without changes. `erps_cli.h` is gone. The runtime
+replaces it, together with the event loop, the timers and the queues that you had to write around it:
 
-```c
-erps_cli_platform_t p = {
-    .ctx = my,
-    .now = my_now,                     /* required */
-    .port_lookup = my_port_lookup,     /* "eth1" -> handle (+ MAC) */
-    .system_mac = my_system_mac,       /* for node-id auto */
-    .instance_bind = my_bind,          /* fill erps_ops_t + user for a ring being enabled */
-    .instance_unbind = my_unbind,
-};
-erps_cli_t *cli = erps_cli_create(&p);
-erps_cli_exec(cli, "erps ring R1 ring-id 1 raps-vid 100 port0 eth1 port1 eth2", out, ctx);
-erps_cli_exec(cli, "erps ring R1 enable", out, ctx);
-erps_cli_exec(cli, "show erps ring R1 detail json", out, ctx);
-```
+| 0.1 | 0.2 |
+|---|---|
+| `erps_cli_create()` with `erps_cli_platform_t` | `erps_rt_create()` with `erps_platform_t` |
+| `instance_bind`, `instance_unbind`, `erps_ops_t` | `tx`, `set_port_state`, `flush_fdb`, `ring_up`, `ring_down` in the same table |
+| `erps_cli_exec()` | `erps_rt_exec()`, from any thread |
+| `erps_cli_commands()` | `erps_rt_commands()` |
+| `erps_cli_attach()` for your own instances | none: the runtime owns all its rings |
+| your timer, your lock, your frame queue | nothing |
 
-- `erps_cli_commands()` returns the grammar, one syntax and help string per command, so a NOS CLI framework can
-  generate its own parser and completion.
-- `erps_cli_attach()` exposes instances you created yourself to `show` and to the operator commands.
+The commands are the same, so configuration files keep working. What behaves differently in the core:
 
-## 7. Porting checklist
-
-1. **R-APS reception.** Trap frames with DA 01-19-A7-00-00-xx and EtherType 0x8902 on the R-APS VLAN to the CPU,
-   per ring port. Keep the tag, or use `erps_rx_pdu`.
-2. **Transmission.** Send the frames from `tx()` unchanged: they are tagged, with PCP 7 by default, and padded to
-   60 octets.
-3. **Blocking.** Implement it per instance: protected VIDs plus the R-APS VID. Do it synchronously; return non-zero
-   if the hardware rejected it.
-4. **FDB flush.** Flush per instance, ring ports only, protected VIDs only.
-5. **Signal fail.** Feed SF from the fastest reliable source: CCM (G.8021 ETH trail SF) or carrier. Use `holdoff_ms`
-   if a lower layer protects the link.
-6. **Timers.** Arm a timer to `erps_next_deadline()`. The resolution should be ≤ 1 ms for the 3.33 ms burst.
-7. **Node ID.** Use a MAC unique to the node, the same for all instances.
-8. **Validation.** Run `tests/` on the target compiler, and check `erps_get_row_coverage()` after your system tests.
+- Without a log callback, messages go to `ERPS_PORT_LOG`, by default stderr. In 0.1 they were lost.
+- A port opens only when the platform has confirmed every block, and `set_port_state` must return 0 for a port that is gone.
+- With `sw_raps_forwarding`, an R-APS that opens the blocked port is forwarded too. In 0.1 it ended there, and the next node
+  waited up to 5 s for the next one.
+- Names of rings and ports are visible ASCII characters without spaces, quotes and backslashes.

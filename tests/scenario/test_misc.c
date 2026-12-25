@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "simutil.h"
 
@@ -299,4 +300,44 @@ TEST(misc_holdoff_filtering)
 
     CHECK_NO_LOOPS(s);
     erps_sim_destroy(s);
+}
+
+/* Links that flicker, just when the owner ends the wait-to-restore time: its burst of R-APS(NR,RB) comes
+ * during the guard time of several nodes. The next frame, 5 s later, must reach them all, although each has a
+ * blocked port that it opens. */
+TEST(flickering_links_need_one_repetition)
+{
+    erps_sim_cfg_t c;
+    erps_sim_cfg_init(&c);
+    c.nodes = 16;
+    c.owner = 15;
+    c.node_template.relaxed_timers = true;
+    c.node_template.wtr_ms = 1000;
+    c.node_template.guard_ms = 50;
+    unsigned x = 1;
+    for (unsigned round = 0; round < 400; round++) {
+        erps_sim_t *s = erps_sim_create(&c);
+        REQUIRE(s != NULL);
+        REQUIRE(erps_sim_start(s) == ERPS_OK);
+        erps_sim_run_for(s, ERPS_SEC(20));
+        erps_time_t begin = erps_sim_now(s), down[8];
+        unsigned link[8];
+        for (unsigned i = 0; i < 8; i++) {
+            x = x * 1103515245u + 12345u;
+            down[i] = begin + ERPS_MSEC((x >> 8) % 1300u);
+            link[i] = (x >> 24) % 16u;
+        }
+        /* each is down for 20 ms */
+        for (erps_time_t t = begin; t < begin + ERPS_MSEC(1330); t += ERPS_MSEC(1)) {
+            erps_sim_run_until(s, t);
+            for (unsigned i = 0; i < 8; i++)
+                if (t == down[i] || t == down[i] + ERPS_MSEC(20))
+                    erps_sim_link_set(s, link[i], ERPS_SIM_BOTH, t != down[i]);
+        }
+        erps_sim_run_for(s, ERPS_MSEC(6000)); /* wait to restore, one repetition */
+        for (unsigned n = 0; n < 16; n++)
+            CHECK_EQ(erps_sim_node_state(s, n), ERPS_STATE_IDLE);
+        CHECK_NO_LOOPS(s);
+        erps_sim_destroy(s);
+    }
 }

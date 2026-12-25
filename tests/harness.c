@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "harness.h"
 
@@ -112,6 +113,10 @@ int main(int argc, char **argv)
         } else if (th_verbose_flag) {
             fprintf(stderr, "[  OK  ] %s\n", th_tests[i].name);
         }
+    }
+    if (!run) {
+        fprintf(stderr, "no test matches\n");
+        return 2;
     }
     double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
     printf("%d tests, %d passed, %d failed (%.2fs cpu)\n", run, run - failed, failed, secs);

@@ -1,29 +1,38 @@
 # G.8032 (03/2020) conformance — single ring
 
 For each clause: where it is implemented and which tests exercise it. "Out of scope" items belong to the
-interconnection (multi-ring / sub-ring) part of the Recommendation, which v1 does not implement.
+interconnection (multi-ring / sub-ring) part of the Recommendation, which liberps does not implement. The
+continuity check that watches the ring links comes from two other Recommendations, G.8013/Y.1731 and G.8021. It
+has [a part of its own](#continuity-check).
 
-Test files:
-- unit: `tests/unit/test_fsm.c` (FSM), `test_core.c` (CORE), `test_pdu.c` (PDU), `test_audit.c` (AUDIT),
-  `test_cli.c`, `test_mgr.c`
-- scenario: `tests/scenario/test_app3.c` (APP3), `test_switch.c` (SW), `test_misc.c` (MISC), `test_smoke.c`
-- chaos: `tests/chaos/test_chaos.c` (CHAOS)
-- fuzz: `tests/fuzz/`
+Names of the test files in the tables:
+
+| Name | File | What it tests |
+|---|---|---|
+| FSM, CORE, PDU, MGR | `tests/unit/test_fsm.c`, `test_core.c`, `test_pdu.c`, `test_mgr.c` | the state machine row by row, the control process, the R-APS codec, several instances |
+| AUDIT, ROBUST, LOG | `tests/unit/test_audit.c`, `test_robust.c`, `test_log.c` | findings of the reviews, failures of the hardware, messages and internal errors |
+| CC, CCRING, RTCC | `tests/unit/test_cc.c`, `test_cc_ring.c`, `test_rt_cc.c` | continuity check: frames and defects, a ring in all modes, sessions in the runtime |
+| APP3, SW, MISC, REVIEW | `tests/scenario/test_app3.c`, `test_switch.c`, `test_misc.c`, `test_review.c` | Appendix III, operator commands, failures of nodes and races, disputed rows |
+| CHAOS | `tests/chaos/test_chaos.c` | random rings, faults and hardware failures; no loop at any time |
+| FUZZ | `tests/fuzz/` | decoders, receive path, commands, runtime, simulator |
+
+The files that test the runtime, the commands and the platforms do not belong to a clause of the standard:
+[TESTING.md](TESTING.md#where-the-tests-are) lists them.
 
 ## Clause matrix
 
 | Clause | Requirement | Implementation | Tests |
 |---|---|---|---|
-| 7.1 | SF / OK per ring link, monitoring method agnostic | `erps_set_signal_fail` (erps.c) | CORE, APP3 |
+| 7.1 | SF / OK per ring link, monitoring method agnostic | `erps_set_signal_fail` (erps.c); link state, continuity check or the NOS (runtime) | CORE, APP3, CCRING |
 | 7.3 | < 50 ms switching (no congestion, < 16 nodes, < 1200 km) | Immediate Tx on change, 3-message burst at 3.33 ms, row actions synchronous with input | sim timestamps (APP3: protection completes within ~1 ms of SF in the sim) |
 | 8 | SF, NR; FS, MS, Clear commands | `erps_command`, priority.c | CORE, SW |
 | 9.1 | revertive / non-revertive | `revertive`; rows 20/29/30/36/43/44/57 | APP3 2/3, SW, AUDIT3 |
 | 9.2 | protection switching triggers | priority.c `evaluate()` | CORE |
-| 9.4 | traffic channel blocking per instance VIDs | `set_port_state` contract (`ERPS_BLOCK_TRAFFIC`) | FSM, Linux adapter |
+| 9.4 | traffic channel blocking per instance VIDs | `set_port_state` contract (`ERPS_BLOCK_TRAFFIC`) | FSM, `make e2e` |
 | 9.5 | R-APS channel blocking; Rx delivered to control even when blocked; local Tx on both ports; ring-ID filtering | `ERPS_BLOCK_RAPS`, `sw_forward()` (erps.c), tx.c `send_both` | CORE `rx_pdu_api_and_sw_forwarding`, AUDIT9 |
 | 9.6 | FDB flush per instance VIDs | `flush_fdb` contract, flush.c coalescing | CORE, APP3 1/5 |
 | 9.7 | interconnection, sub-rings | **out of scope** | — |
-| 10 | loop avoidance: unblock only if another block remains | the whole state machine; tx held until blocks confirmed (AUDIT1) | CHAOS P1 (300k seeds, no loop ever), sim invariant in every scenario |
+| 10 | loop avoidance: unblock only if another block remains | the whole state machine; tx and unblocks held until the blocks are confirmed | CHAOS (300,000 seeds, no loop ever), ROBUST `hwfail_*`, AUDIT, invariant of the simulator in every scenario |
 | 10.1 | RPL owner / neighbour MI; not both | `role`, `rpl_port` (config.c) | FSM row 1 |
 | 10.1.1 | priority logic, Table 10-1; local SF ignored in FS; local clear SF vs other port; R-APS not stored; own node ID ignored; ring ID 1..239 | priority.c, `erps_req_type_t` order | CORE `prio_*`, FSM |
 | 10.1.2 | Table 10-2, all 71 rows; actions a)–r); NodeState / PortState | fsm.c `fsm_table` (row numbers), `erps_get_status` | FSM (every row and both branches; `all_71_rows_reachable`) |
@@ -33,11 +42,11 @@ Test files:
 | 10.1.6 | validity check: request/state values, ring ID; Event+0000+0x00 = flush indication (10 ms) | pdu.c `erps_pdu_decode`, erps.c `rx_common` | PDU, CORE `rx_validity_drops`, AUDIT11 |
 | 10.1.7 | local defect logic | erps.c `declare_sf/clear_sf` | CORE |
 | 10.1.8 | hold-off 0–10 s (default 0), report if still present | erps.c `start_holdoff_or_declare`, `fire_one_timer` | CORE `timer_holdoff`, MISC hold-off |
-| 10.1.9 | local priority logic: Clear validity; command forgotten when overridden | priority.c `erps__prio_command`, fsm.c `set_state` latch clearing | CORE `cmd_*`, SW 8/11/12 |
+| 10.1.9 | local priority logic: Clear validity; command forgotten when overridden | priority.c `erpsi_prio_command`, fsm.c `set_state` latch clearing | CORE `cmd_*`, SW 8/11/12 |
 | 10.1.10 | flush logic: (node ID, BPR) pairs, NR deletes, DNF / own ID, clear on block | flush.c | CORE `flush_logic_*`, APP3 1/5 |
 | 10.1.11 | interconnection flush logic | **out of scope** | — |
 | 10.1.12 | topology change propagation | **out of scope** | — |
-| 10.1.13 | compatible version 1/2: FS/MS filtered, revertive forced | priority.c, `erps__revertive()` | CORE `cmd_fs_rules_and_compat_v1`, SW 13 |
+| 10.1.13 | compatible version 1/2: FS/MS filtered, revertive forced | priority.c, `erpsi_revertive()` | CORE `cmd_fs_rules_and_compat_v1`, SW 13 |
 | 10.1.14 | R-APS block logic | single ring: traffic and R-APS channels always blocked together; sub-ring branch out of scope | FSM |
 | 10.2.1 | link SF behaviour (detecting and accepting nodes) | rows 5/7/19/… | APP3 1, MISC |
 | 10.2.2 | recovery; revertive (WTR) / non-revertive (Clear at owner) | rows 20/29/66/58/70/71 | APP3 2/3/4 |
@@ -49,9 +58,45 @@ Test files:
 | App. IV | timers, guard against outdated R-APS | — | MISC guard race, CHAOS |
 | App. VIII | flush optimisation; Table VIII.1 row 1 (WTB at start-up) | flush optimisation **not implemented** (non-normative); row 1 variant available as `init_wtb` | `review_cold_start_wtr_vs_init_wtb`, CHAOS |
 
+## Continuity check
+
+liberps implements the part of G.8013 (ETH-CC) and G.8021 that a ring link needs: one MEP at each end of the link, and
+one peer for each MEP. The defects below have their names in the show commands.
+
+| Source | Requirement | Implementation | Tests |
+|---|---|---|---|
+| G.8013 §7.1 | seven transmission periods, 3.33 ms to 10 min; both ends the same | `erps_cc_interval_t` (erps_cc.h) | CC `cc_names`, `cc_transmission` |
+| G.8013 §9.2 | CCM PDU: OpCode 1, Version 0, RDI and period in Flags, TLV offset 70, MEP ID, MEG ID, zero counters, End TLV | ccm_pdu.c `erpsi_ccm_encode` | CC `cc_frame_golden`; CCRING and the Linux kernel decode it too |
+| G.8013 §9.2 | on receipt: reserved bits, a higher version and TLVs after the fixed part are ignored; a truncated CCM does not count | ccm_pdu.c `erpsi_ccm_decode` | CC `cc_decode`, FUZZ |
+| G.8013 §10 | group address 01-80-C2-00-00-3x with the MEG level in x; a CCM to the address of the MEP is accepted as well | cc.c `is_for` | RTCC `rt_cc_address_and_tags` |
+| G.8013 Annex A, IEEE 802.1Q §21.6.5 | MEG ID: ICC-based, or maintenance domain and association name; any 48 octets as hexadecimal digits | ccm_pdu.c `erps_meg_id_*` | CC `cc_meg_id` |
+| G.8021, dLOC | no CCM from the peer for 3.5 periods | cc.c `erpsi_mep_check` → `loc` | CC `cc_loss_after_3_5_intervals`, RTCC |
+| G.8021, dUNL, dMMG, dUNM | CCM with a lower level, another MEG ID, another MEP ID; ends 3.5 periods after the last one | cc.c `raise_wrong` → `wrong-level`, `wrong-meg`, `wrong-mep` | CC `cc_wrong_ccm` |
+| G.8021, dUNP, dUNPr | CCM with another period or priority | `wrong-interval`, `wrong-priority` | CC `cc_wrong_priority_is_only_reported` |
+| G.8021, dRDI | the peer sees a defect | `rdi` | RTCC `rt_cc_rdi_for_every_reason` |
+| G.8021, aTSF | signal fail: dLOC, dUNL, dMMG or dUNM | `ERPS_CC_SF_MASK` | CC, RTCC, CCRING |
+| G.8032 §7.1 | the ring reacts in the same way, wherever the continuity check runs | rt/cc.c | CCRING: software, hardware and mixed rings do the same things at the same times |
+
+Choices in this part:
+
+1. **RDI does not switch the ring.** It is shown and counted. The peer that sends it has a signal fail itself and says so by
+   R-APS(SF), which opens the RPL.
+2. **A wrong period is no signal fail of its own,** but such CCM do not count as CCM of the peer, so after 3.5 periods the
+   session reports a loss as well. A wrong priority changes nothing: those CCM count.
+3. **RDI is sent for every reason** for which the port is failed, also for a link that is down or a failure reported by the
+   NOS, so that the other end can show it.
+4. **CCM of a higher level** belong to somebody else and pass through. They only count in `show erps runtime`.
+5. **A second look before a loss.** If the thread itself was held up for more than half a period, it waits one more period
+   before it declares a loss: the frames may have been held up too. On a system that keeps up this never happens.
+6. **A new session has some time to start.** Until the first CCM, or for 3.5 periods, the state is `pending`, and nothing
+   changes for the ring. In hardware this time is at least one second. A session that says nothing until then has failed.
+
+Not implemented: on-demand and performance functions (loopback, link trace, delay, frame loss), AIS and LCK, more than one
+peer for a MEP, and MIPs.
+
 ## Interpretations
 
-The Recommendation leaves these points open. Each choice and its reason (also in `docs/spec/NOTES.md` §10):
+The Recommendation leaves these points open. Each choice and its reason (also in [the notes](spec/NOTES.md), section 10):
 
 1. **When the state machine runs.** It runs for every local event and for every R-APS that passes the validity
    check and the guard timer and outranks the persistent local requests. A persistent local request (latched
@@ -70,15 +115,23 @@ The Recommendation leaves these points open. Each choice and its reason (also in
 7. **Receive leniency.** Any Version is accepted, Flags and the reserved fields are ignored, and TLV offset ≥ 32 is
    accepted. An End TLV is not required: only the 32 octets of R-APS information are read. This keeps
    forward-compatibility, as G.8013 asks of receivers.
-8. **Clear at the RPL owner** is rejected in states C/D without a local command.
-   - These states exist only while an MS/FS is in effect. Otherwise a periodic R-APS(SF) on no-op row 49 would make
+8. **Clear at the RPL owner** without a local command is rejected in states C/D, and otherwise while a received
+   R-APS(MS) or R-APS(FS) is the top request. In Pending it is always accepted.
+   - States C/D exist only while an MS/FS is in effect. Otherwise a periodic R-APS(SF) on no-op row 49 would make
      Clear "valid", row 44 would leave the owner Pending without WTB, and the ring would never revert.
-   - The chaos test found this.
+   - Pending means that no MS/FS is in effect any more, even if one was the last request received. Two manual
+     switches issued at the same time cancel each other (row 36) and leave a non-revertive ring in Pending. Only a
+     Clear at the owner ends that, so refusing it would leave the ring there for good.
+   - The chaos test found both cases.
 9. **Software R-APS forwarding** forwards like a hardware R-APS_FF: independently of the local validity check,
    subject to MEG-level filtering (MEL ≥ ring MEL) and to channel blocking. Own frames are never forwarded.
-10. **Fail-safe dataplane.** New R-APS information is not transmitted until the platform confirms every block the
-    state machine asked for. A failed block is retried every 100 ms. Advertising (NR,RB) or (SF) while the block is
-    not in place could let a peer unblock and close a loop.
+   A frame that arrives at a blocked port and opens it, usually R-APS(NR,RB), is forwarded after that, as if it had
+   arrived a moment later. Otherwise each node with a blocked port would stop one such frame, and after several
+   failures at once the next node would wait 5 s for the next one. No other node can tell the difference.
+10. **Fail-safe dataplane.** Until the platform confirms every block the state machine asked for, no other port is
+    opened and no new R-APS information is transmitted. A failed block is retried every 100 ms. Opening the other
+    port, or advertising (NR,RB) or (SF) so that a peer opens one, could close a loop. The FDB is flushed again after
+    a late port change. The table assumes that port actions always succeed, so this is an addition to it.
 11. **FOP-TO is off by default.**
     - With an RPL neighbour configured, the owner's (NR,RB) is stopped at both RPL ends, so in Idle the ports facing
       the RPL legitimately receive nothing.

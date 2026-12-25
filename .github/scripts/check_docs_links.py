@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 """Check that every internal link, asset and #anchor in the static docs site resolves.
 
@@ -21,7 +22,7 @@ class Collect(HTMLParser):
         if "id" in a:
             self.ids.add(a["id"])
         for key in ("href", "src"):
-            if a.get(key):
+            if a.get(key) and tag != "base":
                 self.refs.append(a[key])
 
 

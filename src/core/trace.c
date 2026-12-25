@@ -1,12 +1,10 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Debuggability: transition history (one entry per Table 10-2 row executed), status snapshot,
  * counters, and text / JSON rendering used by the CLI layer ("show erps ...").
  */
 #include "erps_internal.h"
-
-#include <stdio.h>
-#include <string.h>
 
 /* ------------------------------------------------------------------------------------------ */
 /* History                                                                                    */
@@ -17,27 +15,28 @@ static uint32_t depth(const erps_t *e)
     return e->cfg.history_depth ? e->cfg.history_depth : 1u;
 }
 
-void erps__trace_begin(erps_t *e, const erps_req_t *req, uint8_t row)
+void erpsi_trace_begin(erps_t *e, const erps_req_t *req, uint8_t row)
 {
-    erps_trace_t *t = &e->hist[e->hist_next % depth(e)];
-    memset(t, 0, sizeof *t);
+    /* Filled outside the ring: the entry may be folded away, and must not cost the oldest one. */
+    erps_trace_t *t = &e->pend;
+    ERPS_PORT_MEMSET(t, 0, sizeof *t);
     t->seq = ++e->seq;
     t->time = e->now;
     t->req = *req;
     t->from = e->state;
     t->row = row;
-    t->ports_before = erps__ports_mask(e);
+    t->ports_before = erpsi_ports_mask(e);
     e->cur = t;
 }
 
-void erps__trace_action(erps_t *e, erps_action_t a)
+void erpsi_trace_action(erps_t *e, erps_action_t a)
 {
     erps_trace_t *t = e->cur;
     if (t && t->n_actions < ERPS_TRACE_MAX_ACTIONS)
         t->actions[t->n_actions++] = (uint8_t)a;
 }
 
-void erps__trace_tx(erps_t *e, const erps_raps_msg_t *m)
+void erpsi_trace_tx(erps_t *e, const erps_raps_msg_t *m)
 {
     if (e->cur)
         e->cur->tx = *m;
@@ -48,13 +47,13 @@ static bool is_noop(const erps_trace_t *t)
     return t->n_actions == 0 && t->from == t->to && t->ports_before == t->ports_after;
 }
 
-void erps__trace_end(erps_t *e)
+void erpsi_trace_end(erps_t *e)
 {
     erps_trace_t *t = e->cur;
     if (!t)
         return;
     t->to = e->state;
-    t->ports_after = erps__ports_mask(e);
+    t->ports_after = erpsi_ports_mask(e);
     e->cur = NULL;
     /* Periodic R-APS re-runs no-action rows (e.g. row 21 every 5 s in Protection). Fold such a
      * run into the previous entry when it is the same no-op, so history keeps the transitions. */
@@ -67,28 +66,33 @@ void erps__trace_end(erps_t *e)
             return;
         }
     }
+    e->hist[e->hist_next] = *t;
     e->hist_next = (e->hist_next + 1u) % depth(e);
     if (e->hist_count < depth(e))
         e->hist_count++;
-    if (e->ops.log && e->cfg.log_level >= ERPS_LOG_DEBUG) {
+    if (ERPS_DBG_ON(e, FSM)) {
         char line[256];
         erps_trace_format(t, line, sizeof line);
-        erps__log(e, ERPS_LOG_DEBUG, "%s", line);
+        ERPS_DBG(e, FSM, "%s", line);
     }
+}
+
+/* Entry @p i of the last @p n (oldest first). */
+static const erps_trace_t *hist_at(const erps_t *e, uint32_t n, uint32_t i)
+{
+    uint32_t d = depth(e);
+    return &e->hist[(e->hist_next + d - n + i) % d];
 }
 
 size_t erps_get_history(const erps_t *e, erps_trace_t *out, size_t max)
 {
     if (!e || e->magic != ERPS_MAGIC || !out)
         return 0;
-    uint32_t d = depth(e);
     uint32_t n = e->hist_count;
     if (max < n)
         n = (uint32_t)max;
-    /* oldest of the last n entries */
-    uint32_t start = (e->hist_next + d - n) % d;
     for (uint32_t i = 0; i < n; i++)
-        out[i] = e->hist[(start + i) % d];
+        out[i] = *hist_at(e, n, i);
     return n;
 }
 
@@ -97,10 +101,10 @@ void erps_get_row_coverage(const erps_t *e, uint8_t bitmap[9])
     if (!bitmap)
         return;
     if (!e || e->magic != ERPS_MAGIC) {
-        memset(bitmap, 0, 9);
+        ERPS_PORT_MEMSET(bitmap, 0, 9);
         return;
     }
-    memcpy(bitmap, e->rows_hit, 9);
+    ERPS_PORT_MEMCPY(bitmap, e->rows_hit, 9);
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -118,7 +122,7 @@ erps_err_t erps_get_status(const erps_t *e, erps_status_t *st)
 {
     if (!e || e->magic != ERPS_MAGIC || !st)
         return ERPS_E_INVAL;
-    memset(st, 0, sizeof *st);
+    ERPS_PORT_MEMSET(st, 0, sizeof *st);
     st->state = e->state;
     st->running = e->running;
     for (int p = 0; p < 2; p++) {
@@ -133,8 +137,9 @@ erps_err_t erps_get_status(const erps_t *e, erps_status_t *st)
         ps->last_rx_time = pp->last_rx_time;
         ps->last_rx = pp->last_rx;
         ps->flush_pair_valid = pp->pair_valid;
-        memcpy(ps->flush_node, pp->pair_node, 6);
+        ERPS_PORT_MEMCPY(ps->flush_node, pp->pair_node, 6);
         ps->flush_bpr = pp->pair_bpr;
+        ps->hw_pending = !pp->hw_synced;
     }
     st->top = e->top;
     st->last_row = e->last_row;
@@ -151,7 +156,7 @@ erps_err_t erps_get_status(const erps_t *e, erps_status_t *st)
     st->wtb_remaining = remaining(e, e->wtb_deadline);
     st->guard_remaining = remaining(e, e->guard_deadline);
     st->fop_pm = e->fop_pm;
-    st->revertive = erps__revertive(e);
+    st->revertive = erpsi_revertive(e);
     return ERPS_OK;
 }
 
@@ -166,7 +171,13 @@ erps_err_t erps_get_counters(const erps_t *e, erps_counters_t *c)
 void erps_clear_counters(erps_t *e)
 {
     if (e && e->magic == ERPS_MAGIC)
-        memset(&e->ctr, 0, sizeof e->ctr);
+        ERPS_PORT_MEMSET(&e->ctr, 0, sizeof e->ctr);
+}
+
+void erps_clear_history(erps_t *e)
+{
+    if (e && e->magic == ERPS_MAGIC)
+        e->hist_count = e->hist_next = 0;
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -179,13 +190,13 @@ struct out {
     size_t pos; /* total length required so far */
 };
 
-__attribute__((format(printf, 2, 3))) static void outf(struct out *o, const char *fmt, ...)
+ERPS_PORT_PRINTF(2, 3) static void outf(struct out *o, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
     char *dst = o->pos < o->len ? o->buf + o->pos : NULL;
     size_t room = o->pos < o->len ? o->len - o->pos : 0;
-    int n = vsnprintf(dst, room, fmt, ap);
+    int n = ERPS_PORT_VSNPRINTF(dst, room, fmt, ap);
     va_end(ap);
     if (n > 0)
         o->pos += (size_t)n;
@@ -193,7 +204,7 @@ __attribute__((format(printf, 2, 3))) static void outf(struct out *o, const char
 
 static void fmt_time(erps_time_t t, char *b, size_t n)
 {
-    snprintf(b, n, "%llu.%06llu", (unsigned long long)(t / 1000000u),
+    ERPS_PORT_SNPRINTF(b, n, "%llu.%06llu", (unsigned long long)(t / 1000000u),
              (unsigned long long)(t % 1000000u));
 }
 
@@ -201,11 +212,11 @@ static void fmt_dur(erps_time_t us, char *b, size_t n)
 {
     unsigned long long ms = (unsigned long long)(us / 1000u);
     if (ms >= 60000u)
-        snprintf(b, n, "%llum%02llus", ms / 60000u, (ms / 1000u) % 60u);
+        ERPS_PORT_SNPRINTF(b, n, "%llum%02llus", ms / 60000u, (ms / 1000u) % 60u);
     else if (ms >= 1000u)
-        snprintf(b, n, "%llu.%03llus", ms / 1000u, ms % 1000u);
+        ERPS_PORT_SNPRINTF(b, n, "%llu.%03llus", ms / 1000u, ms % 1000u);
     else
-        snprintf(b, n, "%llums", ms);
+        ERPS_PORT_SNPRINTF(b, n, "%llums", ms);
 }
 
 static void ports_str(uint8_t mask, char b[3])
@@ -217,6 +228,8 @@ static void ports_str(uint8_t mask, char b[3])
 
 int erps_trace_format(const erps_trace_t *t, char *buf, size_t len)
 {
+    if (!buf)
+        len = 0;
     struct out o = { buf, len, 0 };
     if (len)
         buf[0] = '\0';
@@ -256,7 +269,7 @@ static void text_config(struct out *o, const erps_t *e)
 {
     const erps_config_t *c = &e->cfg;
     char mac[24];
-    erps__fmt_mac(c->node_id, mac, sizeof mac);
+    erpsi_fmt_mac(c->node_id, mac, sizeof mac);
     outf(o, "ERP instance %s\n", c->name);
     outf(o, "  Ring ID %u, R-APS VID %u, MEL %u, node ID %s\n", c->ring_id, c->raps_vid, c->mel,
          mac);
@@ -267,9 +280,8 @@ static void text_config(struct out *o, const erps_t *e)
              c->port[c->rpl_port].name[0] ? c->port[c->rpl_port].name : "-");
     outf(o, "  Ports: 0=%s 1=%s\n", c->port[0].name[0] ? c->port[0].name : "-",
          c->port[1].name[0] ? c->port[1].name : "-");
-    outf(o, "  Mode: %s, compatible-version %u%s\n",
-         erps__revertive(e) ? "revertive" : "non-revertive", c->compat_version,
-         c->sw_raps_forwarding ? ", software R-APS forwarding" : "");
+    outf(o, "  Mode: %s, compatible-version %u%s\n", erpsi_revertive(e) ? "revertive" : "non-revertive",
+         c->compat_version, c->sw_raps_forwarding ? ", software R-APS forwarding" : "");
     char wtr[24], guard[24], ho[24], wtb[24];
     fmt_dur(ERPS_MSEC(c->wtr_ms), wtr, sizeof wtr);
     fmt_dur(ERPS_MSEC(c->guard_ms), guard, sizeof guard);
@@ -281,7 +293,8 @@ static void text_config(struct out *o, const erps_t *e)
 static void text_status(struct out *o, const erps_t *e)
 {
     erps_status_t st;
-    erps_get_status(e, &st);
+    if (erps_get_status(e, &st) != ERPS_OK)
+        return;
     char t[32], b[112];
     fmt_time(st.last_change, t, sizeof t);
     outf(o, "  State: %s (%c)%s, since t=%s, last row %u\n", erps_state_str(st.state),
@@ -293,6 +306,8 @@ static void text_status(struct out *o, const erps_t *e)
         outf(o, "  Port %d %-10s %-9s SF:%s%s", p, e->cfg.port[p].name[0] ? e->cfg.port[p].name : "-",
              ps->blocked ? "Blocked" : "Forwarding", ps->sf ? "yes" : "no",
              ps->holdoff_running ? " (hold-off)" : "");
+        if (ps->hw_pending)
+            outf(o, "  [not in hardware yet]");
         if (ps->rx_seen) {
             erps_raps_msg_format(&ps->last_rx, b, sizeof b);
             char ago[24];
@@ -340,19 +355,19 @@ static void text_counters(struct out *o, const erps_t *e)
     outf(o, "  Counters:%28s%11s\n", "port0", "port1");
     char lbl[40];
     for (int k = 0; k < ERPS_MSG_COUNT; k++) {
-        snprintf(lbl, sizeof lbl, "rx %s", erps_msg_kind_str((erps_msg_kind_t)k));
+        ERPS_PORT_SNPRINTF(lbl, sizeof lbl, "rx %s", erps_msg_kind_str((erps_msg_kind_t)k));
         outf(o, "    %-24s%11llu%11llu\n", lbl, (unsigned long long)c->port[0].rx_raps[k],
              (unsigned long long)c->port[1].rx_raps[k]);
     }
     for (int k = 0; k < ERPS_MSG_COUNT; k++) {
-        snprintf(lbl, sizeof lbl, "tx %s", erps_msg_kind_str((erps_msg_kind_t)k));
+        ERPS_PORT_SNPRINTF(lbl, sizeof lbl, "tx %s", erps_msg_kind_str((erps_msg_kind_t)k));
         outf(o, "    %-24s%11llu%11llu\n", lbl, (unsigned long long)c->port[0].tx_raps[k],
              (unsigned long long)c->port[1].tx_raps[k]);
     }
     for (int k = 1; k < ERPS_DROP_COUNT; k++) {
         if (!c->port[0].rx_drop[k] && !c->port[1].rx_drop[k])
             continue;
-        snprintf(lbl, sizeof lbl, "drop %s", erps_drop_str((erps_drop_t)k));
+        ERPS_PORT_SNPRINTF(lbl, sizeof lbl, "drop %s", erps_drop_str((erps_drop_t)k));
         outf(o, "    %-24s%11llu%11llu\n", lbl, (unsigned long long)c->port[0].rx_drop[k],
              (unsigned long long)c->port[1].rx_drop[k]);
     }
@@ -371,20 +386,20 @@ static void text_counters(struct out *o, const erps_t *e)
          (unsigned long long)c->rx_suppressed);
     outf(o,
          "    commands %llu (rejected %llu), FOP-PM %llu, FOP-TO %llu, platform errors %llu, "
-         "clock-backwards %llu\n",
+         "clock-backwards %llu, internal errors %llu\n",
          (unsigned long long)c->commands, (unsigned long long)c->commands_rejected,
          (unsigned long long)c->fop_pm, (unsigned long long)c->fop_to,
-         (unsigned long long)c->platform_errors, (unsigned long long)c->clock_backwards);
+         (unsigned long long)c->platform_errors, (unsigned long long)c->clock_backwards,
+         (unsigned long long)c->internal_errors);
 }
 
 static void text_history(struct out *o, const erps_t *e)
 {
-    erps_trace_t h[ERPS_HISTORY_MAX];
-    size_t n = erps_get_history(e, h, ERPS_HISTORY_MAX);
-    outf(o, "  History (%zu):\n", n);
-    for (size_t i = 0; i < n; i++) {
+    uint32_t n = e->hist_count;
+    outf(o, "  History (%u):\n", n);
+    for (uint32_t i = 0; i < n; i++) {
         char line[256];
-        erps_trace_format(&h[i], line, sizeof line);
+        erps_trace_format(hist_at(e, n, i), line, sizeof line);
         outf(o, "    %s\n", line);
     }
 }
@@ -398,7 +413,7 @@ static void json_str(struct out *o, const char *s)
         unsigned char ch = (unsigned char)*s;
         if (ch == '"' || ch == '\\')
             outf(o, "\\%c", ch);
-        else if (ch < 0x20)
+        else if (ch < 0x20 || ch >= 0x7f)
             outf(o, "\\u%04x", ch);
         else
             outf(o, "%c", ch);
@@ -409,7 +424,7 @@ static void json_str(struct out *o, const char *s)
 static void json_mac(struct out *o, const uint8_t m[6])
 {
     char b[24];
-    erps__fmt_mac(m, b, sizeof b);
+    erpsi_fmt_mac(m, b, sizeof b);
     json_str(o, b);
 }
 
@@ -444,7 +459,7 @@ static void json_config(struct out *o, const erps_t *e)
     outf(o,
          "],\"revertive\":%s,\"compat_version\":%u,\"wtr_ms\":%u,\"guard_ms\":%u,"
          "\"wtb_ms\":%u,\"holdoff_ms\":%u,\"sw_raps_forwarding\":%s}",
-         erps__revertive(e) ? "true" : "false", c->compat_version, c->wtr_ms, c->guard_ms,
+         erpsi_revertive(e) ? "true" : "false", c->compat_version, c->wtr_ms, c->guard_ms,
          c->guard_ms + ERPS_WTB_EXTRA_MS, c->holdoff_ms, c->sw_raps_forwarding ? "true" : "false");
 }
 
@@ -464,8 +479,11 @@ static void json_status(struct out *o, const erps_t *e)
     outf(o, ",\"ports\":[");
     for (int p = 0; p < 2; p++) {
         const erps_port_status_t *ps = &st.port[p];
-        outf(o, "%s{\"blocked\":%s,\"sf\":%s,\"ssf\":%s,\"holdoff\":%s,\"fop_to\":%s", p ? "," : "",
-             ps->blocked ? "true" : "false", ps->sf ? "true" : "false",
+        outf(o,
+             "%s{\"blocked\":%s,\"hw_pending\":%s,\"sf\":%s,\"ssf\":%s,\"holdoff\":%s,"
+             "\"fop_to\":%s",
+             p ? "," : "", ps->blocked ? "true" : "false", ps->hw_pending ? "true" : "false",
+             ps->sf ? "true" : "false",
              ps->ssf ? "true" : "false", ps->holdoff_running ? "true" : "false",
              ps->fop_to ? "true" : "false");
         if (ps->rx_seen) {
@@ -518,23 +536,22 @@ static void json_counters(struct out *o, const erps_t *e)
          "],\"rx_own\":%llu,\"rx_guard\":%llu,\"rx_suppressed\":%llu,\"fsm_runs\":%llu,"
          "\"state_changes\":%llu,\"flushes\":%llu,\"flush_requests\":%llu,\"commands\":%llu,"
          "\"commands_rejected\":%llu,\"fop_pm\":%llu,\"fop_to\":%llu,\"platform_errors\":%llu,"
-         "\"clock_backwards\":%llu}",
+         "\"clock_backwards\":%llu,\"internal_errors\":%llu}",
          (unsigned long long)c->rx_own, (unsigned long long)c->rx_guard,
          (unsigned long long)c->rx_suppressed, (unsigned long long)c->fsm_runs,
          (unsigned long long)c->state_changes, (unsigned long long)c->flushes,
          (unsigned long long)c->flush_requests, (unsigned long long)c->commands,
          (unsigned long long)c->commands_rejected, (unsigned long long)c->fop_pm,
          (unsigned long long)c->fop_to, (unsigned long long)c->platform_errors,
-         (unsigned long long)c->clock_backwards);
+         (unsigned long long)c->clock_backwards, (unsigned long long)c->internal_errors);
 }
 
 static void json_history(struct out *o, const erps_t *e)
 {
-    erps_trace_t h[ERPS_HISTORY_MAX];
-    size_t n = erps_get_history(e, h, ERPS_HISTORY_MAX);
+    uint32_t n = e->hist_count;
     outf(o, "\"history\":[");
-    for (size_t i = 0; i < n; i++) {
-        const erps_trace_t *t = &h[i];
+    for (uint32_t i = 0; i < n; i++) {
+        const erps_trace_t *t = hist_at(e, n, i);
         char req[112];
         erps_req_format(&t->req, req, sizeof req);
         outf(o, "%s{\"seq\":%u,\"time_us\":%llu,\"from\":\"%c\",\"to\":\"%c\",\"row\":%u,\"req\":",
@@ -552,6 +569,8 @@ static void json_history(struct out *o, const erps_t *e)
 
 int erps_dump(const erps_t *e, unsigned what, erps_fmt_t fmt, char *buf, size_t len)
 {
+    if (!buf)
+        len = 0; /* length query */
     struct out o = { buf, len, 0 };
     if (len)
         buf[0] = '\0';

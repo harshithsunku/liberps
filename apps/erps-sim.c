@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * erps-sim — interactive / scriptable G.8032 ring simulator.
@@ -6,11 +7,10 @@
  *   erps-sim -f demo.erps         run a script, exit non-zero if an `expect` fails
  *   erps-sim -e 'sim create 4; run 6m; show'
  *
- * Rings are named n0..n<N-1>, so every command layer command works on them:
- *   show erps, show erps ring n3 detail [json], erps ring n2 force-switch port 1, ...
- * Type `help` for the simulator commands.
+ * The rings of the nodes are named n0..n<N-1>. The operator and show commands of erpsd work on them too:
+ *   show erps ring n3 detail [json], erps ring n2 force-switch port 1, ...
+ * Type `help` for all commands.
  */
-#include "erps/erps_cli.h"
 #include "erps/erps_sim.h"
 
 #include <ctype.h>
@@ -22,7 +22,6 @@
 
 struct shell {
     erps_sim_t *sim;
-    erps_cli_t *cli;
     bool events;
     erps_log_level_t log_level;
     bool log_on;
@@ -49,22 +48,12 @@ static const char *help_text =
     "  expect state <node> <A|B|C|D|E>    expect blocked <node> <0|1> yes|no\n"
     "  expect no-loops                    (scripts exit non-zero if an expectation fails)\n"
     "  echo <text>, help, quit\n"
-    "Command layer (rings are n0..n<N-1>): show erps [summary|ring <n> ...] [json],\n"
-    "  erps ring <n> force-switch|manual-switch port <0|1>|clear, debug erps ..., clear erps counters\n";
+    "Commands of erpsd (the rings are n0..n<N-1>):\n"
+    "  show erps ring <name> [detail|status|config|counters|history] [json]\n"
+    "  erps ring <name> force-switch|manual-switch port <0|1>, erps ring <name> clear\n"
+    "  clear erps counters\n";
 
 /* ---- helpers --------------------------------------------------------------------------------- */
-
-static void out_stdout(void *ctx, const char *text)
-{
-    (void)ctx;
-    fputs(text, stdout);
-}
-
-static erps_time_t cli_now(void *ctx)
-{
-    struct shell *sh = ctx;
-    return sh->sim ? erps_sim_now(sh->sim) : 0;
-}
 
 static void print_time(const struct shell *sh)
 {
@@ -213,6 +202,7 @@ static void sim_create(struct shell *sh, char **t, int n)
             c.seed = strtoull(v, NULL, 10);
             i++;
         } else if (!strcmp(k, "id") && i + 2 < n) {
+            // NOLINTNEXTLINE(clang-analyzer-core.NonNullParamChecker): t[0] to t[n - 1] are words
             unsigned long nd = strtoul(t[i + 1], NULL, 10);
             if (nd < 256) {
                 ids[nd] = (uint8_t)strtoul(t[i + 2], NULL, 0);
@@ -228,8 +218,6 @@ static void sim_create(struct shell *sh, char **t, int n)
         err(sh, "sim create: owner out of range");
         return;
     }
-    if (sh->cli)
-        erps_cli_destroy(sh->cli);
     if (sh->sim)
         erps_sim_destroy(sh->sim);
     sh->sim = erps_sim_create(&c);
@@ -247,10 +235,6 @@ static void sim_create(struct shell *sh, char **t, int n)
         err(sh, "sim start failed (invalid node configuration?)");
         return;
     }
-    erps_cli_platform_t p = { .ctx = sh, .now = cli_now };
-    sh->cli = erps_cli_create(&p);
-    for (unsigned i = 0; i < c.nodes; i++)
-        erps_cli_attach(sh->cli, erps_sim_node(sh->sim, i));
     if (c.neighbour)
         printf("ring of %u nodes, RPL = link %u (owner n%u, neighbour n%u), %s\n", c.nodes,
                c.owner, c.owner, (c.owner + 1) % c.nodes,
@@ -258,6 +242,91 @@ static void sim_create(struct shell *sh, char **t, int n)
     else
         printf("ring of %u nodes, RPL = link %u (owner n%u, no neighbour), %s\n", c.nodes, c.owner,
                c.owner, c.node_template.revertive ? "revertive" : "non-revertive");
+}
+
+/* ---- commands of erpsd ------------------------------------------------------------------ */
+
+/* "n3" -> 3, or -1 */
+static int node_of(const struct shell *sh, const char *name)
+{
+    char *end;
+    if (name[0] != 'n' || !isdigit((unsigned char)name[1]))
+        return -1;
+    unsigned long v = strtoul(name + 1, &end, 10);
+    return *end || v >= erps_sim_nodes(sh->sim) ? -1 : (int)v;
+}
+
+static void operate(struct shell *sh, unsigned node, erps_cmd_t cmd, erps_port_t port)
+{
+    erps_reject_t why = ERPS_REJECT_NONE;
+    if (erps_sim_command(sh->sim, node, cmd, port, &why) == ERPS_E_REJECTED)
+        printf("%% rejected: %s\n", erps_reject_str(why));
+}
+
+static void show_node(struct shell *sh, int node, const char *view, bool json)
+{
+    static const struct {
+        const char *word;
+        unsigned what;
+    } views[] = { { "detail", ERPS_DUMP_ALL },          { "status", ERPS_DUMP_STATUS },
+                  { "config", ERPS_DUMP_CONFIG },       { "counters", ERPS_DUMP_COUNTERS },
+                  { "history", ERPS_DUMP_HISTORY } };
+    unsigned what = view ? 0 : ERPS_DUMP_CONFIG | ERPS_DUMP_STATUS;
+    for (size_t i = 0; view && i < sizeof views / sizeof views[0]; i++)
+        if (!strcmp(view, views[i].word))
+            what = views[i].what;
+    if (!what) {
+        err(sh, "unknown view '%s'", view);
+        return;
+    }
+    const erps_t *e = erps_sim_node(sh->sim, (unsigned)node);
+    erps_fmt_t fmt = json ? ERPS_FMT_JSON : ERPS_FMT_TEXT;
+    int len = erps_dump(e, what, fmt, NULL, 0);
+    char *text = len > 0 ? malloc((size_t)len + 1) : NULL;
+    if (!text)
+        return;
+    erps_dump(e, what, fmt, text, (size_t)len + 1);
+    printf("%s%s", text, json ? "\n" : "");
+    free(text);
+}
+
+/* show erps ring <name> [view] [json], erps ring <name> ..., clear erps counters */
+static bool ring_command(struct shell *sh, char **t, int n)
+{
+    if (n == 3 && !strcmp(t[0], "clear") && !strcmp(t[1], "erps") && !strcmp(t[2], "counters")) {
+        for (unsigned i = 0; i < erps_sim_nodes(sh->sim); i++)
+            erps_clear_counters(erps_sim_node(sh->sim, i));
+        return true;
+    }
+    bool show = !strcmp(t[0], "show");
+    char **w = t + show; /* erps ring <name> ... */
+    n -= show;
+    if (n < 3 || strcmp(w[0], "erps") != 0 || strcmp(w[1], "ring") != 0)
+        return false;
+    int node = node_of(sh, w[2]);
+    if (node < 0) {
+        err(sh, "no ring %s", w[2]);
+        return true;
+    }
+    if (show) {
+        bool json = !strcmp(w[n - 1], "json");
+        n -= json;
+        if (n > 4)
+            return false;
+        show_node(sh, node, n == 4 ? w[3] : NULL, json);
+        return true;
+    }
+    if (n == 4 && !strcmp(w[3], "clear")) {
+        operate(sh, (unsigned)node, ERPS_CMD_CLEAR, ERPS_PORT_NONE);
+        return true;
+    }
+    bool forced = n > 3 && !strcmp(w[3], "force-switch");
+    if (n != 6 || (!forced && strcmp(w[3], "manual-switch") != 0) || strcmp(w[4], "port") != 0 ||
+        (strcmp(w[5], "0") != 0 && strcmp(w[5], "1") != 0))
+        return false;
+    operate(sh, (unsigned)node, forced ? ERPS_CMD_FORCED_SWITCH : ERPS_CMD_MANUAL_SWITCH,
+            w[5][0] == '1' ? ERPS_PORT1 : ERPS_PORT0);
+    return true;
 }
 
 /* ---- dispatcher ------------------------------------------------------------------------- */
@@ -320,7 +389,8 @@ static int exec_line(struct shell *sh, const char *raw)
         erps_sim_run_for(sh->sim, d);
         return 0;
     }
-    if ((!strcmp(t[0], "show") && n == 1) || !strcmp(t[0], "status")) {
+    if (!strcmp(t[0], "status") ||
+        (!strcmp(t[0], "show") && (n == 1 || (n == 2 && !strcmp(t[1], "erps"))))) {
         show_ring(sh);
         return 0;
     }
@@ -346,19 +416,13 @@ static int exec_line(struct shell *sh, const char *raw)
             erps_sim_node_set_up(sh->sim, nd, t[2][0] == 'u');
             return 0;
         }
-        erps_reject_t why = ERPS_REJECT_NONE;
-        erps_err_t rc;
         if ((!strcmp(t[2], "fs") || !strcmp(t[2], "ms")) && n == 4)
-            rc = erps_sim_command(sh->sim, nd, t[2][0] == 'f' ? ERPS_CMD_FORCED_SWITCH : ERPS_CMD_MANUAL_SWITCH,
-                                  t[3][0] == '1' ? ERPS_PORT1 : ERPS_PORT0, &why);
+            operate(sh, nd, t[2][0] == 'f' ? ERPS_CMD_FORCED_SWITCH : ERPS_CMD_MANUAL_SWITCH,
+                    t[3][0] == '1' ? ERPS_PORT1 : ERPS_PORT0);
         else if (!strcmp(t[2], "clear"))
-            rc = erps_sim_command(sh->sim, nd, ERPS_CMD_CLEAR, ERPS_PORT_NONE, &why);
-        else {
+            operate(sh, nd, ERPS_CMD_CLEAR, ERPS_PORT_NONE);
+        else
             err(sh, "node: unknown action '%s'", t[2]);
-            return 0;
-        }
-        if (rc == ERPS_E_REJECTED)
-            printf("%% rejected: %s\n", erps_reject_str(why));
         return 0;
     }
     if (!strcmp(t[0], "pcap") && n == 2) {
@@ -396,9 +460,8 @@ static int exec_line(struct shell *sh, const char *raw)
         err(sh, "expect: bad arguments");
         return 0;
     }
-    /* everything else goes to the command layer */
-    if (erps_cli_exec(sh->cli, copy, out_stdout, NULL) != ERPS_OK)
-        sh->failures++;
+    if (!ring_command(sh, t, n))
+        err(sh, "unknown command '%s' (try 'help')", copy);
     return 0;
 }
 
@@ -461,21 +524,20 @@ int main(int argc, char **argv)
                 break;
         free(dup);
     } else if (script) {
-        FILE *f = strcmp(script, "-") ? fopen(script, "r") : stdin;
+        const bool file = strcmp(script, "-") != 0;
+        FILE *f = file ? fopen(script, "r") : stdin;
         if (!f) {
             perror(script);
             return 2;
         }
         sh.src = script;
         run_stream(&sh, f, false);
-        if (f != stdin)
+        if (file)
             fclose(f);
     } else {
         printf("liberps %s ring simulator. Type 'help'.\n", erps_version());
         run_stream(&sh, stdin, isatty(0));
     }
-    if (sh.cli)
-        erps_cli_destroy(sh.cli);
     if (sh.sim)
         erps_sim_destroy(sh.sim);
     if (sh.failures && (script || cmds)) {
