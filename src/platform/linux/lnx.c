@@ -214,6 +214,15 @@ static int ring_down(void *ctx, erps_ring_t *ring)
     return 0;
 }
 
+static int ring_vlans(void *ctx, erps_ring_t *ring, const erps_vlans_t *added, const erps_vlans_t *removed,
+                      char *err, size_t errlen)
+{
+    int rc = lnx_change_vlans(ctx, ring, added, removed);
+    if (rc < 0)
+        snprintf(err, errlen, "VLANs of the ring ports: %s", strerror(-rc));
+    return rc;
+}
+
 /* ---- lifecycle -------------------------------------------------------------------------------------- */
 
 static int open_platform(void *ctx, erps_rt_t *rt)
@@ -237,7 +246,6 @@ static void close_platform(void *ctx, erps_rt_t *rt)
     lnx_nl_close(l);
 }
 
-/* No ring_vlans(): the kernel changes one range of VLANs per request, so a change could stop half way. */
 const erps_platform_t lnx_platform = {
     .abi = ERPS_PLATFORM_ABI,
     .flags = ERPS_PLATFORM_SW_RAPS_FORWARDING,
@@ -246,6 +254,7 @@ const erps_platform_t lnx_platform = {
     .flush_fdb = flush_fdb,
     .ring_up = ring_up,
     .ring_down = ring_down,
+    .ring_vlans = ring_vlans,
     .port_lookup = port_lookup,
     .port_link = port_link,
     .cc_create = cc_create,

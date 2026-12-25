@@ -134,6 +134,11 @@ void lnx_cfm_port_is_back(lnx_t *l, int ifindex);
 /* The kernel has told that something has changed about a bridge, maybe about sessions: read them. */
 void lnx_cfm_news(lnx_t *l);
 
+/* ---- lnx_vlans.c ---- */
+/* As ring_vlans() of the platform. On error everything is as before. */
+int lnx_change_vlans(lnx_t *l, const erps_ring_t *ring, const erps_vlans_t *added,
+                     const erps_vlans_t *removed);
+
 /* ---- lnx_watch.c: changes that others make ---- */
 void lnx_watch_events(void *ctx, int fd, unsigned events);
 /* The interface is a member of its bridge and has the VLANs that its rings want; program them if it has been

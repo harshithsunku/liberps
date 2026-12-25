@@ -241,6 +241,17 @@ check "the second ring uses it too" sh -c "'$client' -s '$tmp/sock' show erps ri
 
 ctl erps ring R1 force-switch port 1 >/dev/null
 check "port 1 is blocked" eventually not in_vlan ring1 10
+# other protected VLANs while the ring runs
+runs=$(ctl show erps ring R1 history json)
+ctl erps ring R1 protected-vlans add 12-14 && rc=0 || rc=$?
+check "a ring that is running takes new VLANs" test "$rc" = 0
+check "the open port gets them" in_vlan ring0 13
+check "the blocked one does not" not in_vlan ring1 13
+ctl erps ring R1 protected-vlans remove 13 && rc=0 || rc=$?
+check "and gives them back" test "$rc" = 0
+check "the open port loses them" not in_vlan ring0 13
+check "but only them" in_vlan ring0 14
+check "the ring has not started again" test "$(ctl show erps ring R1 history json)" = "$runs"
 : >"$tmp/log"
 bridge vlan add dev ring1 vid 10
 check "VLANs that somebody adds to a blocked port are removed" eventually not in_vlan ring1 10
