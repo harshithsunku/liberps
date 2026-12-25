@@ -427,6 +427,9 @@ erps_err_t erps_rt_stop(erps_rt_t *rt)
     erps_rt_quit(rt);
     ERPS_PORT_THREAD_JOIN(&rt->thread);
     rt->thread_running = false;
+    ERPS_PORT_MUTEX_LOCK(&rt->lock);
+    rt->in.quit = false; /* if the thread had ended before, nobody has seen it */
+    ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     return take_over(rt, false);
 }
 

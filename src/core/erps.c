@@ -490,8 +490,12 @@ static void sw_forward(erps_t *e, erps_port_t in, const erps_rx_meta_t *meta,
 {
     erps_port_t out = erpsi_other(in);
     int rc;
-    if (frame) {
+    if (frame && flen >= ERPS_FRAME_MIN_LEN) {
         rc = e->ops.tx(e->user, out, frame, flen);
+    } else if (frame) { /* somebody has removed the padding */
+        uint8_t buf[ERPS_FRAME_MIN_LEN] = { 0 };
+        ERPS_PORT_MEMCPY(buf, frame, flen);
+        rc = e->ops.tx(e->user, out, buf, sizeof buf);
     } else {
         uint8_t buf[1536];
         if (plen > sizeof buf - 18)
@@ -615,7 +619,9 @@ static erps_err_t rx_common(erps_t *e, erps_port_t p, const erps_rx_meta_t *meta
     /* Forwarding on the R-APS VLAN does not depend on the validity check, like in hardware. A frame with
      * our own node ID has travelled the whole ring and is not forwarded again. */
     bool own = pdu[1] == ERPS_OPCODE_RAPS && plen >= 12 && memcmp(pdu + 6, e->cfg.node_id, 6) == 0;
-    bool forward = e->cfg.sw_raps_forwarding && !own;
+    /* Nor is a message that is cut off: with padding it would be a complete one, an R-APS(NR). */
+    bool cut = pdu[1] == ERPS_OPCODE_RAPS && plen < ERPS_PDU_HDR_LEN + ERPS_RAPS_INFO_LEN;
+    bool forward = e->cfg.sw_raps_forwarding && !own && !cut;
     if (forward && channel_open(e)) {
         sw_forward(e, p, meta, frame, flen, pdu, plen);
         forward = false;

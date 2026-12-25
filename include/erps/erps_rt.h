@@ -97,7 +97,7 @@ ERPS_API void erps_ring_config_init(erps_ring_config_t *c);
 /* Platform                                                                                   */
 /* ------------------------------------------------------------------------------------------ */
 
-/** Receives the output of a command, in one or more parts. */
+/** Receives the output of a command, as text with several lines; usually all of it in one call. */
 typedef void (*erps_rt_out_fn)(void *ctx, const char *text);
 
 /** A running ring, as the platform sees it. Valid, at the same address, from ring_up() until ring_down()
@@ -131,8 +131,8 @@ typedef struct {
  *
  * Order of the calls. A ring starts: port_lookup, system_mac, ring_up, port_link, cc_create for port 0
  * and 1, then set_port_state and the rest as the protocol needs them. It ends: set_port_state for each port
- * that is not yet as erps_shutdown_t says, cc_delete, ring_down. A restart is an end, always with both
- * ports blocked, and a start.
+ * that is not yet as erps_shutdown_t says (so ERPS_SHUTDOWN_FORWARD opens both), cc_delete, ring_down. A
+ * restart is an end, always with both ports blocked, and a start.
  */
 typedef struct {
     uint32_t abi;   /**< ERPS_PLATFORM_ABI */
@@ -147,8 +147,10 @@ typedef struct {
     /** Block or open @p port for the VLANs of @p ring. @p block is 0 or a combination of
      *  ERPS_BLOCK_TRAFFIC (protected VLANs) and ERPS_BLOCK_RAPS (forwarding of the R-APS VLAN).
      *  Return after the hardware has done it: the next steps of the protocol rely on it. A failed
-     *  call is repeated every 100 ms, and nothing opens while a block is missing. Blocking a port
-     *  that does not exist any more succeeds: it forwards nothing.
+     *  call is repeated every 100 ms, and nothing opens while a block is missing; when a ring ends,
+     *  it is repeated a few times within 15 ms. An SDK that is only busy for a moment: try again in here,
+     *  for a few ms, since a ring should switch in less than 50. Blocking a port that does not exist
+     *  any more succeeds: it forwards nothing.
      *  Blocking is about forwarding between ports. The CPU, and a continuity check in hardware, must
      *  still send and receive R-APS and CCM on a blocked port. */
     int (*set_port_state)(void *ctx, const erps_ring_t *ring, uint32_t port, unsigned block);
@@ -163,9 +165,12 @@ typedef struct {
      *  ports; set_port_state() follows. On error undo everything and write a reason into @p err; the
      *  ring does not start. */
     int (*ring_up)(void *ctx, erps_ring_t *ring, char *err, size_t errlen);
-    /** The ring has ended: release what ring_up() reserved. The protected VLANs must stay blocked or
-     *  open as they are, for example by moving them to a group that is blocked. An error means that
-     *  this did not work; the ring has ended all the same. */
+    /** The ring has ended: release what ring_up() reserved. Called once for each ring_up() that has
+     *  succeeded. ring->block says how each port was left. One that is blocked must stay blocked: move
+     *  the VLANs to a group that is blocked, or take the port out of them. One that is open may go back
+     *  to what is normal for a port that is in no ring. An error is logged and returned to whoever has
+     *  ended the ring, but it has ended all the same, and nobody calls again: if something is still
+     *  reserved, release it later yourself, for example in the next ring_up(). */
     int (*ring_down)(void *ctx, erps_ring_t *ring);
     /** The protected VLANs of a running ring change; ring->config->vlans still has the old ones. Give
      *  @p added the state in ring->block. On both ports, block or open @p removed or leave it as it is,
@@ -221,8 +226,9 @@ typedef struct {
      *  SDK callbacks, add file descriptors. An error makes erps_rt_create() fail; close() is not
      *  called then, so undo everything first. */
     int (*open)(void *ctx, erps_rt_t *rt);
-    /** Called once by erps_rt_destroy(), after the last ring has ended. Events may still arrive until
-     *  then: remove your SDK callbacks here and wait for those that are running. */
+    /** Called once by erps_rt_destroy(), after the last ring has ended. Until this returns, your SDK
+     *  callbacks may call all event functions below (rx, link, sf, cc_event, resync); what they return
+     *  does not matter any more. Remove the callbacks here and wait for those that are running. */
     void (*close)(void *ctx, erps_rt_t *rt);
     /** State changes, alarms, port changes. For SNMP traps, telemetry, a state database. The reading
      *  calls work here, e.g. erps_rt_ring_status(rt, ring->config->cfg.name, &status). */
@@ -448,7 +454,8 @@ typedef struct {
 /**
  * Does the platform do what the library needs? Connect two ports of the switch with one cable; no second
  * switch is needed. Tested are the link state, R-APS sent and received on both ports, also on a blocked one,
- * blocking and flushing with the times they take, and the continuity check in hardware, if there is one, and
+ * blocking and flushing with the times they take (a call of set_port_state() that fails is repeated and only
+ * noted, as long as it works within 15 ms), and the continuity check in hardware, if there is one, and
  * in software: reception, RDI, loss of the CCM and how long it takes to notice. Whether frames of the
  * protected VLAN are really stopped cannot be seen from here.
  *
@@ -486,7 +493,18 @@ ERPS_API erps_err_t erps_rt_listen(erps_rt_t *rt, const char *path);
  * A complete daemon: options, configuration file, control socket, SIGINT and SIGTERM, clean end. The process
  * may have threads already, for example those of your SDK. While this runs it handles both signals and
  * ignores SIGPIPE; then it puts back what was there before. Reports to systemd when the configuration is in
- * effect (Type=notify). Returns the exit code of the process. Options: see "-h".
+ * effect (Type=notify). Returns the exit code of the process: 0 after a clean end, a self-test that has
+ * passed, and --help.
+ *
+ *   -c, --config FILE    commands to run at the start; the first error ends the process
+ *   -s, --socket PATH    control socket for erpsctl (/run/erpsd.sock)
+ *   -l, --level LEVEL    log level: error, warning, notice (default), info, debug, trace
+ *   -n, --keep-ports     erps_rt_opts_t.keep_ports
+ *   -t, --self-test PORT0,PORT1[,RAPS-VLAN[,VLAN[,INTERVAL]]]   erps_rt_self_test(), then end
+ *   -h, --help
+ *
+ * Options of your own: take them out of argv before. "-h" needs no switch, so call erps_main() for it before
+ * you open one.
  */
 ERPS_API int erps_main(int argc, char **argv, const erps_platform_t *platform, void *ctx);
 

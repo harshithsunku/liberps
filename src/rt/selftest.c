@@ -20,25 +20,43 @@ struct test {
     erps_ring_config_t config;
     struct rt_ring *ring;
     int failed;
-    bool quit; /* erps_rt_quit(): what follows fails at once and without a message */
+    bool quit;        /* erps_rt_quit(): what follows fails at once and without a message */
+    unsigned refused; /* calls of set_port_state() */
+    bool unsure;      /* a port may be open although the ring takes it for blocked */
     char err[160];
     ERPS_PORT_EVENT_T pause;
     erps_time_t held_up; /* the longest time between two looks */
 };
 
+ERPS_PORT_PRINTF(4, 0)
+static void print_line(struct test *t, const char *kind, const char *name, const char *fmt, va_list ap)
+{
+    char text[256], line[300];
+    if (t->quit || !t->out)
+        return;
+    (void)ERPS_PORT_VSNPRINTF(text, sizeof text, fmt, ap);
+    (void)ERPS_PORT_SNPRINTF(line, sizeof line, "%-5s %-12s %s\n", kind, name, text);
+    t->out(t->ctx, line);
+}
+
 ERPS_PORT_PRINTF(4, 5)
 static void result(struct test *t, bool ok, const char *name, const char *fmt, ...)
 {
-    char text[256], line[300];
     va_list ap;
     t->failed += !ok;
-    if (t->quit || !t->out)
-        return;
     va_start(ap, fmt);
-    (void)ERPS_PORT_VSNPRINTF(text, sizeof text, fmt, ap);
+    print_line(t, ok ? "ok" : "FAIL", name, fmt, ap);
     va_end(ap);
-    (void)ERPS_PORT_SNPRINTF(line, sizeof line, "%-5s %-12s %s\n", ok ? "ok" : "FAIL", name, text);
-    t->out(t->ctx, line);
+}
+
+/* Good to know, but no fault. */
+ERPS_PORT_PRINTF(3, 4)
+static void note(struct test *t, const char *name, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    print_line(t, "note", name, fmt, ap);
+    va_end(ap);
 }
 
 static unsigned ms(erps_time_t us)
@@ -148,38 +166,57 @@ static bool test_ports(struct test *t)
 static bool switch_port(struct test *t, int p, unsigned block, erps_time_t *slowest)
 {
     erps_rt_t *rt = t->rt;
-    erps_time_t begin = erpsi_rt_now(rt);
     t->ring->pub.block[p] = block;
-    rt->busy = true; /* as whenever the runtime calls the platform */
-    int rc = rt->p.set_port_state(rt->ctx, &t->ring->pub, t->ring->run.cfg.port[p].handle, block);
-    rt->busy = false;
-    erps_time_t took = erpsi_rt_now(rt) - begin;
-    *slowest = took > *slowest ? took : *slowest;
-    return rc == 0;
+    for (unsigned tries = 0;; tries++) {
+        const erps_time_t begin = erpsi_rt_now(rt);
+        rt->busy = true; /* as whenever the runtime calls the platform */
+        const int rc = rt->p.set_port_state(rt->ctx, &t->ring->pub, t->ring->run.cfg.port[p].handle, block);
+        rt->busy = false;
+        const erps_time_t took = erpsi_rt_now(rt) - begin;
+        *slowest = took > *slowest ? took : *slowest;
+        if (rc == 0)
+            return true;
+        t->refused++;
+        if (tries == 4u)
+            return false;
+        ERPS_PORT_EVENT_WAIT(&t->pause, ERPS_MSEC(1) << tries);
+    }
 }
 
-/* The ring has port 0 blocked and port 1 open. Change that and change it back; one is always blocked. */
-static void test_switch(struct test *t)
+/* One port is open. Change the places of the two and change them back; one is always blocked. */
+static bool switch_both(struct test *t, int open, erps_time_t *slowest)
 {
     const unsigned both = ERPS_BLOCK_TRAFFIC | ERPS_BLOCK_RAPS;
+    const unsigned was[2] = { t->ring->pub.block[0], t->ring->pub.block[1] };
+    return switch_port(t, open, both, slowest) && switch_port(t, !open, 0, slowest) &&
+           switch_port(t, !open, was[!open], slowest) && switch_port(t, open, was[open], slowest);
+}
+
+static void test_switch(struct test *t)
+{
     erps_time_t slowest = 0, took;
     if (!run_until(t, all_confirmed, ERPS_SEC(2), &took)) {
         result(t, false, "blocking", "set_port_state() reports an error again and again");
         return;
     }
-    const unsigned was[2] = { t->ring->pub.block[0], t->ring->pub.block[1] };
+    const int open = t->ring->pub.block[0] == 0u ? 0 : 1;
     bool ok = true;
     for (int i = 0; i < 10 && ok; i++)
-        ok = switch_port(t, 1, both, &slowest) && switch_port(t, 0, 0, &slowest) &&
-             switch_port(t, 0, was[0], &slowest) && switch_port(t, 1, was[1], &slowest);
+        ok = switch_both(t, open, &slowest);
     if (!ok) { /* no matter which one is open now */
-        (void)switch_port(t, 0, both, &took);
-        (void)switch_port(t, 1, both, &took);
+        t->rt->busy = true;
+        t->unsure = erpsi_rt_ring_leave_ports(t->ring, ERPS_BLOCK_TRAFFIC | ERPS_BLOCK_RAPS) != ERPS_OK;
+        t->rt->busy = false;
     }
     result(t, ok, "blocking",
            ok ? "set_port_state() takes up to %u.%03u ms"
-              : "set_port_state() reports an error (after %u.%03u ms)",
+              : "set_port_state() reports an error again and again (after %u.%03u ms)",
            (unsigned)(slowest / 1000u), (unsigned)(slowest % 1000u));
+    if (ok && t->refused)
+        note(t, "blocking",
+             "%u calls reported an error at first. A ring repeats such a call only after 100 ms: "
+             "if the switch is busy for a shorter time, repeat it in set_port_state()",
+             t->refused);
 
     erps_time_t begin = erpsi_rt_now(t->rt);
     t->rt->busy = true;
@@ -306,23 +343,22 @@ int erps_rt_self_test(erps_rt_t *rt, const erps_self_test_t *o, erps_rt_out_fn o
         result(&t, false, "start", "rings are configured already");
     else if (test_clock(&t) && start_ring(&t, "start") && test_ports(&t)) {
         test_switch(&t);
-        if (rt->p.cc_create)
+        if (rt->p.cc_create && !t.unsure)
             test_cc(&t, ERPS_CC_HARDWARE);
-        test_cc(&t, ERPS_CC_SOFTWARE);
+        if (!t.unsure)
+            test_cc(&t, ERPS_CC_SOFTWARE);
     }
-    if (erpsi_rt_ring_find(rt, RING))
-        result(&t, erps_rt_ring_delete(rt, RING) == ERPS_OK, "end",
-               "both ports are blocked, the ring is deleted");
-    if (t.held_up > HELD_UP) {
-        char line[160];
-        (void)ERPS_PORT_SNPRINTF(
-            line, sizeof line,
-            "note  time         the test itself was held up for up to %u ms, by a slow platform "
-            "function or a busy CPU\n",
-            ms(t.held_up));
-        if (out && !t.quit)
-            out(out_ctx, line);
+    if (erpsi_rt_ring_find(rt, RING)) {
+        const bool ok = erps_rt_ring_delete(rt, RING) == ERPS_OK && !t.unsure;
+        (void)erps_rt_ring_delete(rt, RING); /* it stays after an error, but only the first time */
+        result(&t, ok, "end",
+               ok ? "both ports are blocked, the ring is deleted"
+                  : "set_port_state() or ring_down() has failed: a port may be open, check both");
     }
+    if (t.held_up > HELD_UP)
+        note(&t, "time",
+             "the test itself was held up for up to %u ms, by a slow platform function or a busy CPU",
+             ms(t.held_up));
     ERPS_PORT_EVENT_DESTROY(&t.pause);
     return t.failed;
 }

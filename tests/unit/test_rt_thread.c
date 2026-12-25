@@ -376,6 +376,25 @@ TEST(thread_run_and_quit)
     nos_end(n);
 }
 
+/* The thread has ended by itself. That is over with the stop, and does not end the next one too. */
+TEST(thread_stop_after_quit)
+{
+    struct nos *n = real_time();
+    erps_ring_config_t c = nos_ring("R1", 1, 2);
+    REQUIRE(apply(n, &c, 0) == ERPS_OK);
+    REQUIRE(erps_rt_start(n->rt) == ERPS_OK);
+    erps_rt_quit(n->rt);
+    for (int i = 0; i < 1000 && erps_rt_process(n->rt) == ERPS_E_STATE; i++) /* until it has ended */
+        sleep_ms(5);
+    CHECK_EQ(erps_rt_stop(n->rt), ERPS_OK);
+    CHECK_EQ(erps_rt_start(n->rt), ERPS_OK);
+    sleep_ms(20);
+    CHECK_EQ(erps_rt_link(n->rt, 1, false), ERPS_OK);
+    CHECK(reaches(n, "R1", ERPS_STATE_PROTECTION));
+    CHECK_EQ(erps_rt_stop(n->rt), ERPS_OK);
+    nos_end(n);
+}
+
 static void *ask_nobody(void *arg)
 {
     struct nos *n = arg;

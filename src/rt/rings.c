@@ -9,6 +9,7 @@
 
 #define FIRST_RINGS 4u
 #define START_AGAIN ERPS_SEC(1) /* after a restart has failed */
+#define LAST_TRIES 5u           /* to set the ports of a ring that ends */
 
 /* ---- the platform as the core sees it ----------------------------------------------------------- */
 
@@ -288,21 +289,46 @@ static erps_err_t ring_start(struct rt_ring *r, const erps_ring_config_t *n, cha
     return ERPS_OK;
 }
 
+/* Block or open both ports of a ring that ends. Many a switch is busy for a moment, and nobody repeats a call
+ * that fails here: so it is tried a few times, with pauses of 1, 2, 4 and 8 ms. */
+erps_err_t erpsi_rt_ring_leave_ports(struct rt_ring *r, unsigned block)
+{
+    unsigned left = 3u; /* bit = port */
+    ERPS_PORT_EVENT_T pause;
+    const bool can_wait = ERPS_PORT_EVENT_INIT(&pause) == 0;
+    for (unsigned tries = 0; left != 0u && tries < LAST_TRIES; tries++) {
+        if (tries > 0u && can_wait)
+            ERPS_PORT_EVENT_WAIT(&pause, ERPS_MSEC(1) << (tries - 1u));
+        for (int p = 0; p < 2; p++)
+            if ((left & (1u << p)) != 0u && op_set_port_state(r, (erps_port_t)p, block) == 0)
+                left &= ~(1u << p);
+    }
+    if (can_wait)
+        ERPS_PORT_EVENT_DESTROY(&pause);
+    return left == 0u ? ERPS_OK : ERPS_E_PLATFORM;
+}
+
 /* The ring has ended when this returns. An error means that its ports may not be as @action says. */
 static erps_err_t ring_stop(struct rt_ring *r, erps_shutdown_t action, char *err, size_t errlen)
 {
     erps_err_t rc = erps_stop(r->e, r->rt->now, action == ERPS_SHUTDOWN_BLOCK);
     if (action == ERPS_SHUTDOWN_FORWARD)
-        for (int p = 0; p < 2; p++)
-            if (op_set_port_state(r, (erps_port_t)p, 0) != 0)
-                rc = ERPS_E_PLATFORM;
+        rc = erpsi_rt_ring_leave_ports(r, 0);
+    else if (rc == ERPS_E_PLATFORM &&
+             (rc = erpsi_rt_ring_leave_ports(r, ERPS_BLOCK_TRAFFIC | ERPS_BLOCK_RAPS)) == ERPS_OK)
+        erpsi_rt_log(r->rt, ERPS_LOG_NOTICE, ERPS_CAT_PORT, r->run.cfg.name,
+                     "the ring ports are blocked after another try");
     (void)erps_mgr_remove(r->rt->mgr, r->e);
     r->e = NULL;
     release_ports(r, 2);
-    if (platform_down(r) != 0)
-        rc = ERPS_E_PLATFORM;
+    const bool down = platform_down(r) == 0;
+    if (!down)
+        erpsi_rt_log(r->rt, ERPS_LOG_ERR, ERPS_CAT_PLATFORM, r->run.cfg.name,
+                     "stopped, but ring_down() has reported an error");
     if (rc == ERPS_OK)
-        return ERPS_OK;
+        return down ? ERPS_OK
+                    : refuse(err, errlen, ERPS_E_PLATFORM,
+                             "stopped, but the switch has not released everything that the ring used");
     erpsi_rt_log(r->rt, ERPS_LOG_ERR, ERPS_CAT_PORT, r->run.cfg.name,
                  "stopped, but the switch did not confirm the state of the ring ports");
     return refuse(err, errlen, ERPS_E_PLATFORM,

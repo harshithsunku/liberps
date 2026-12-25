@@ -206,7 +206,9 @@ erps_err_t erps_rt_fd_add(erps_rt_t *rt, int fd, unsigned events, erps_rt_fd_fn 
 
 erps_err_t erps_rt_fd_mod(erps_rt_t *rt, int fd, unsigned events)
 {
-    struct rt_source *s = rt && fd >= 0 ? find(rt->loop, fd) : NULL;
+    if (!rt || fd < 0)
+        return ERPS_E_INVAL;
+    struct rt_source *s = find(rt->loop, fd);
     if (!s)
         return ERPS_E_NOTFOUND;
     return ctl(rt->loop, EPOLL_CTL_MOD, fd, to_epoll(events), s->generation) == 0 ? ERPS_OK

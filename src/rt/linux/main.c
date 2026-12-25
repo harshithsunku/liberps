@@ -22,7 +22,7 @@
 struct options {
     const char *program, *config, *socket, *level;
     bool keep_ports;
-    char *self_test;
+    const char *self_test;
 };
 
 static void usage(FILE *out, const char *program)
@@ -161,7 +161,7 @@ static void to_stdout(void *ctx, const char *text)
 /* Returns whether all is well. */
 static bool self_test(erps_rt_t *rt, const struct options *o)
 {
-    char *word[5] = { NULL, NULL, NULL, NULL, NULL }, *next = o->self_test;
+    char *copy = strdup(o->self_test), *word[5] = { NULL, NULL, NULL, NULL, NULL }, *next = copy;
     unsigned vid[2] = { 100, 10 };
     erps_self_test_t t = { NULL, NULL, 0, 0, ERPS_CC_10MS };
     bool ok = true;
@@ -175,7 +175,8 @@ static bool self_test(erps_rt_t *rt, const struct options *o)
     t.port1 = word[1];
     t.raps_vid = (uint16_t)vid[0];
     t.vlan = (uint16_t)vid[1];
-    int failed = ok && !next ? erps_rt_self_test(rt, &t, to_stdout, NULL) : -1;
+    int failed = copy && ok && !next ? erps_rt_self_test(rt, &t, to_stdout, NULL) : -1;
+    free(copy);
     if (failed < 0)
         fprintf(stderr, "%s: wrong argument of --self-test; see --help\n", o->program);
     else

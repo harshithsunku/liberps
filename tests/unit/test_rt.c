@@ -171,6 +171,40 @@ TEST(rt_restart_blocks_first)
     nos_end(n);
 }
 
+static void busy_twice(struct nos *n, const char *where, const erps_ring_t *ring)
+{
+    static int left;
+    (void)ring;
+    if (strcmp(where, "arm") == 0)
+        left = 2;
+    if (strcmp(where, "state") == 0)
+        n->fail_state = left > 0 && left-- > 0;
+}
+
+/* Nobody repeats a call after the end of the ring. So a switch that is busy for a moment is asked again. */
+TEST(rt_end_of_a_ring_on_a_busy_switch)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    erps_ring_config_t c = nos_ring("R1", 1, 2);
+    for (int how = 0; how < 3; how++) {
+        c.enabled = true;
+        c.shutdown = how == 2 ? ERPS_SHUTDOWN_FORWARD : ERPS_SHUTDOWN_BLOCK;
+        REQUIRE(apply(n, &c, 0) == ERPS_OK);
+        n->hook = busy_twice;
+        busy_twice(n, "arm", NULL);
+        if (how == 1) {
+            c.enabled = false;
+            CHECK_EQ(apply(n, &c, 0), ERPS_OK);
+        } else {
+            CHECK_EQ(erps_rt_ring_delete(n->rt, "R1"), ERPS_OK);
+        }
+        n->hook = NULL;
+        CHECK_EQ(nos_block(n, "R1", 1), how == 2 ? 0 : BOTH_BLOCKED);
+        CHECK_EQ(nos_block(n, "R1", 2), how == 2 ? 0 : BOTH_BLOCKED);
+    }
+    nos_end(n);
+}
+
 /* A ring whose restart has failed is started as soon as the platform can, whoever has restarted it. */
 TEST(rt_starts_again_when_it_can)
 {
@@ -470,6 +504,11 @@ TEST(rt_end_reports_what_is_not_confirmed)
     n->fail_down = true;
     CHECK_EQ(erps_rt_ring_delete(n->rt, "R1"), ERPS_E_PLATFORM);
     CHECK_EQ(erps_rt_ring_delete(n->rt, "R1"), ERPS_OK);
+    CHECK_EQ(n->ups, n->downs); /* not a second ring_down() */
+    REQUIRE(apply(n, &c, 0) == ERPS_OK);
+    CHECK_EQ(run(n, "no erps ring R1"), ERPS_E_PLATFORM); /* it does not say that a port may be open */
+    CHECK(says(n, "the switch has not released everything that the ring used"));
+    CHECK_EQ(run(n, "no erps ring R1"), ERPS_OK);
     n->fail_down = false;
     REQUIRE(apply(n, &c, 0) == ERPS_OK);
     n->fail_state = true;
@@ -818,6 +857,65 @@ TEST(rt_receives_frames)
     CHECK_EQ(erps_rt_rx(NULL, 1, frame, len), ERPS_E_INVAL);
     CHECK_EQ(erps_rt_rx(n->rt, 1, NULL, len), ERPS_E_INVAL);
     CHECK_EQ(erps_rt_rx_pdu(n->rt, 1, NULL, frame, len), ERPS_E_INVAL);
+    nos_end(n);
+}
+
+static uint8_t padding; /* all octets after the message together */
+
+static void look_at_padding(struct nos *n, uint32_t port, const uint8_t *frame, size_t len)
+{
+    (void)n;
+    (void)port;
+    CHECK_EQ(len, ERPS_FRAME_MIN_LEN);
+    for (size_t i = 18 + 37; i < len; i++)
+        padding |= frame[i];
+}
+
+/* A frame that ends before the message does is not a message with zeros at the end, which would be "no
+ * request". A frame without its padding is a good one, but it needs padding again when it is forwarded. */
+TEST(rt_frames_that_are_too_short)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    erps_ring_config_t c = nos_ring("R1", 1, 2);
+    c.cfg.sw_raps_forwarding = true;
+    REQUIRE(apply(n, &c, 0) == ERPS_OK);
+    n->now += ERPS_SEC(1); /* the burst of the start is over */
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    uint8_t frame[128];
+    size_t len = raps_frame(frame, sizeof frame, 1, 100, ERPS_RAPS_SF, 9);
+    memset(frame + len, 0xFF, sizeof frame - len);
+    erps_rx_meta_t meta;
+    memset(&meta, 0, sizeof meta);
+    memcpy(meta.dst, frame, 6);
+    memcpy(meta.src, frame + 6, 6);
+    meta.vid = 100;
+    const size_t pdu = 37, whole = 18 + pdu; /* with the end TLV */
+    const unsigned before = n->txs;
+    for (size_t l = 18 + ERPS_PDU_HDR_LEN; l < whole - 1u; l++)
+        CHECK_EQ(erps_rt_rx(n->rt, 1, frame, l), ERPS_OK);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    erps_ring_status_t s = status(n, "R1");
+    CHECK_EQ(s.counters.port[0].rx_raps[ERPS_MSG_NR], 0);
+    CHECK_EQ(s.counters.port[0].rx_drop[ERPS_DROP_SHORT], whole - 1u - 18u - ERPS_PDU_HDR_LEN);
+    CHECK_EQ(s.status.state, ERPS_STATE_PENDING);
+    CHECK_EQ(n->txs, before);
+
+    n->sent = look_at_padding;
+    padding = 0;
+    CHECK_EQ(erps_rt_rx(n->rt, 1, frame, whole), ERPS_OK);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    s = status(n, "R1");
+    CHECK_EQ(s.counters.port[0].rx_raps[ERPS_MSG_SF], 1);
+    CHECK_EQ(s.counters.port[0].sw_forwarded, 1);
+    CHECK_EQ(padding, 0);
+
+    /* Now the way is open. But what is cut off is not completed with zeros for the next node either. */
+    for (size_t l = 18 + ERPS_PDU_HDR_LEN; l < whole - 1u; l++) {
+        CHECK_EQ(erps_rt_rx(n->rt, 1, frame, l), ERPS_OK);
+        CHECK_EQ(erps_rt_rx_pdu(n->rt, 1, &meta, frame + 18, l - 18u), ERPS_OK);
+    }
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    CHECK_EQ(status(n, "R1").counters.port[0].sw_forwarded, 1);
     nos_end(n);
 }
 

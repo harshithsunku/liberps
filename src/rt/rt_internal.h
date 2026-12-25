@@ -260,6 +260,7 @@ bool erpsi_rt_ports_refresh(erps_rt_t *rt);
 
 /* ---- rings.c --------------------------------------------------------------------------------- */
 struct rt_ring *erpsi_rt_ring_find(const erps_rt_t *rt, const char *name);
+erps_err_t erpsi_rt_ring_leave_ports(struct rt_ring *r, unsigned block);
 erps_err_t erpsi_rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsigned flags, char *err,
                                size_t errlen);
 erps_err_t erpsi_rt_ring_remove(erps_rt_t *rt, struct rt_ring *r, char *err, size_t errlen);

@@ -220,6 +220,45 @@ TEST(selftest_finds_faults_of_blocking)
     nos_end(n);
 }
 
+static void busy_now_and_then(struct nos *n, const char *where, const erps_ring_t *ring)
+{
+    static unsigned calls;
+    (void)ring;
+    if (strcmp(where, "state") == 0)
+        n->fail_state = calls++ % 7u == 6u;
+}
+
+/* An SDK that is busy for a moment is not a fault: the ring repeats the call. */
+TEST(selftest_of_a_switch_that_is_busy_at_times)
+{
+    struct nos *n = begin(false);
+    n->hook = busy_now_and_then;
+    CHECK_EQ(self_test(n), 0);
+    CHECK(says(n, "ok    blocking"));
+    CHECK(says(n, "note  blocking"));
+    nos_end(n);
+}
+
+/* From the moment when both ports have changed their places the switch refuses everything. */
+static void refuses_after_the_change(struct nos *n, const char *where, const erps_ring_t *ring)
+{
+    if (strcmp(where, "state") == 0 && nos_block(n, "SELFTEST", 1) == 0 && ring->block[0] == BOTH_BLOCKED)
+        n->fail_state = true;
+}
+
+/* The core did not hear that a port is open, but the test must not say that all is blocked. */
+TEST(selftest_that_leaves_a_port_open_says_so)
+{
+    struct nos *n = begin(false);
+    n->hook = refuses_after_the_change;
+    CHECK(self_test(n) >= 2);
+    CHECK_EQ(nos_block(n, "SELFTEST", 1), 0);
+    CHECK(says(n, "FAIL  blocking     set_port_state() reports an error"));
+    CHECK(says(n, "FAIL  end"));
+    CHECK(!says(n, "ok    end"));
+    nos_end(n);
+}
+
 TEST(selftest_finds_faults_of_the_hardware_ccm)
 {
     struct nos *n = begin(true);

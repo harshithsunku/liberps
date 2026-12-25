@@ -90,7 +90,8 @@ TEST(linux_file_descriptors)
     CHECK_EQ(erps_rt_fd_add(n->rt, 1023, ERPS_FD_READ, on_ready, w), ERPS_E_PLATFORM);
     CHECK_EQ(erps_rt_fd_add(n->rt, 0, ERPS_FD_READ, NULL, w), ERPS_E_INVAL);
     CHECK_EQ(erps_rt_fd_del(n->rt, -1), ERPS_E_INVAL);
-    CHECK_EQ(erps_rt_fd_mod(n->rt, -1, 0), ERPS_E_NOTFOUND);
+    CHECK_EQ(erps_rt_fd_mod(n->rt, -1, 0), ERPS_E_INVAL);
+    CHECK_EQ(erps_rt_fd_mod(NULL, 0, 0), ERPS_E_INVAL);
     nos_end(n); /* the last one is still being watched */
     close(a[0]);
     close(b[0]);

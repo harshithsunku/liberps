@@ -1079,19 +1079,20 @@ TEST(rtc_fail_set_port_state)
     CHECK_EQ(p.port_block[10], 0);
 
     /* Failing set_port_state on delete: returns ERPS_E_PLATFORM, disabled, NOT deleted */
-    p.fail_set_port_state = 1;
+    p.fail_set_port_state = 1000; /* a call that fails once is repeated */
     CHECK_EQ(erps_rt_ring_delete(rt, "R1"), ERPS_E_PLATFORM);
     REQUIRE(erps_rt_ring_status(rt, "R1", &st) == ERPS_OK);
     CHECK(!st.enabled);
 
     /* Calling delete again succeeds */
+    p.fail_set_port_state = 0;
     CHECK_EQ(erps_rt_ring_delete(rt, "R1"), ERPS_OK);
     CHECK_EQ(erps_rt_ring_get(rt, "R1", &rc), ERPS_E_NOTFOUND);
 
     /* Failing set_port_state on destroy: returns ERPS_E_PLATFORM, everything ended */
     mk_ring_cfg(&rc, "R2", 2, 101, 11);
     REQUIRE(erps_rt_ring_apply(rt, &rc, 0, NULL, 0) == ERPS_OK);
-    p.fail_set_port_state = 1;
+    p.fail_set_port_state = 1000;
     CHECK_EQ(erps_rt_destroy(rt), ERPS_E_PLATFORM);
     CHECK_EQ(p.cnt_close, 1);
 
@@ -1313,8 +1314,9 @@ TEST(rtc_apply_error_nothing_changed_and_exceptions)
     REQUIRE(erps_rt_ring_apply(rt, &base, 0, NULL, 0) == ERPS_OK);
     erps_ring_config_t dis = base;
     dis.enabled = false;
-    p.fail_set_port_state = 1;
+    p.fail_set_port_state = 1000;
     CHECK_EQ(erps_rt_ring_apply(rt, &dis, 0, NULL, 0), ERPS_E_PLATFORM);
+    p.fail_set_port_state = 0;
     REQUIRE(erps_rt_ring_get(rt, "R1", &got) == ERPS_OK);
     CHECK(!got.enabled);
     REQUIRE(erps_rt_ring_status(rt, "R1", &st) == ERPS_OK);

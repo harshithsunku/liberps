@@ -122,10 +122,6 @@ static erps_err_t receive(erps_rt_t *rt, uint32_t port, const erps_eth_t *eth, c
         f->len = (uint16_t)(eth->hdr_len + len);
         ERPS_PORT_MEMCPY(f->data, head, eth->hdr_len);
         ERPS_PORT_MEMCPY(f->data + eth->hdr_len, pdu, len);
-        if (f->len < ERPS_FRAME_MIN_LEN) { /* it may have to be forwarded */
-            ERPS_PORT_MEMSET(f->data + f->len, 0, ERPS_FRAME_MIN_LEN - (size_t)f->len);
-            f->len = ERPS_FRAME_MIN_LEN;
-        }
         signal = erpsi_rt_post(rt);
     }
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
