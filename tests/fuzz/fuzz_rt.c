@@ -4,7 +4,7 @@
  * switch. Besides "no crash", at every step:
  *   - a ring port opens only while the hardware has confirmed every block that the ring wants
  *   - when failures end, the hardware soon has what the ring wants
- *   - a ring that has ended with the setting "block" leaves both ports blocked
+ *   - a ring that has ended with the setting "block" leaves both ports blocked, and so does every restart
  *   - every continuity check session in hardware is deleted once, and a silent peer is a signal fail
  */
 #include "erps/erps_pdu.h"
@@ -24,10 +24,12 @@ static struct {
     unsigned fail_state, fail_up, fail_other, fail_cc; /* the next calls */
     unsigned hw[RINGS][PORTS];                /* ERPS_BLOCK_* in the hardware */
     const erps_ring_t *ring[RINGS];           /* running */
+    bool started[RINGS];                      /* and it has set a port: otherwise its start was given up */
     int link[PORTS];
     uint32_t cc[2 * RINGS]; /* sessions in hardware */
     uint32_t cc_last;
     unsigned cc_state;
+    bool may_be_open; /* a ring that ends now need not leave its ports blocked */
     erps_rt_t *rt;
 } f;
 
@@ -73,6 +75,7 @@ static int f_state(void *ctx, const erps_ring_t *ring, uint32_t port, unsigned b
         abort();
     if (!block && st.status.port[!i].blocked && !(f.hw[r][p[!i].handle] & ERPS_BLOCK_TRAFFIC))
         abort(); /* loop */
+    f.started[r] = true;
     if (fails(&f.fail_state))
         return -1;
     f.hw[r][port] = block;
@@ -94,6 +97,7 @@ static int f_up(void *ctx, erps_ring_t *ring, char *err, size_t errlen)
     if (fails(&f.fail_up))
         return -1;
     f.ring[r] = ring;
+    f.started[r] = false;
     for (int i = 0; i < 2; i++) /* new ports: open, as a switch may have them */
         f.hw[r][ring->config->cfg.port[i].handle] = 0;
     return 0;
@@ -105,6 +109,9 @@ static int f_down(void *ctx, erps_ring_t *ring)
     int r = number_of(ring);
     if (f.ring[r] != ring)
         abort();
+    for (int i = 0; i < 2 && f.started[r] && !f.may_be_open; i++)
+        if (!(f.hw[r][ring->config->cfg.port[i].handle] & ERPS_BLOCK_TRAFFIC))
+            abort();
     f.ring[r] = NULL;
     return 0;
 }
@@ -264,6 +271,19 @@ static void send_frame(struct input *in)
     (void)erps_rt_rx(f.rt, (a >> 4) % PORTS, frame, len);
 }
 
+/* The first time the setting for the end counts. Whoever asks again does not want to wait for the switch. */
+static void delete_ring(int number)
+{
+    const char name[4] = { 'R', (char)('0' + number), '\0' };
+    erps_ring_config_t c;
+    if (erps_rt_ring_get(f.rt, name, &c) != ERPS_OK)
+        return;
+    f.may_be_open = c.shutdown != ERPS_SHUTDOWN_BLOCK || !c.enabled;
+    if (erps_rt_ring_delete(f.rt, name) != ERPS_OK && !c.enabled)
+        abort();
+    f.may_be_open = false;
+}
+
 /* The hardware has what the rings want, and never two open ports where the ring wants one blocked. */
 static void check_hardware(void)
 {
@@ -324,10 +344,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             break;
         case 5:
             make_ring(&in, &c, arg % RINGS);
+            f.may_be_open = !c.enabled && c.shutdown != ERPS_SHUTDOWN_BLOCK;
             (void)erps_rt_ring_apply(f.rt, &c, (arg >> 4) & 3u, NULL, 0);
+            f.may_be_open = false;
             break;
         case 6:
-            (void)erps_rt_ring_delete(f.rt, name);
+            delete_ring(arg % RINGS);
             break;
         case 7:
             (void)erps_rt_ring_command(f.rt, name, (erps_cmd_t)((arg >> 4) % 3),
@@ -340,7 +362,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             f.now += (erps_time_t)arg * 100000u;
             break;
         case 10:
-            f.fail_state = arg & 7u;
+            f.fail_state = (arg & 7u) == 7u ? 40u
+                                            : arg & 7u; /* also for longer than a ring tries when it ends */
             f.fail_up = (arg >> 3) & 1u;
             f.fail_other = arg >> 4;
             break;
@@ -382,6 +405,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         port[r][0] = f.ring[r]->config->cfg.port[0].handle;
         port[r][1] = f.ring[r]->config->cfg.port[1].handle;
     }
+    f.may_be_open = true; /* checked below */
     if (erps_rt_destroy(f.rt) != ERPS_OK)
         abort();
     for (int i = 0; i < 2 * RINGS; i++)

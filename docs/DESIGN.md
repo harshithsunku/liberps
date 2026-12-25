@@ -135,6 +135,8 @@ model without rerunning rows needlessly:
 - Failed port changes and flushes are retried every 100 ms, blocks before unblocks.
 - `hw_open` remembers the last state the platform confirmed, so the status stays true after a stop.
 - `erps_stop(…, true)` blocks both ports and reports a block that failed.
+- The runtime does not let go of a ring before its ports are blocked. Until then the platform keeps everything it has reserved,
+  the block is retried, and neither this ring with other ports nor another ring with the same VLANs can start.
 
 **Coalesced flushes.** The flush requests produced while processing one input (a row's "Flush FDB" plus the flush
 logic's) become a single `flush_fdb()` call. It is issued after all port changes for that input, so relearning

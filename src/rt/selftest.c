@@ -22,7 +22,6 @@ struct test {
     int failed;
     bool quit;        /* erps_rt_quit(): what follows fails at once and without a message */
     unsigned refused; /* calls of set_port_state() */
-    bool unsure;      /* a port may be open although the ring takes it for blocked */
     char err[160];
     ERPS_PORT_EVENT_T pause;
     erps_time_t held_up; /* the longest time between two looks */
@@ -203,9 +202,9 @@ static void test_switch(struct test *t)
     bool ok = true;
     for (int i = 0; i < 10 && ok; i++)
         ok = switch_both(t, open, &slowest);
-    if (!ok) { /* no matter which one is open now */
+    if (!ok) { /* No matter which one is open now. If this fails too, the ring does not start again or end. */
         t->rt->busy = true;
-        t->unsure = erpsi_rt_ring_leave_ports(t->ring, ERPS_BLOCK_TRAFFIC | ERPS_BLOCK_RAPS) != ERPS_OK;
+        (void)erpsi_rt_ring_set_ports(t->ring, 3u, ERPS_BLOCK_TRAFFIC | ERPS_BLOCK_RAPS, 5);
         t->rt->busy = false;
     }
     result(t, ok, "blocking",
@@ -343,13 +342,12 @@ int erps_rt_self_test(erps_rt_t *rt, const erps_self_test_t *o, erps_rt_out_fn o
         result(&t, false, "start", "rings are configured already");
     else if (test_clock(&t) && start_ring(&t, "start") && test_ports(&t)) {
         test_switch(&t);
-        if (rt->p.cc_create && !t.unsure)
+        if (rt->p.cc_create)
             test_cc(&t, ERPS_CC_HARDWARE);
-        if (!t.unsure)
-            test_cc(&t, ERPS_CC_SOFTWARE);
+        test_cc(&t, ERPS_CC_SOFTWARE);
     }
     if (erpsi_rt_ring_find(rt, RING)) {
-        const bool ok = erps_rt_ring_delete(rt, RING) == ERPS_OK && !t.unsure;
+        const bool ok = erps_rt_ring_delete(rt, RING) == ERPS_OK;
         (void)erps_rt_ring_delete(rt, RING); /* it stays after an error, but only the first time */
         result(&t, ok, "end",
                ok ? "both ports are blocked, the ring is deleted"

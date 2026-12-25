@@ -120,7 +120,9 @@ struct rt_ring {
                                as it was when the ring has ended */
     erps_ring_t pub;        /* the view of the platform; pub.config == &run */
     erps_t *e;              /* NULL while it does not run */
-    char why[160];          /* a restart has failed for this reason: the ring waits for a new try */
+    char why[160];          /* a restart, or the end, has failed for this reason: the runtime tries again */
+    unsigned refused;       /* bit = ring port: the last set_port_state() has failed */
+    bool ending;            /* does not run any more, but a port is not blocked: the platform still has it */
     unsigned reasons[2];    /* ERPS_SF_* per ring port */
     struct rt_cc *cc[2];    /* NULL: no continuity check */
 };
@@ -260,7 +262,7 @@ bool erpsi_rt_ports_refresh(erps_rt_t *rt);
 
 /* ---- rings.c --------------------------------------------------------------------------------- */
 struct rt_ring *erpsi_rt_ring_find(const erps_rt_t *rt, const char *name);
-erps_err_t erpsi_rt_ring_leave_ports(struct rt_ring *r, unsigned block);
+erps_err_t erpsi_rt_ring_set_ports(struct rt_ring *r, unsigned ports, unsigned block, unsigned tries);
 erps_err_t erpsi_rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsigned flags, char *err,
                                size_t errlen);
 erps_err_t erpsi_rt_ring_remove(erps_rt_t *rt, struct rt_ring *r, char *err, size_t errlen);

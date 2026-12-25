@@ -259,6 +259,33 @@ TEST(selftest_that_leaves_a_port_open_says_so)
     nos_end(n);
 }
 
+/* The switch refuses to block the open port when the ring restarts for the test of the CCM. */
+static void refuses_at_the_restart(struct nos *n, const char *where, const erps_ring_t *ring)
+{
+    static unsigned states;
+    (void)ring;
+    if (strcmp(where, "up") == 0)
+        states = 0;
+    states += strcmp(where, "state") == 0;
+    if (strcmp(where, "flush") == 0 && states > 30u) /* the last thing before the CCM */
+        n->fail_state = true;
+}
+
+TEST(selftest_that_leaves_a_port_open_later_says_so_too)
+{
+    for (int asic = 0; asic < 2; asic++) {
+        struct nos *n = begin(asic != 0);
+        n->hook = refuses_at_the_restart;
+        CHECK(self_test(n) >= 2);
+        CHECK(says(n, "ok    blocking"));
+        CHECK(says(n, asic ? "FAIL  ccm hardware" : "FAIL  ccm software"));
+        CHECK_EQ(nos_block(n, "SELFTEST", 2), 0);
+        CHECK(says(n, "FAIL  end"));
+        CHECK(!says(n, "ok    end"));
+        nos_end(n);
+    }
+}
+
 TEST(selftest_finds_faults_of_the_hardware_ccm)
 {
     struct nos *n = begin(true);

@@ -132,7 +132,8 @@ typedef struct {
  * Order of the calls. A ring starts: port_lookup, system_mac, ring_up, port_link, cc_create for port 0
  * and 1, then set_port_state and the rest as the protocol needs them. It ends: set_port_state for each port
  * that is not yet as erps_shutdown_t says (so ERPS_SHUTDOWN_FORWARD opens both), cc_delete, ring_down. A
- * restart is an end, always with both ports blocked, and a start.
+ * restart is an end, always with both ports blocked, and a start. As long as a port that shall be blocked is
+ * not, neither ring_down nor the start follows: set_port_state is repeated, also after cc_delete.
  */
 typedef struct {
     uint32_t abi;   /**< ERPS_PLATFORM_ABI */
@@ -147,10 +148,11 @@ typedef struct {
     /** Block or open @p port for the VLANs of @p ring. @p block is 0 or a combination of
      *  ERPS_BLOCK_TRAFFIC (protected VLANs) and ERPS_BLOCK_RAPS (forwarding of the R-APS VLAN).
      *  Return after the hardware has done it: the next steps of the protocol rely on it. A failed
-     *  call is repeated every 100 ms, and nothing opens while a block is missing; when a ring ends,
-     *  it is repeated a few times within 15 ms. An SDK that is only busy for a moment: try again in here,
-     *  for a few ms, since a ring should switch in less than 50. Blocking a port that does not exist
-     *  any more succeeds: it forwards nothing.
+     *  call is repeated every 100 ms, and nothing opens while a block is missing. When a ring ends, it
+     *  is first repeated a few times within 15 ms; a block that is still missing then goes on every
+     *  100 ms. An SDK that is only busy for a moment: try again in here, for a few ms, since a ring
+     *  should switch in less than 50. Blocking a port that does not exist any more succeeds: it
+     *  forwards nothing.
      *  Blocking is about forwarding between ports. The CPU, and a continuity check in hardware, must
      *  still send and receive R-APS and CCM on a blocked port. */
     int (*set_port_state)(void *ctx, const erps_ring_t *ring, uint32_t port, unsigned block);
@@ -166,11 +168,13 @@ typedef struct {
      *  ring does not start. */
     int (*ring_up)(void *ctx, erps_ring_t *ring, char *err, size_t errlen);
     /** The ring has ended: release what ring_up() reserved. Called once for each ring_up() that has
-     *  succeeded. ring->block says how each port was left. One that is blocked must stay blocked: move
-     *  the VLANs to a group that is blocked, or take the port out of them. One that is open may go back
-     *  to what is normal for a port that is in no ring. An error is logged and returned to whoever has
-     *  ended the ring, but it has ended all the same, and nobody calls again: if something is still
-     *  reserved, release it later yourself, for example in the next ring_up(). */
+     *  succeeded; if the ports shall be blocked at the end, not before they are. Only erps_rt_destroy()
+     *  and a repeated erps_rt_ring_delete() do not wait for that. ring->block says how each port was
+     *  left. One that is blocked must stay blocked: move the VLANs to a group that is blocked, or take
+     *  the port out of them. One that is open may go back to what is normal for a port that is in no
+     *  ring. An error is logged and returned to whoever has ended the ring, but it has ended all the
+     *  same, and nobody calls again: if something is still reserved, release it later yourself, for
+     *  example in the next ring_up(). */
     int (*ring_down)(void *ctx, erps_ring_t *ring);
     /** The protected VLANs of a running ring change; ring->config->vlans still has the old ones. Give
      *  @p added the state in ring->block. On both ports, block or open @p removed or leave it as it is,
@@ -362,16 +366,19 @@ ERPS_API erps_err_t erps_rt_cc_event(erps_rt_t *rt, uint32_t id, unsigned set, u
  * On error nothing has changed and @p err (may be NULL) holds a reason. Two exceptions:
  *
  *  - A restart fails after the old ring has ended. The ring has the new configuration and stays enabled,
- *    but it does not run and its ports are blocked; if the switch did not confirm that, @p err says so.
- *    The runtime tries to start it every second, and after erps_rt_resync(), until it runs or you disable
- *    it. erps_ring_status_t has the reason.
+ *    but it does not run and its ports are blocked. The runtime tries to start it every second, and after
+ *    erps_rt_resync(), until it runs or you disable it. If the switch has not even blocked the old ports,
+ *    the runtime repeats that every 100 ms and starts nothing before, because there may be a loop.
+ *    erps_ring_status_t has the reason.
  *  - A ring that is disabled is always disabled. ERPS_E_PLATFORM then means that its ports may not be in the
- *    state that the shutdown setting asks for.
+ *    state that the shutdown setting asks for, or that ring_down() has failed. A block that is missing is
+ *    repeated every 100 ms; until it is done, erps_ring_status_t says so, and no other ring can have these
+ *    VLANs on these ports.
  */
 ERPS_API erps_err_t erps_rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsigned flags,
                                        char *err, size_t errlen);
 /** Disable and delete a ring. ERPS_E_PLATFORM: it is disabled, but its ports may still be open, or
- *  ring_down() has failed; it is not deleted. Call again to delete it. */
+ *  ring_down() has failed; it is not deleted. Call again to delete it, whatever the state of its ports. */
 ERPS_API erps_err_t erps_rt_ring_delete(erps_rt_t *rt, const char *name);
 /** The configuration as it was applied, without what the runtime found out itself. */
 ERPS_API erps_err_t erps_rt_ring_get(erps_rt_t *rt, const char *name, erps_ring_config_t *out);
@@ -391,7 +398,8 @@ ERPS_API erps_err_t erps_rt_ring_command(erps_rt_t *rt, const char *name, erps_c
 typedef struct {
     bool enabled;             /**< as configured */
     bool running;             /**< false: disabled, or it could not start again after a change */
-    char why[160];            /**< why a ring that is enabled does not run, otherwise empty */
+    char why[160];            /**< it cannot start again, or cannot end because the switch does not
+                                   block its ports: the reason. Otherwise empty */
     erps_status_t status;     /**< all zero while the ring does not run, like everything below */
     erps_counters_t counters; /**< since the ring was started */
     unsigned sf_reasons[2];   /**< ERPS_SF_* per ring port, before the hold-off time */

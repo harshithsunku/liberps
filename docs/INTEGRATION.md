@@ -160,8 +160,9 @@ VLANs, and switching takes the same time for 1 and for 4000. The order keeps the
 | `set_port_state()` | set the state of the port in the group |
 | `ring_down()` | 1. `ring->block[0]` and `[1]` say how the ring has left its ports. Take a port that is blocked out of the VLANs, or keep it in a group that is blocked. 2. Only then release the group: on many chips its VLANs fall back into a default group, which forwards |
 
-`ring_down()` is called once for each `ring_up()`. If it cannot release something, return an error, which is logged, and
-release it later yourself: the library does not call again.
+`ring_down()` is called once for each `ring_up()`, and only when the ports are blocked (or left open as you have configured
+it). It does not wait for that in two cases: `erps_rt_destroy()`, and a ring that you delete a second time. If `ring_down()`
+cannot release something, return an error, which is logged, and release it later yourself: the library does not call again.
 
 **VLANs that do not exist** in the switch, and customer ports in them, are the business of your NOS. In `ring_up()` create
 the VLANs or refuse with a reason, as it suits you. Only the self-test needs a VLAN that nobody uses.
@@ -337,7 +338,8 @@ get `ERPS_E_STATE`. Commands never restart a ring by surprise: they refuse such 
 
 **When a ring ends** (disabled, deleted, `erps_rt_destroy()`), both ring ports are blocked by default. That is safe, but
 traffic stops. `shutdown-action keep` leaves the ports as they are, for a planned restart of the process; `forward` opens
-both. The library first calls `set_port_state()` for what has to change, then `cc_delete()`, then `ring_down()`.
+both. The library first calls `set_port_state()` for what has to change, then `cc_delete()`, then `ring_down()`. If the switch
+refuses to block a port, the ring is not over yet: see section 10.
 
 ## 7. Show, debug, alarms
 
@@ -416,7 +418,7 @@ of POSIX is called around them.
 | What happens | What the library does | What you do |
 |---|---|---|
 | `set_port_state` returns an error | opens nothing, repeats every 100 ms, shows `?` | return 0 only when it is true |
-| ... when a ring ends | repeats it for 15 ms, then says loudly that a port may be open | block the port yourself |
+| ... when a ring ends or starts again | repeats it for 15 ms, then says loudly that there may be a loop, and goes on every 100 ms. Until the port is blocked there is no `ring_down()`, the ring does not start again, and no other ring gets its VLANs | nothing, if the switch recovers. Otherwise block the port yourself and delete the ring twice |
 | `ring_down` returns an error | logs it, returns `ERPS_E_PLATFORM`; the ring has ended | release the rest later yourself |
 | `flush_fdb` returns an error | repeats it | – |
 | `tx` returns an error | counts it; the next periodic R-APS follows within 5 s | – |

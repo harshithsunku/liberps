@@ -10,6 +10,7 @@
 #define FIRST_RINGS 4u
 #define START_AGAIN ERPS_SEC(1) /* after a restart has failed */
 #define LAST_TRIES 5u           /* to set the ports of a ring that ends */
+#define BLOCKED (ERPS_BLOCK_TRAFFIC | ERPS_BLOCK_RAPS)
 
 /* ---- the platform as the core sees it ----------------------------------------------------------- */
 
@@ -29,6 +30,7 @@ static int op_set_port_state(void *user, erps_port_t port, unsigned block)
     erps_time_t begin = erpsi_rt_now(r->rt);
     int rc = r->rt->p.set_port_state(r->rt->ctx, &r->pub, r->run.cfg.port[port].handle, block);
     erpsi_rt_call_end(r->rt, "set_port_state", begin);
+    r->refused = rc != 0 ? r->refused | 1u << port : r->refused & ~(1u << port);
     return rc;
 }
 
@@ -216,7 +218,7 @@ static erps_err_t resolve(erps_rt_t *rt, const struct rt_ring *self, const erps_
         return rc;
     for (size_t i = 0; i < rt->n_rings; i++) {
         const struct rt_ring *o = rt->rings[i];
-        if (o != self && o->e && (rc = check_against(out, &o->run, err, errlen)) != ERPS_OK)
+        if (o != self && (o->e || o->ending) && (rc = check_against(out, &o->run, err, errlen)) != ERPS_OK)
             return rc;
     }
     return ERPS_OK;
@@ -254,7 +256,8 @@ static erps_err_t ring_start(struct rt_ring *r, const erps_ring_config_t *n, cha
     r->run = *n;
     r->pub.config = &r->run;
     r->pub.user = NULL;
-    r->pub.block[0] = r->pub.block[1] = ERPS_BLOCK_TRAFFIC | ERPS_BLOCK_RAPS;
+    r->pub.block[0] = r->pub.block[1] = BLOCKED;
+    r->refused = 0;
     if (rt->p.ring_up) {
         char why[160] = "";
         if (rt->p.ring_up(rt->ctx, &r->pub, why, sizeof why) != 0)
@@ -289,52 +292,98 @@ static erps_err_t ring_start(struct rt_ring *r, const erps_ring_config_t *n, cha
     return ERPS_OK;
 }
 
-/* Block or open both ports of a ring that ends. Many a switch is busy for a moment, and nobody repeats a call
- * that fails here: so it is tried a few times, with pauses of 1, 2, 4 and 8 ms. */
-erps_err_t erpsi_rt_ring_leave_ports(struct rt_ring *r, unsigned block)
+/* Try again at @when, or earlier if a ring waits for that. */
+static void retry_at(erps_rt_t *rt, erps_time_t when)
 {
-    unsigned left = 3u; /* bit = port */
+    rt->retry_at = when < rt->retry_at ? when : rt->retry_at;
+}
+
+/* Set @ports (bit = ring port) of a ring that ends. Many a switch is busy for a moment, so this can be tried
+ * a few times, with pauses of 1, 2, 4 ... ms. */
+erps_err_t erpsi_rt_ring_set_ports(struct rt_ring *r, unsigned ports, unsigned block, unsigned tries)
+{
     ERPS_PORT_EVENT_T pause;
     const bool can_wait = ERPS_PORT_EVENT_INIT(&pause) == 0;
-    for (unsigned tries = 0; left != 0u && tries < LAST_TRIES; tries++) {
-        if (tries > 0u && can_wait)
-            ERPS_PORT_EVENT_WAIT(&pause, ERPS_MSEC(1) << (tries - 1u));
+    for (unsigned i = 0; ports != 0u && i < tries; i++) {
+        if (i > 0u && can_wait)
+            ERPS_PORT_EVENT_WAIT(&pause, ERPS_MSEC(1) << (i - 1u));
         for (int p = 0; p < 2; p++)
-            if ((left & (1u << p)) != 0u && op_set_port_state(r, (erps_port_t)p, block) == 0)
-                left &= ~(1u << p);
+            if ((ports & (1u << p)) != 0u && op_set_port_state(r, (erps_port_t)p, block) == 0)
+                ports &= ~(1u << p);
     }
     if (can_wait)
         ERPS_PORT_EVENT_DESTROY(&pause);
-    return left == 0u ? ERPS_OK : ERPS_E_PLATFORM;
+    return ports == 0u ? ERPS_OK : ERPS_E_PLATFORM;
 }
 
-/* The ring has ended when this returns. An error means that its ports may not be as @action says. */
+/* The ring does not run any more. Its ports as @action says. */
+static erps_err_t last_port_states(struct rt_ring *r, erps_shutdown_t action, unsigned tries)
+{
+    if (action == ERPS_SHUTDOWN_KEEP)
+        return ERPS_OK;
+    if (action == ERPS_SHUTDOWN_FORWARD)
+        return erpsi_rt_ring_set_ports(r, 3u, 0, tries);
+    return erpsi_rt_ring_set_ports(r, r->refused, BLOCKED, tries);
+}
+
+/* The last step of the end; @ports is the result of last_port_states(). A port that is not blocked is still
+ * in the hands of this ring, so the platform must not release it, and no other ring may take it: the ring is
+ * "ending", and erpsi_rt_rings_retry() goes on. */
+static erps_err_t let_go(struct rt_ring *r, erps_shutdown_t action, erps_err_t ports, char *err,
+                         size_t errlen)
+{
+    const char *name = r->run.cfg.name;
+    const bool before = r->ending;
+    r->ending = ports != ERPS_OK && action == ERPS_SHUTDOWN_BLOCK;
+    if (r->ending) {
+        const char *why = "the switch did not confirm that the ring ports are blocked: there may be a loop";
+        if (!before)
+            erpsi_rt_log(r->rt, ERPS_LOG_ERR, ERPS_CAT_PORT, name, "stopped, but %s", why);
+        erpsi_rt_copy_text(r->why, sizeof r->why, why);
+        retry_at(r->rt, erpsi_rt_now(r->rt) + ERPS_PLATFORM_RETRY_US);
+        return refuse(err, errlen, ERPS_E_PLATFORM, "%s", why);
+    }
+    if (before && action == ERPS_SHUTDOWN_BLOCK)
+        erpsi_rt_log(r->rt, ERPS_LOG_NOTICE, ERPS_CAT_PORT, name, "the ring ports are blocked now");
+    r->why[0] = '\0';
+    const int down = platform_down(r);
+    if (down != 0)
+        erpsi_rt_log(r->rt, ERPS_LOG_ERR, ERPS_CAT_PLATFORM, name, "stopped, but ring_down() has failed");
+    if (ports != ERPS_OK)
+        return refuse(err, errlen, ERPS_E_PLATFORM,
+                      "stopped, but the switch did not confirm that its ports are open");
+    if (down != 0)
+        return refuse(err, errlen, ERPS_E_PLATFORM,
+                      "stopped, but the switch has not released everything that the ring used");
+    return ERPS_OK;
+}
+
+/* The ring has ended when this returns; after an error see let_go(). */
 static erps_err_t ring_stop(struct rt_ring *r, erps_shutdown_t action, char *err, size_t errlen)
 {
-    erps_err_t rc = erps_stop(r->e, r->rt->now, action == ERPS_SHUTDOWN_BLOCK);
-    if (action == ERPS_SHUTDOWN_FORWARD)
-        rc = erpsi_rt_ring_leave_ports(r, 0);
-    else if (rc == ERPS_E_PLATFORM &&
-             (rc = erpsi_rt_ring_leave_ports(r, ERPS_BLOCK_TRAFFIC | ERPS_BLOCK_RAPS)) == ERPS_OK)
-        erpsi_rt_log(r->rt, ERPS_LOG_NOTICE, ERPS_CAT_PORT, r->run.cfg.name,
-                     "the ring ports are blocked after another try");
+    (void)erps_stop(r->e, r->rt->now, action == ERPS_SHUTDOWN_BLOCK);
+    const erps_err_t ports = last_port_states(r, action, LAST_TRIES);
     (void)erps_mgr_remove(r->rt->mgr, r->e);
     r->e = NULL;
     release_ports(r, 2);
-    const bool down = platform_down(r) == 0;
-    if (!down)
-        erpsi_rt_log(r->rt, ERPS_LOG_ERR, ERPS_CAT_PLATFORM, r->run.cfg.name,
-                     "stopped, but ring_down() has reported an error");
-    if (rc == ERPS_OK)
-        return down ? ERPS_OK
-                    : refuse(err, errlen, ERPS_E_PLATFORM,
-                             "stopped, but the switch has not released everything that the ring used");
-    erpsi_rt_log(r->rt, ERPS_LOG_ERR, ERPS_CAT_PORT, r->run.cfg.name,
-                 "stopped, but the switch did not confirm the state of the ring ports");
-    return refuse(err, errlen, ERPS_E_PLATFORM,
-                  "stopped, but the switch did not confirm that its ports are %s: check them%s",
-                  action == ERPS_SHUTDOWN_FORWARD ? "open" : "blocked",
-                  action == ERPS_SHUTDOWN_FORWARD ? "" : ", there may be a loop");
+    return let_go(r, action, ports, err, errlen);
+}
+
+/* Go on with the end of a ring, if it has not come to an end. */
+static erps_err_t ring_finish(struct rt_ring *r, erps_shutdown_t action, unsigned tries, char *err,
+                              size_t errlen)
+{
+    return r->ending ? let_go(r, action, last_port_states(r, action, tries), err, errlen) : ERPS_OK;
+}
+
+/* Whatever the state of the ports is. */
+static void ring_abandon(struct rt_ring *r)
+{
+    if (!r->ending)
+        return;
+    r->ending = false;
+    if (platform_down(r) != 0)
+        erpsi_rt_log(r->rt, ERPS_LOG_ERR, ERPS_CAT_PLATFORM, r->run.cfg.name, "ring_down() has failed");
 }
 
 /* ---- apply ------------------------------------------------------------------------------------------- */
@@ -509,7 +558,9 @@ static erps_err_t apply_enabled(struct rt_ring *r, const erps_ring_config_t *c, 
                                 unsigned flags, char *err, size_t errlen)
 {
     if (!r->e) {
-        erps_err_t rc = ring_start(r, n, err, errlen);
+        erps_err_t rc = ring_finish(r, ERPS_SHUTDOWN_BLOCK, LAST_TRIES, err, errlen);
+        if (rc == ERPS_OK)
+            rc = ring_start(r, n, err, errlen);
         if (rc == ERPS_OK) {
             r->cfg = *c;
             r->why[0] = '\0';
@@ -539,7 +590,8 @@ static erps_err_t apply_enabled(struct rt_ring *r, const erps_ring_config_t *c, 
     if (rc == ERPS_OK)
         return rc;
     (void)waits_because(r, why);
-    r->rt->retry_at = erpsi_rt_now(r->rt) + START_AGAIN;
+    if (!r->ending)
+        retry_at(r->rt, erpsi_rt_now(r->rt) + START_AGAIN);
     return refuse(err, errlen, rc, "%s", why);
 }
 
@@ -548,10 +600,15 @@ void erpsi_rt_rings_retry(erps_rt_t *rt)
     rt->retry_at = ERPS_TIME_NEVER;
     for (size_t i = 0; i < rt->n_rings; i++) {
         struct rt_ring *r = rt->rings[i];
-        if (r->e || !r->cfg.enabled)
+        if (r->e || !(r->cfg.enabled || r->ending))
             continue;
         char why[sizeof r->why] = "";
-        erps_err_t rc = resolve(rt, r, &r->cfg, &rt->next, why, sizeof why);
+        erps_err_t rc = ring_finish(r, r->cfg.enabled ? ERPS_SHUTDOWN_BLOCK : r->cfg.shutdown, 1, why,
+                                    sizeof why);
+        if (r->ending || !r->cfg.enabled)
+            continue;
+        if (rc == ERPS_OK)
+            rc = resolve(rt, r, &r->cfg, &rt->next, why, sizeof why);
         if (rc == ERPS_OK)
             rc = ring_start(r, &rt->next, why, sizeof why);
         if (rc == ERPS_OK) {
@@ -559,7 +616,7 @@ void erpsi_rt_rings_retry(erps_rt_t *rt)
             erpsi_rt_log(rt, ERPS_LOG_NOTICE, ERPS_CAT_PLATFORM, r->cfg.cfg.name, "the ring runs again");
             continue;
         }
-        rt->retry_at = erpsi_rt_now(rt) + START_AGAIN;
+        retry_at(rt, erpsi_rt_now(rt) + START_AGAIN);
         if (waits_because(r, why)) /* log each reason once */
             erpsi_rt_log(rt, ERPS_LOG_WARN, ERPS_CAT_PLATFORM, r->cfg.cfg.name, "the ring cannot run: %s",
                          why);
@@ -578,9 +635,11 @@ erps_err_t erpsi_rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsig
     if (c->enabled && (rc = resolve(rt, r, c, &rt->next, err, errlen)) != ERPS_OK)
         return rc;
     if (r && !c->enabled) {
-        if (r->e)
-            rc = ring_stop(r, c->shutdown, err, errlen);
         r->cfg = *c;
+        rc = r->e ? ring_stop(r, c->shutdown, err, errlen)
+                  : ring_finish(r, c->shutdown, LAST_TRIES, err, errlen);
+        if (!r->ending) /* it does not wait for a start any more */
+            r->why[0] = '\0';
         return rc;
     }
     bool added = !r;
@@ -600,12 +659,13 @@ erps_err_t erpsi_rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsig
 
 erps_err_t erpsi_rt_ring_remove(erps_rt_t *rt, struct rt_ring *r, char *err, size_t errlen)
 {
-    if (r->e) {
-        r->cfg.enabled = false; /* if it cannot be deleted it is only disabled, and does not start again */
-        erps_err_t rc = ring_stop(r, r->cfg.shutdown, err, errlen);
-        if (rc != ERPS_OK)
-            return rc;
-    }
+    const bool again = r->ending && !r->cfg.enabled; /* whoever asks has heard already what is wrong */
+    r->cfg.enabled = false; /* if it cannot be deleted it is only disabled, and does not start again */
+    erps_err_t rc = r->e ? ring_stop(r, r->cfg.shutdown, err, errlen)
+                         : ring_finish(r, r->cfg.shutdown, LAST_TRIES, err, errlen);
+    if (rc != ERPS_OK && !again)
+        return rc;
+    ring_abandon(r);
     ring_free(rt, r);
     return ERPS_OK;
 }
@@ -615,8 +675,10 @@ erps_err_t erpsi_rt_rings_close(erps_rt_t *rt)
     erps_err_t rc = ERPS_OK;
     while (rt->n_rings) {
         struct rt_ring *r = rt->rings[rt->n_rings - 1u];
-        if (r->e && ring_stop(r, rt->keep_ports ? ERPS_SHUTDOWN_KEEP : r->cfg.shutdown, NULL, 0) != ERPS_OK)
+        const erps_shutdown_t action = rt->keep_ports ? ERPS_SHUTDOWN_KEEP : r->cfg.shutdown;
+        if ((r->e ? ring_stop(r, action, NULL, 0) : ring_finish(r, action, LAST_TRIES, NULL, 0)) != ERPS_OK)
             rc = ERPS_E_PLATFORM;
+        ring_abandon(r);
         ring_free(rt, r);
     }
     ERPS_PORT_FREE(rt->rings);
@@ -672,7 +734,7 @@ void erpsi_rt_ring_get_status(const struct rt_ring *r, erps_ring_status_t *out)
 {
     ERPS_PORT_MEMSET(out, 0, sizeof *out);
     out->enabled = r->cfg.enabled;
-    if (r->cfg.enabled && !r->e)
+    if (!r->e)
         erpsi_rt_copy_text(out->why, sizeof out->why, r->why);
     if (!r->e)
         return;

@@ -73,6 +73,8 @@ What the reviews and tests found, by importance:
 | Final review of 0.2 | Linux: a change of the protected VLANs that failed half way was taken back port by port. For a moment a VLAN could be open on both ports | First all is closed again on both ports, then opened |
 | Final review of 0.2 | The self-test said "both ports are blocked" after the switch had refused it | It says that a port may be open |
 | Own review | A ring ends while the switch is busy: the last block was tried only once, and nobody repeated it | It is tried several times |
+| Final review of 0.2 | A ring gets another port while the switch refuses to block the old one. The ring started with the new port, and the old one stayed open: a loop | The ring ends only when its ports are blocked. This is tried again every 100 ms, and nothing starts before |
+| Final review of 0.2 | Linux: exactly 64 link events at once were read, but not acted upon until the next event came | `erpsd` looks whether anything is left, and acts if not |
 | Own review | SIGTERM killed a process that had threads before `erps_main()`, and the ports stayed as they were | The stop is always a clean one |
 | Test under load | Two rings on the same ports: after a port had moved, one of them watched the old bridge | Both are checked again |
 | Test under load | Continuity check in hardware: a healthy ring reported a failure for one second at its start if the platform functions were slow or the CCM interval was 1 s | The start-up wait begins when the session exists, and an answer from before its end is asked for again |

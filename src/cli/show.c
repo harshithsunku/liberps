@@ -4,10 +4,10 @@
 
 /* ---- one line per ring --------------------------------------------------------------------------------- */
 
-/* It is enabled, but a restart has failed. */
-static bool waits(const struct rt_ring *r)
+/* Why a ring could not start again, or could not end. */
+static const char *trouble(const struct rt_ring *r)
 {
-    return r->cfg.enabled && !r->e;
+    return r->e ? "" : r->why;
 }
 
 static const char *state_str(const struct rt_ring *r, const erps_status_t *st)
@@ -32,8 +32,7 @@ static void summary_json(struct cli *c, const erps_mgr_unmatched_t *um)
                       "%s{\"name\":\"%s\",\"enabled\":%s,\"running\":%s,\"reason\":\"%s\",\"ring_id\":%u,"
                       "\"raps_vid\":%u,\"role\":\"%s\",\"state\":\"%s\",\"ports\":[",
                       i ? "," : "", cfg->name, r->cfg.enabled ? "true" : "false", r->e ? "true" : "false",
-                      waits(r) ? r->why : "", cfg->ring_id, cfg->raps_vid, erps_role_str(cfg->role),
-                      state_str(r, &st));
+                      trouble(r), cfg->ring_id, cfg->raps_vid, erps_role_str(cfg->role), state_str(r, &st));
         for (int p = 0; p < 2; p++)
             erpsi_cli_out(c, "%s{\"name\":\"%s\",\"blocked\":%s,\"hw_pending\":%s,\"signal_fail\":%s}",
                           p ? "," : "", cfg->port[p].name, st.port[p].blocked ? "true" : "false",
@@ -74,9 +73,9 @@ static void summary_text(struct cli *c, const erps_mgr_unmatched_t *um)
                       cfg->raps_vid, erps_role_str(cfg->role), state_str(r, &st), port[0], port[1], top);
     }
     for (size_t i = 0; i < rt->n_rings; i++)
-        if (waits(rt->rings[i]))
-            erpsi_cli_out(c, "%s cannot run: %s; trying again every second\n", rt->rings[i]->cfg.cfg.name,
-                          rt->rings[i]->why);
+        if (trouble(rt->rings[i])[0])
+            erpsi_cli_out(c, "%s cannot %s: %s; trying again\n", rt->rings[i]->cfg.cfg.name,
+                          rt->rings[i]->ending ? "end" : "run", trouble(rt->rings[i]));
     if (!rt->n_rings)
         erpsi_cli_out(c, "(no rings configured)\n");
     else
@@ -250,13 +249,12 @@ static erps_err_t show_ring(struct cli *c, const char *name, const char *view, b
             show_failures(c, r);
     } else if (json) {
         erpsi_cli_out(c, "{\"name\":\"%s\",\"enabled\":%s,\"running\":false,\"reason\":\"%s\"}\n",
-                      r->cfg.cfg.name, waits(r) ? "true" : "false", waits(r) ? r->why : "");
+                      r->cfg.cfg.name, r->cfg.enabled ? "true" : "false", trouble(r));
     } else {
-        if (waits(r))
-            erpsi_cli_out(c, "ERP instance %s: enabled, but it cannot run: %s; trying again every second\n",
-                          r->cfg.cfg.name, r->why);
-        else
-            erpsi_cli_out(c, "ERP instance %s: disabled\n", r->cfg.cfg.name);
+        erpsi_cli_out(c, "ERP instance %s: %s", r->cfg.cfg.name, r->cfg.enabled ? "enabled" : "disabled");
+        if (trouble(r)[0])
+            erpsi_cli_out(c, ", but it cannot %s: %s; trying again", r->ending ? "end" : "run", trouble(r));
+        erpsi_cli_out(c, "\n");
         erpsi_cli_running_config(c, r);
     }
     return ERPS_OK;

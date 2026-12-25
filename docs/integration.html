@@ -181,7 +181,7 @@ static const erps_platform_t nos = {
 <tr><td><code>set_port_state()</code></td><td class="wrap">set the state of the port in the group</td></tr>
 <tr><td><code>ring_down()</code></td><td class="wrap">1. <code>ring-&gt;block[0]</code> and <code>[1]</code> say how the ring has left its ports. Take a port that is blocked out of the VLANs, or keep it in a group that is blocked. 2. Only then release the group: on many chips its VLANs fall back into a default group, which forwards</td></tr>
 </tbody></table></div>
-<p class="read"><code>ring_down()</code> is called once for each <code>ring_up()</code>. If it cannot release something, return an error, which is logged, and release it later yourself: the library does not call again.</p>
+<p class="read"><code>ring_down()</code> is called once for each <code>ring_up()</code>, and only when the ports are blocked (or left open as you have configured it). It does not wait for that in two cases: <code>erps_rt_destroy()</code>, and a ring that you delete a second time. If <code>ring_down()</code> cannot release something, return an error, which is logged, and release it later yourself: the library does not call again.</p>
 <p class="read"><strong>VLANs that do not exist</strong> in the switch, and customer ports in them, are the business of your NOS. In <code>ring_up()</code> create the VLANs or refuse with a reason, as it suits you. Only the self-test needs a VLAN that nobody uses.</p>
 </section>
 
@@ -298,7 +298,7 @@ if (erps_rt_ring_apply(rt, &amp;c, ERPS_APPLY_RESTART, why, sizeof why) != ERPS_
 <tr><td><code>node-id</code></td><td class="wrap">different on all; by default the MAC address of the switch</td></tr>
 </tbody></table></div>
 <p class="read"><strong>Changes while the ring runs.</strong> Timers, revertive mode, log settings and the shutdown setting take effect at once. VLANs do too if you have <code>ring_vlans()</code>. Everything else restarts the ring: allow that with <code>ERPS_APPLY_RESTART</code>, or you get <code>ERPS_E_STATE</code>. Commands never restart a ring by surprise: they refuse such a change until you <code>disable</code> the ring.</p>
-<p class="read"><strong>When a ring ends</strong> (disabled, deleted, <code>erps_rt_destroy()</code>), both ring ports are blocked by default. That is safe, but traffic stops. <code>shutdown-action keep</code> leaves the ports as they are, for a planned restart of the process; <code>forward</code> opens both. The library first calls <code>set_port_state()</code> for what has to change, then <code>cc_delete()</code>, then <code>ring_down()</code>.</p>
+<p class="read"><strong>When a ring ends</strong> (disabled, deleted, <code>erps_rt_destroy()</code>), both ring ports are blocked by default. That is safe, but traffic stops. <code>shutdown-action keep</code> leaves the ports as they are, for a planned restart of the process; <code>forward</code> opens both. The library first calls <code>set_port_state()</code> for what has to change, then <code>cc_delete()</code>, then <code>ring_down()</code>. If the switch refuses to block a port, the ring is not over yet: see section 10.</p>
 </section>
 
 <section id="7-show-debug-alarms">
@@ -360,7 +360,7 @@ if (erps_rt_ring_apply(rt, &amp;c, ERPS_APPLY_RESTART, why, sizeof why) != ERPS_
 <thead><tr><th>What happens</th><th>What the library does</th><th>What you do</th></tr></thead>
 <tbody>
 <tr><td><code>set_port_state</code> returns an error</td><td class="wrap">opens nothing, repeats every 100 ms, shows <code>?</code></td><td>return 0 only when it is true</td></tr>
-<tr><td>... when a ring ends</td><td class="wrap">repeats it for 15 ms, then says loudly that a port may be open</td><td>block the port yourself</td></tr>
+<tr><td class="wrap">... when a ring ends or starts again</td><td class="wrap">repeats it for 15 ms, then says loudly that there may be a loop, and goes on every 100 ms. Until the port is blocked there is no <code>ring_down()</code>, the ring does not start again, and no other ring gets its VLANs</td><td class="wrap">nothing, if the switch recovers. Otherwise block the port yourself and delete the ring twice</td></tr>
 <tr><td><code>ring_down</code> returns an error</td><td class="wrap">logs it, returns <code>ERPS_E_PLATFORM</code>; the ring has ended</td><td>release the rest later yourself</td></tr>
 <tr><td><code>flush_fdb</code> returns an error</td><td>repeats it</td><td>–</td></tr>
 <tr><td><code>tx</code> returns an error</td><td class="wrap">counts it; the next periodic R-APS follows within 5 s</td><td>–</td></tr>

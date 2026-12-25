@@ -381,17 +381,28 @@ TEST(cli_disable_reports_unconfirmed_block)
     n->fail_state = true;
     CHECK_EQ(run(n, "erps ring R1 disable"), ERPS_E_PLATFORM);
     CHECK(says(n, "not confirm") && says(n, "loop"));
+    CHECK_EQ(n->downs, 0); /* the switch must not release a port that may be open */
+    CHECK_EQ(run(n, "show erps"), ERPS_OK);
+    CHECK(says(n, "Disabled") && says(n, "R1 cannot end: ") && says(n, "loop"));
+    CHECK_EQ(run(n, "show erps ring R1"), ERPS_OK);
+    CHECK(says(n, "disabled, but it cannot end: "));
+    CHECK_EQ(run(n, "show erps ring R1 json"), ERPS_OK);
+    CHECK(says(n, "\"enabled\":false") && says(n, "loop"));
+    CHECK_EQ(run(n, "erps ring R1 disable"), ERPS_E_PLATFORM); /* still so */
+    n->fail_state = false;
+    CHECK_EQ(run(n, "erps ring R1 disable"), ERPS_OK);
     CHECK_EQ(n->downs, 1);
     CHECK_EQ(run(n, "show erps"), ERPS_OK);
-    CHECK(says(n, "Disabled"));
+    CHECK(says(n, "Disabled") && !says(n, "cannot"));
     CHECK_EQ(run(n, "erps ring R1 disable"), ERPS_OK); /* nothing left to stop */
+    CHECK_EQ(n->downs, 1);
 
-    n->fail_state = false;
     REQUIRE(run(n, "erps ring R1 enable") == ERPS_OK);
     n->fail_state = true;
     CHECK_EQ(run(n, "no erps ring R1"), ERPS_E_PLATFORM);
     CHECK(says(n, "not confirm"));
     CHECK_EQ(run(n, "no erps ring R1"), ERPS_OK); /* the second attempt deletes it */
+    CHECK_EQ(n->downs, 2);
     CHECK_EQ(run(n, "show erps ring R1"), ERPS_E_NOTFOUND);
     nos_end(n);
 }

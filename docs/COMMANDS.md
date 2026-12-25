@@ -106,7 +106,8 @@ B = blocked, F = forwarding, ? = not confirmed by the switch yet, ! = failed
 ```
 
 - **State:** the states of G.8032, or `Disabled`, or `Not running`: the ring is enabled but could not start. The reason
-  follows, its ports are blocked, and the library tries again every second.
+  follows, its ports are blocked, and the library tries again every second. `cannot end` with a reason means that the switch
+  has not blocked the ports of a ring that was disabled or shall start again: there may be a loop. This is tried every 100 ms.
 - **`?`** The platform has not confirmed this port state, usually because the SDK returned an error. The call is repeated.
 - **`!`** The port has failed: link down, continuity check, or reported by your NOS. `show erps ring <name>` says which.
 - **`stale`** in the continuity check: the hardware does not answer any more, and the state is the last one known.
