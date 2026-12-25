@@ -76,8 +76,10 @@ model without rerunning rows needlessly:
 
 **Fail-safe dataplane.**
 - The state machine records the port state it wants; `hw_synced` records whether the platform confirmed it.
-- New R-APS information is held until all requested blocks are confirmed: peers unblock in response to it.
-- Failed blocks and failed flushes are retried every 100 ms.
+- Until all requested blocks are confirmed, unblocks are held (`unblock_held`) and so is new R-APS information:
+  peers unblock in response to it.
+- Failed port changes and flushes are retried every 100 ms, blocks before unblocks.
+- `hw_open` remembers the last state the platform confirmed, so the status stays true after a stop.
 - `erps_stop(…, true)` blocks both ports and reports a block that failed.
 
 **Coalesced flushes.** The flush requests produced while processing one input (a row's "Flush FDB" plus the flush

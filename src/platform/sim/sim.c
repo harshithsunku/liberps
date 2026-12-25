@@ -242,12 +242,19 @@ static void pcap_write(erps_sim_t *s, const uint8_t *frame, size_t len)
 /* Platform callbacks (one set per node)                                                       */
 /* ------------------------------------------------------------------------------------------ */
 
+static bool platform_fails(erps_sim_t *s)
+{
+    return s->cfg.platform_fail > 0 && rng_unit(s) < s->cfg.platform_fail;
+}
+
 static int node_tx(void *user, erps_port_t port, const uint8_t *frame, size_t len)
 {
     struct sim_node *nd = user;
     erps_sim_t *s = nd->sim;
     if (!nd->up || len > SIM_MAX_FRAME)
         return 0;
+    if (platform_fails(s))
+        return -1;
     pcap_write(s, frame, len);
     unsigned link, dst;
     int dir;
@@ -280,6 +287,8 @@ static int node_set_port_state(void *user, erps_port_t port, unsigned mask)
 {
     struct sim_node *nd = user;
     bool b = mask != 0;
+    if (platform_fails(nd->sim))
+        return -1; /* nd->blocked[] stays what the hardware really does; loops are judged on it */
     if (nd->blocked[port] != b) {
         nd->blocked[port] = b;
         nd->sim->last_change = nd->sim->now;
@@ -290,6 +299,8 @@ static int node_set_port_state(void *user, erps_port_t port, unsigned mask)
 static int node_flush(void *user)
 {
     struct sim_node *nd = user;
+    if (platform_fails(nd->sim))
+        return -1;
     nd->flushes++;
     return 0;
 }
@@ -360,6 +371,8 @@ erps_sim_t *erps_sim_create(const erps_sim_cfg_t *cfg)
         nd->sim = s;
         nd->idx = i;
         nd->up = true;
+        /* like a booting switch: ring ports do not forward before ERPS opens them */
+        nd->blocked[0] = nd->blocked[1] = true;
         nd->cfg = cfg->node_template;
         if (!nd->cfg.raps_vid)
             nd->cfg.raps_vid = 100;
@@ -565,6 +578,11 @@ void erps_sim_link_set(erps_sim_t *s, unsigned link, erps_sim_dir_t dir, bool up
            dir == ERPS_SIM_BOTH ? "both" : dir == ERPS_SIM_CW ? "cw" : "ccw", up ? "up" : "down");
     schedule_ssf_checks(s);
     check_loops(s);
+}
+
+void erps_sim_set_platform_fail(erps_sim_t *s, double probability)
+{
+    s->cfg.platform_fail = probability;
 }
 
 bool erps_sim_link_up(const erps_sim_t *s, unsigned link, erps_sim_dir_t dir)

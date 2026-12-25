@@ -217,7 +217,8 @@ typedef struct {
 } erps_port_cfg_t;
 
 typedef struct {
-    char name[ERPS_NAME_MAX];  /**< instance name used in logs / CLI, e.g. "R1" */
+    char name[ERPS_NAME_MAX];  /**< instance name used in logs / CLI, e.g. "R1": visible ASCII,
+                                    no spaces or quotes (port names likewise) */
     uint8_t ring_id;           /**< 1..239 (§10.1.1); default 1 */
     uint16_t raps_vid;         /**< 1..4094; R-APS VLAN (§9.5) */
     uint8_t mel;               /**< 0..7; ring MEL (§10.3); default 7 */
@@ -259,6 +260,10 @@ typedef struct {
 
 /** Fill @p cfg with spec defaults. Caller must still set node_id and raps_vid. */
 ERPS_API void erps_config_init(erps_config_t *cfg);
+
+/** True if @p name can name a ring: 1..31 visible ASCII characters without spaces, quotes or
+ *  backslashes. Such a name needs no escaping in commands, JSON and log lines. */
+ERPS_API bool erps_name_valid(const char *name);
 
 /**
  * Validate a configuration. On error, writes a human-readable reason into @p why (if non-NULL).
@@ -305,7 +310,12 @@ typedef struct {
 
 /**
  * Platform callbacks. tx, set_port_state and flush_fdb are required. Return 0 on success,
- * non-zero on failure. A failed set_port_state() is retried from erps_poll() until it succeeds.
+ * non-zero on failure.
+ *
+ * A failed set_port_state() is retried from erps_poll() every 100 ms until it succeeds. While a
+ * block is not confirmed, the other port is not unblocked and no new R-APS information is sent,
+ * so a hardware error can cost connectivity but cannot create a loop. For the same reason, return
+ * 0 when asked to block a port that no longer exists: it cannot forward.
  */
 typedef struct {
     /** Transmit a complete Ethernet frame (DA .. End TLV/padding, no FCS) on a ring port. */
@@ -331,14 +341,19 @@ ERPS_API erps_err_t erps_create(const erps_config_t *cfg, const erps_ops_t *ops,
 /** Size of an instance, for erps_init_static(). */
 ERPS_API size_t erps_instance_size(void);
 
-/** Initialise an instance in caller-provided memory (no malloc; e.g. embedded NOS). */
+/** Initialise an instance in caller-provided memory (no malloc; e.g. embedded NOS). @p mem must
+ *  be aligned like malloc() memory, otherwise ERPS_E_INVAL is returned. */
 ERPS_API erps_err_t erps_init_static(void *mem, size_t mem_len, const erps_config_t *cfg,
                                      const erps_ops_t *ops, void *user, erps_t **out);
 
 /** Release an instance created by erps_create(). Does not touch the dataplane. */
 ERPS_API void erps_destroy(erps_t *e);
 
-/** Run state machine initialisation (Table 10-2 row 1). Ports are programmed, Tx starts. */
+/**
+ * Run state machine initialisation (Table 10-2 row 1). Ports are programmed, Tx starts.
+ * Until this call returns the ring is unprotected: keep the ring ports from forwarding the
+ * protected VLANs before it (e.g. from the start-up configuration of the switch).
+ */
 ERPS_API erps_err_t erps_start(erps_t *e, erps_time_t now);
 
 /**
@@ -420,6 +435,8 @@ typedef struct {
     bool flush_pair_valid; /**< flush logic (node ID, BPR) pair stored (§10.1.10) */
     uint8_t flush_node[6];
     uint8_t flush_bpr;
+    bool hw_pending;      /**< the dataplane does not have the `blocked` state yet: the platform
+                               refused it, or an unblock waits for the other port's block */
 } erps_port_status_t;
 
 typedef struct {

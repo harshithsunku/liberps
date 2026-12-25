@@ -78,6 +78,21 @@ erps_err_t erps_config_validate_timers(const erps_config_t *c, char *why, size_t
     return ERPS_OK;
 }
 
+/* Names are words in the command line, keys in JSON and part of log lines: visible ASCII only,
+ * without quotes and backslashes. */
+static bool name_ok(const char *s)
+{
+    for (; *s; s++)
+        if (*s < '!' || *s > '~' || *s == '"' || *s == '\'' || *s == '\\')
+            return false;
+    return true;
+}
+
+bool erps_name_valid(const char *name)
+{
+    return name && name[0] && strlen(name) < ERPS_NAME_MAX && name_ok(name);
+}
+
 erps_err_t erps_config_validate(const erps_config_t *c, char *why, size_t why_len)
 {
     static const uint8_t zero[6];
@@ -87,9 +102,15 @@ erps_err_t erps_config_validate(const erps_config_t *c, char *why, size_t why_le
         return ERPS_E_INVAL;
     if (!memchr(c->name, '\0', sizeof c->name))
         FAIL("name is not NUL-terminated within %d octets", ERPS_NAME_MAX);
-    for (int p = 0; p < 2; p++)
+    if (!c->name[0] || !name_ok(c->name))
+        FAIL("name must be 1..%d visible ASCII characters without spaces or quotes",
+             ERPS_NAME_MAX - 1);
+    for (int p = 0; p < 2; p++) {
         if (!memchr(c->port[p].name, '\0', sizeof c->port[p].name))
             FAIL("port %d name is not NUL-terminated", p);
+        if (!name_ok(c->port[p].name))
+            FAIL("port %d name must be visible ASCII without spaces or quotes", p);
+    }
     if (c->ring_id < 1 || c->ring_id > 239)
         FAIL("ring-id %u out of range 1..239", c->ring_id);
     if (c->raps_vid < 1 || c->raps_vid > 4094)

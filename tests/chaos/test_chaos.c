@@ -12,6 +12,10 @@
  *       blocked (checked for per-hop loss <= 10 %; heavier loss only slows convergence);
  *   P3  the instances never report a platform error or run time backwards.
  *
+ * One seed in three also has a failing dataplane: port-state, FDB-flush and transmit calls are
+ * refused with a random probability until the final healing phase. P1 is judged on what the
+ * hardware really forwards, not on what the state machine asked for.
+ *
  * Env: ERPS_CHAOS_SEEDS (default 300), ERPS_CHAOS_SEED0 (default 1), ERPS_CHAOS_VERBOSE.
  * A failure prints the seed; re-run it alone with ERPS_CHAOS_SEED0=<seed> ERPS_CHAOS_SEEDS=1
  * ERPS_CHAOS_VERBOSE=1 to see the event script and the simulator log.
@@ -47,7 +51,7 @@ static unsigned long env_ul(const char *name, unsigned long dflt)
 struct run {
     unsigned nodes, owner;
     bool neighbour, revertive;
-    double loss;
+    double loss, hwfail;
     erps_time_t delay, jitter;
     bool verbose;
 };
@@ -98,6 +102,9 @@ static int one_seed(uint64_t seed, bool verbose)
     r.delay = 10 + below(500);
     r.jitter = below(3) == 0 ? below(200) : 0;
     r.loss = below(3) == 0 ? (double)below(30) / 100.0 : 0.0;
+    /* separate stream: the fault script of a seed is the same with and without failures */
+    uint64_t h = (seed ^ 0xC2B2AE3D27D4EB4FULL) * 0x9E3779B97F4A7C15ULL;
+    r.hwfail = (h >> 40) % 3 == 0 ? (double)(1 + (h >> 20) % 60) / 100.0 : 0.0;
 
     erps_sim_cfg_t c;
     erps_sim_cfg_init(&c);
@@ -107,6 +114,7 @@ static int one_seed(uint64_t seed, bool verbose)
     c.link_delay = r.delay;
     c.link_jitter = r.jitter;
     c.loss = r.loss;
+    c.platform_fail = r.hwfail;
     c.seed = seed;
     c.node_template.revertive = r.revertive;
     c.node_template.holdoff_ms = below(4) == 0 ? 100u * below(5) : 0;
@@ -122,10 +130,10 @@ static int one_seed(uint64_t seed, bool verbose)
     }
     if (verbose) {
         erps_sim_set_log(s, stderr, ERPS_LOG_DEBUG);
-        fprintf(stderr, "    seed %llu: %u nodes owner %u %s %s delay %lluus jitter %lluus loss %.2f\n",
+        fprintf(stderr, "    seed %llu: %u nodes owner %u %s %s delay %lluus jitter %lluus loss %.2f hwfail %.2f\n",
                 (unsigned long long)seed, r.nodes, r.owner, r.neighbour ? "neighbour" : "no-neighbour",
                 r.revertive ? "revertive" : "non-revertive", (unsigned long long)r.delay,
-                (unsigned long long)r.jitter, r.loss);
+                (unsigned long long)r.jitter, r.loss, r.hwfail);
     }
     if (erps_sim_start(s) != ERPS_OK) {
         erps_sim_destroy(s);
@@ -179,6 +187,7 @@ static int one_seed(uint64_t seed, bool verbose)
 
     /* heal everything (respecting the minimum reboot time) */
     erps_sim_run_for(s, ERPS_SEC(2));
+    erps_sim_set_platform_fail(s, 0);
     for (unsigned l = 0; l < r.nodes; l++)
         erps_sim_link_set(s, l, ERPS_SIM_BOTH, true);
     for (unsigned n = 0; n < r.nodes; n++)
@@ -211,7 +220,7 @@ static int one_seed(uint64_t seed, bool verbose)
         for (unsigned n = 0; n < r.nodes; n++) {
             erps_counters_t ct;
             erps_get_counters(erps_sim_node(s, n), &ct);
-            if (ct.platform_errors || ct.clock_backwards) {
+            if ((ct.platform_errors && r.hwfail <= 0) || ct.clock_backwards) {
                 snprintf(why, sizeof why, "node %u platform errors / clock", n);
                 bad = 3;
             }
@@ -221,12 +230,12 @@ static int one_seed(uint64_t seed, bool verbose)
         char d[512];
         erps_sim_describe(s, d, sizeof d);
         fprintf(stderr,
-                "    seed %llu FAILED (%s): %u nodes owner %u %s %s loss %.2f\n      %s\n"
+                "    seed %llu FAILED (%s): %u nodes owner %u %s %s loss %.2f hwfail %.2f\n      %s\n"
                 "      rerun: ERPS_CHAOS_SEED0=%llu ERPS_CHAOS_SEEDS=1 ERPS_CHAOS_VERBOSE=1 "
                 "build/gcc/test-chaos\n",
                 (unsigned long long)seed, why, r.nodes, r.owner,
                 r.neighbour ? "neighbour" : "no-neighbour", r.revertive ? "revertive" : "non-revertive",
-                r.loss, d, (unsigned long long)seed);
+                r.loss, r.hwfail, d, (unsigned long long)seed);
     }
     erps_sim_destroy(s);
     return bad;

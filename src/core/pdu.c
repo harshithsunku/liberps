@@ -8,13 +8,15 @@ const uint8_t erps_raps_dmac_prefix[5] = {0x01, 0x19, 0xA7, 0x00, 0x00};
 
 void erps_raps_dmac(uint8_t ring_id, uint8_t out[6])
 {
+    if (!out)
+        return;
     memcpy(out, erps_raps_dmac_prefix, sizeof(erps_raps_dmac_prefix));
     out[5] = ring_id;
 }
 
 bool erps_is_raps_dmac(const uint8_t dst[6], uint8_t *ring_id)
 {
-    if (memcmp(dst, erps_raps_dmac_prefix, sizeof(erps_raps_dmac_prefix)) != 0)
+    if (!dst || memcmp(dst, erps_raps_dmac_prefix, sizeof(erps_raps_dmac_prefix)) != 0)
         return false;
 
     if (ring_id != NULL)
@@ -29,7 +31,7 @@ erps_drop_t erps_eth_parse(const uint8_t *frame, size_t len, erps_eth_t *eth)
     uint16_t type;
     unsigned tags = 0;
 
-    if (len < ERPS_ETH_HDR_LEN)
+    if (!frame || !eth || len < ERPS_ETH_HDR_LEN)
         return ERPS_DROP_SHORT;
 
     memcpy(parsed.dst, frame, sizeof(parsed.dst));
@@ -63,7 +65,7 @@ erps_drop_t erps_pdu_decode(const uint8_t *pdu, size_t len, erps_pdu_t *out)
     uint8_t status;
 
     /* A truncated common header leaves the caller's output untouched. */
-    if (len < ERPS_PDU_HDR_LEN)
+    if (!pdu || !out || len < ERPS_PDU_HDR_LEN)
         return ERPS_DROP_SHORT;
 
     memset(out, 0, sizeof(*out));
@@ -116,7 +118,7 @@ uint8_t erps_status_octet(bool rb, bool dnf, uint8_t bpr)
 size_t erps_pdu_encode(uint8_t mel, uint8_t version, const erps_raps_msg_t *msg,
                        uint8_t *buf, size_t len)
 {
-    if (len < ERPS_PDU_LEN)
+    if (!msg || !buf || len < ERPS_PDU_LEN)
         return 0;
 
     memset(buf, 0, ERPS_PDU_LEN);
@@ -133,7 +135,7 @@ size_t erps_pdu_encode(uint8_t mel, uint8_t version, const erps_raps_msg_t *msg,
 size_t erps_frame_encode(const erps_frame_params_t *p, const erps_raps_msg_t *msg,
                          uint8_t *buf, size_t len)
 {
-    if (len < ERPS_FRAME_MIN_LEN)
+    if (!p || !msg || !buf || len < ERPS_FRAME_MIN_LEN)
         return 0;
 
     memset(buf, 0, ERPS_FRAME_MIN_LEN);
@@ -156,6 +158,8 @@ size_t erps_frame_encode(const erps_frame_params_t *p, const erps_raps_msg_t *ms
 
 erps_msg_kind_t erps_msg_kind(const erps_raps_msg_t *m)
 {
+    if (!m)
+        return ERPS_MSG_COUNT;
     switch (m->req) {
     case ERPS_RAPS_NR:
         return m->rb ? ERPS_MSG_NR_RB : ERPS_MSG_NR;
@@ -176,6 +180,8 @@ int erps_node_id_cmp(const uint8_t a[6], const uint8_t b[6])
 {
     size_t i;
 
+    if (!a || !b)
+        return (a != NULL) - (b != NULL);
     for (i = 0; i < 6; ++i) {
         if (a[i] < b[i])
             return -1;

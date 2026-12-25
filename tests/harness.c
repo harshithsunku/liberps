@@ -113,6 +113,10 @@ int main(int argc, char **argv)
             fprintf(stderr, "[  OK  ] %s\n", th_tests[i].name);
         }
     }
+    if (!run) {
+        fprintf(stderr, "no test matches\n");
+        return 2;
+    }
     double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
     printf("%d tests, %d passed, %d failed (%.2fs cpu)\n", run, run - failed, failed, secs);
     return failed ? 1 : 0;

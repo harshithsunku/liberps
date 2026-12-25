@@ -50,6 +50,7 @@ struct erps_cli {
     erps_mgr_t *mgr;
     struct ring *rings;
     size_t n, cap;
+    erps_log_level_t log_level; /* of new rings; set by "debug erps level" */
 };
 
 struct out {
@@ -140,6 +141,8 @@ __attribute__((format(printf, 3, 4))) static erps_err_t fail(struct out *o, erps
 
 static void out_dump(struct out *o, const erps_t *e, unsigned what, erps_fmt_t fmt)
 {
+    if (!o->fn)
+        return;
     int need = erps_dump(e, what, fmt, NULL, 0);
     if (need <= 0)
         return;
@@ -386,6 +389,7 @@ static struct ring *new_ring(erps_cli_t *cli, const char *name)
     memset(r, 0, sizeof *r);
     erps_config_init(&r->cfg);
     snprintf(r->cfg.name, sizeof r->cfg.name, "%s", name);
+    r->cfg.log_level = cli->log_level;
     r->cfg.port[0].handle = UINT32_MAX - 1;
     r->cfg.port[1].handle = UINT32_MAX;
     return r;
@@ -410,6 +414,8 @@ static erps_err_t set_port(erps_cli_t *cli, struct ring *r, int idx, const char 
     uint8_t mac[6] = { 0 };
     if (strlen(name) >= sizeof r->cfg.port[idx].name)
         return fail(o, ERPS_E_INVAL, "port name too long: %s", name);
+    if (!erps_name_valid(name))
+        return fail(o, ERPS_E_INVAL, "port names are visible ASCII without quotes or backslashes");
     if (cli->plat.port_lookup) {
         if (cli->plat.port_lookup(cli->plat.ctx, name, &handle, mac) != 0)
             return fail(o, ERPS_E_NOTFOUND, "unknown port %s", name);
@@ -422,6 +428,49 @@ static erps_err_t set_port(erps_cli_t *cli, struct ring *r, int idx, const char 
     r->cfg.port[idx].handle = handle;
     memcpy(r->cfg.port[idx].mac, mac, 6);
     snprintf(r->cfg.port[idx].name, sizeof r->cfg.port[idx].name, "%s", name);
+    return ERPS_OK;
+}
+
+/* Lowest VLAN in both sets, or 0. */
+static unsigned common_vlan(const erps_cli_ring_extra_t *a, const erps_cli_ring_extra_t *b)
+{
+    for (unsigned v = 1; v <= 4094; v++)
+        if (erps_cli_vlan_test(a, v) && erps_cli_vlan_test(b, v))
+            return v;
+    return 0;
+}
+
+static bool rings_share_port(const struct ring *a, const struct ring *b)
+{
+    for (int i = 0; i < 4; i++)
+        if (a->cfg.port[i & 1].handle == b->cfg.port[i >> 1].handle)
+            return true;
+    return false;
+}
+
+/* On one port a VLAN has one owner. If two rings protected the same VLAN, one could unblock what
+ * the other blocks; if a ring protected an R-APS VLAN, it could cut the protocol messages. */
+static erps_err_t check_vlans(const erps_cli_t *cli, const struct ring *r, struct out *o)
+{
+    if (erps_cli_vlan_test(&r->x, r->cfg.raps_vid))
+        return fail(o, ERPS_E_CONFIG, "ring %s: R-APS VLAN %u must not be a protected VLAN",
+                    r->cfg.name, r->cfg.raps_vid);
+    for (size_t i = 0; i < cli->n; i++) {
+        const struct ring *s = &cli->rings[i];
+        if (s == r || !s->enabled || !rings_share_port(r, s))
+            continue;
+        unsigned v = common_vlan(&r->x, &s->x);
+        if (v)
+            return fail(o, ERPS_E_CONFIG,
+                        "ring %s: VLAN %u is already protected by ring %s on a shared port",
+                        r->cfg.name, v, s->cfg.name);
+        if (erps_cli_vlan_test(&s->x, r->cfg.raps_vid))
+            return fail(o, ERPS_E_CONFIG, "ring %s: R-APS VLAN %u is protected by ring %s",
+                        r->cfg.name, r->cfg.raps_vid, s->cfg.name);
+        if (erps_cli_vlan_test(&r->x, s->cfg.raps_vid))
+            return fail(o, ERPS_E_CONFIG, "ring %s: VLAN %u is the R-APS VLAN of ring %s",
+                        r->cfg.name, s->cfg.raps_vid, s->cfg.name);
+    }
     return ERPS_OK;
 }
 
@@ -439,6 +488,9 @@ static erps_err_t ring_enable(erps_cli_t *cli, struct ring *r, struct out *o)
         return fail(o, ERPS_E_CONFIG, "ring %s: %s", r->cfg.name, why);
     if (!r->cfg.port[0].name[0] || !r->cfg.port[1].name[0])
         return fail(o, ERPS_E_CONFIG, "ring %s: port0 and port1 must be set", r->cfg.name);
+    erps_err_t rc = check_vlans(cli, r, o);
+    if (rc != ERPS_OK)
+        return rc;
     if (!cli->plat.instance_bind)
         return fail(o, ERPS_E_UNSUPPORTED, "this platform cannot create rings");
     erps_ops_t ops;
@@ -453,7 +505,7 @@ static erps_err_t ring_enable(erps_cli_t *cli, struct ring *r, struct out *o)
             cli->plat.instance_unbind(cli->plat.ctx, user);
         return fail(o, ERPS_E_CONFIG, "ring %s: platform config: %s", r->cfg.name, why);
     }
-    erps_err_t rc = erps_mgr_add(cli->mgr, &run, &ops, user, &r->e);
+    rc = erps_mgr_add(cli->mgr, &run, &ops, user, &r->e);
     if (rc != ERPS_OK) {
         if (cli->plat.instance_unbind)
             cli->plat.instance_unbind(cli->plat.ctx, user);
@@ -474,17 +526,24 @@ static erps_err_t ring_enable(erps_cli_t *cli, struct ring *r, struct out *o)
     return ERPS_OK;
 }
 
-static void ring_disable(erps_cli_t *cli, struct ring *r)
+/* The ring is stopped in any case. An error means that its ports may still be forwarding. */
+static erps_err_t ring_disable(erps_cli_t *cli, struct ring *r, struct out *o)
 {
     if (!r->enabled || r->external)
-        return;
-    erps_stop(r->e, now_of(cli), true);
+        return ERPS_OK;
+    erps_err_t rc = erps_stop(r->e, now_of(cli), true);
     erps_mgr_remove(cli->mgr, r->e);
     if (cli->plat.instance_unbind)
         cli->plat.instance_unbind(cli->plat.ctx, r->user);
     r->e = NULL;
     r->user = NULL;
     r->enabled = false;
+    if (rc != ERPS_OK)
+        return fail(o, rc,
+                    "ring %s is stopped, but the switch did not confirm that its ports are "
+                    "blocked: check them, there may be a loop",
+                    r->cfg.name);
+    return ERPS_OK;
 }
 
 /* Configuration keywords; when the ring is enabled only live-changeable ones are accepted. */
@@ -673,8 +732,19 @@ static erps_err_t ring_config(erps_cli_t *cli, struct ring *r, char **t, int n, 
 /* show                                                                                       */
 /* ------------------------------------------------------------------------------------------ */
 
+static const char *port_name(const erps_cli_t *cli, uint32_t handle)
+{
+    for (size_t i = 0; i < cli->n; i++)
+        for (int p = 0; p < 2; p++)
+            if (cli->rings[i].cfg.port[p].handle == handle)
+                return cli->rings[i].cfg.port[p].name;
+    return "?";
+}
+
 static void show_summary(erps_cli_t *cli, struct out *o, bool json)
 {
+    erps_mgr_unmatched_t um;
+    erps_mgr_get_unmatched(cli->mgr, &um);
     if (json) {
         outf(o, "{\"rings\":[");
         for (size_t i = 0; i < cli->n; i++) {
@@ -695,7 +765,13 @@ static void show_summary(erps_cli_t *cli, struct out *o, bool json)
                  st.port[0].blocked ? "true" : "false", r->cfg.port[1].name,
                  st.port[1].blocked ? "true" : "false", top);
         }
-        outf(o, "]}\n");
+        outf(o, "]");
+        if (um.count)
+            outf(o,
+                 ",\"unmatched_raps\":{\"count\":%llu,\"port\":\"%s\",\"vid\":%u,"
+                 "\"ring_id\":%u}",
+                 (unsigned long long)um.count, port_name(cli, um.handle), um.vid, um.ring_id);
+        outf(o, "}\n");
         return;
     }
     outf(o, "%-12s %-4s %-5s %-13s %-14s %-18s %-18s %s\n", "Ring", "ID", "VID", "Role", "State",
@@ -719,6 +795,11 @@ static void show_summary(erps_cli_t *cli, struct out *o, bool json)
     }
     if (!cli->n)
         outf(o, "(no rings configured)\n");
+    if (um.count)
+        outf(o,
+             "%llu R-APS frames belong to no ring here (last: port %s, VLAN %u, ring ID %u); "
+             "check raps-vid and ring-id on both sides\n",
+             (unsigned long long)um.count, port_name(cli, um.handle), um.vid, um.ring_id);
 }
 
 struct vlan_emit {
@@ -814,7 +895,9 @@ static erps_err_t cmd_show(erps_cli_t *cli, char **t, int n, struct out *o)
         if (!r)
             return fail(o, ERPS_E_NOTFOUND, "no ring %s", t[3]);
         unsigned what = ERPS_DUMP_CONFIG | ERPS_DUMP_STATUS;
-        if (n >= 5) {
+        if (n > 5)
+            goto usage;
+        if (n == 5) {
             if (!strcmp(t[4], "detail"))
                 what = ERPS_DUMP_ALL;
             else if (!strcmp(t[4], "status"))
@@ -840,6 +923,7 @@ static erps_err_t cmd_show(erps_cli_t *cli, char **t, int n, struct out *o)
         out_dump(o, r->e, what, json ? ERPS_FMT_JSON : ERPS_FMT_TEXT);
         return ERPS_OK;
     }
+usage:
     return fail(o, ERPS_E_INVAL, "usage: show erps [summary] | show erps ring <name> [view] [json]");
 }
 
@@ -853,24 +937,31 @@ static erps_err_t cmd_ring(erps_cli_t *cli, char **t, int n, struct out *o)
     if (n < 4)
         return fail(o, ERPS_E_INVAL, "usage: erps ring <name> <keyword> ...");
     const char *name = t[2];
-    if (strlen(name) >= ERPS_NAME_MAX)
-        return fail(o, ERPS_E_INVAL, "ring name too long (max %d)", ERPS_NAME_MAX - 1);
+    if (!erps_name_valid(name))
+        return fail(o, ERPS_E_INVAL,
+                    "a ring name is 1..%d visible ASCII characters without quotes or backslashes",
+                    ERPS_NAME_MAX - 1);
     struct ring *r = find_ring(cli, name);
     const char *k = t[3];
 
     if (!strcmp(k, "enable") || !strcmp(k, "disable")) {
+        if (n != 4)
+            return fail(o, ERPS_E_INVAL, "usage: erps ring %s %s", name, k);
         if (!r)
             return fail(o, ERPS_E_NOTFOUND, "no ring %s", name);
         if (r->external)
             return fail(o, ERPS_E_UNSUPPORTED, "ring %s is managed externally", name);
         if (k[0] == 'e')
             return ring_enable(cli, r, o);
-        ring_disable(cli, r);
-        return ERPS_OK;
+        return ring_disable(cli, r, o);
     }
 
     if (!strcmp(k, "force-switch") || !strcmp(k, "manual-switch") || !strcmp(k, "clear") ||
         !strcmp(k, "flush-event")) {
+        bool wants_port = !strcmp(k, "force-switch") || !strcmp(k, "manual-switch");
+        if (!wants_port && n != 4)
+            return fail(o, ERPS_E_INVAL, "usage: erps ring %s %s%s", name, k,
+                        k[0] == 'c' ? " (for counters: clear erps ring <name> counters)" : "");
         if (!r)
             return fail(o, ERPS_E_NOTFOUND, "no ring %s", name);
         if (!r->e)
@@ -884,7 +975,7 @@ static erps_err_t cmd_ring(erps_cli_t *cli, char **t, int n, struct out *o)
                                        : ERPS_CMD_CLEAR;
         erps_port_t port = ERPS_PORT_NONE;
         if (cmd != ERPS_CMD_CLEAR) {
-            const char *ps = n >= 6 && !strcmp(t[4], "port") ? t[5] : (n >= 5 ? t[4] : NULL);
+            const char *ps = n == 6 && !strcmp(t[4], "port") ? t[5] : n == 5 ? t[4] : NULL;
             if (!parse_port(ps, &port))
                 return fail(o, ERPS_E_INVAL, "usage: erps ring %s %s port <0|1>", name, k);
         }
@@ -919,6 +1010,7 @@ static erps_err_t cmd_clear(erps_cli_t *cli, char **t, int n, struct out *o)
         for (size_t i = 0; i < cli->n; i++)
             if (cli->rings[i].e)
                 erps_clear_counters(cli->rings[i].e);
+        erps_mgr_clear_unmatched(cli->mgr);
         return ERPS_OK;
     }
     if (n == 5 && !strcmp(t[2], "ring") && !strcmp(t[4], "counters")) {
@@ -937,6 +1029,7 @@ static erps_err_t cmd_debug(erps_cli_t *cli, char **t, int n, struct out *o)
     /* debug erps [ring <name>] level <lvl> */
     erps_log_level_t lvl;
     if (n == 4 && !strcmp(t[2], "level") && parse_level(t[3], &lvl)) {
+        cli->log_level = lvl;
         for (size_t i = 0; i < cli->n; i++) {
             cli->rings[i].cfg.log_level = lvl;
             if (cli->rings[i].e)
@@ -992,9 +1085,10 @@ erps_err_t erps_cli_exec(erps_cli_t *cli, const char *line, erps_cli_out_fn out,
             return fail(&o, ERPS_E_NOTFOUND, "no ring %s", tok[3]);
         if (r->external)
             return fail(&o, ERPS_E_UNSUPPORTED, "ring %s is managed externally", tok[3]);
-        ring_disable(cli, r);
-        delete_ring(cli, r);
-        return ERPS_OK;
+        erps_err_t rc = ring_disable(cli, r, &o);
+        if (rc == ERPS_OK)
+            delete_ring(cli, r); /* else kept, disabled: repeat the command to delete it */
+        return rc;
     }
     if (!strcmp(tok[0], "erps") && n >= 2 && !strcmp(tok[1], "ring"))
         return cmd_ring(cli, tok, n, &o);
@@ -1044,6 +1138,7 @@ erps_cli_t *erps_cli_create(const erps_cli_platform_t *platform)
         return NULL;
     if (platform)
         cli->plat = *platform;
+    cli->log_level = ERPS_LOG_NOTICE;
     cli->mgr = erps_mgr_create();
     if (!cli->mgr) {
         free(cli);
@@ -1056,8 +1151,9 @@ void erps_cli_destroy(erps_cli_t *cli)
 {
     if (!cli)
         return;
+    struct out none = { NULL, NULL };
     for (size_t i = 0; i < cli->n; i++)
-        ring_disable(cli, &cli->rings[i]);
+        (void)ring_disable(cli, &cli->rings[i], &none); /* the core logged any failure */
     erps_mgr_destroy(cli->mgr);
     free(cli->rings);
     free(cli);

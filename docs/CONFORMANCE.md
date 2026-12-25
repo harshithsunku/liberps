@@ -70,15 +70,20 @@ The Recommendation leaves these points open. Each choice and its reason (also in
 7. **Receive leniency.** Any Version is accepted, Flags and the reserved fields are ignored, and TLV offset ≥ 32 is
    accepted. An End TLV is not required: only the 32 octets of R-APS information are read. This keeps
    forward-compatibility, as G.8013 asks of receivers.
-8. **Clear at the RPL owner** is rejected in states C/D without a local command.
-   - These states exist only while an MS/FS is in effect. Otherwise a periodic R-APS(SF) on no-op row 49 would make
+8. **Clear at the RPL owner** without a local command is rejected in states C/D, and otherwise while a received
+   R-APS(MS) or R-APS(FS) is the top request. In Pending it is always accepted.
+   - States C/D exist only while an MS/FS is in effect. Otherwise a periodic R-APS(SF) on no-op row 49 would make
      Clear "valid", row 44 would leave the owner Pending without WTB, and the ring would never revert.
-   - The chaos test found this.
+   - Pending means that no MS/FS is in effect any more, even if one was the last request received. Two manual
+     switches issued at the same time cancel each other (row 36) and leave a non-revertive ring in Pending. Only a
+     Clear at the owner ends that, so refusing it would leave the ring there for good.
+   - The chaos test found both cases.
 9. **Software R-APS forwarding** forwards like a hardware R-APS_FF: independently of the local validity check,
    subject to MEG-level filtering (MEL ≥ ring MEL) and to channel blocking. Own frames are never forwarded.
-10. **Fail-safe dataplane.** New R-APS information is not transmitted until the platform confirms every block the
-    state machine asked for. A failed block is retried every 100 ms. Advertising (NR,RB) or (SF) while the block is
-    not in place could let a peer unblock and close a loop.
+10. **Fail-safe dataplane.** Until the platform confirms every block the state machine asked for, no other port is
+    opened and no new R-APS information is transmitted. A failed block is retried every 100 ms. Opening the other
+    port, or advertising (NR,RB) or (SF) so that a peer opens one, could close a loop. The FDB is flushed again after
+    a late port change. The table assumes that port actions always succeed, so this is an addition to it.
 11. **FOP-TO is off by default.**
     - With an RPL neighbour configured, the owner's (NR,RB) is stopped at both RPL ends, so in Idle the ports facing
       the RPL legitimately receive nothing.

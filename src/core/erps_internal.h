@@ -31,6 +31,8 @@
 struct erps_port {
     bool blocked;          /* PortState as decided by the state machine */
     bool hw_synced;        /* the platform accepted the last set_port_state() */
+    bool hw_open;          /* last state the hardware confirmed: forwarding */
+    bool unblock_held;     /* unblock not programmed yet: waits for the other port's block */
     bool ssf;              /* raw ETH_CI_SSF */
     bool sf;               /* SF declared by local defect logic (after hold-off) */
     erps_time_t holdoff_deadline;
@@ -101,7 +103,8 @@ struct erps {
     erps_time_t flush_ind_until; /* Event flush indication active until (§10.1.6: 10 ms) */
 
     /* debugging */
-    erps_trace_t *cur;     /* history entry being filled by the running row */
+    erps_trace_t *cur;     /* == &pend while a row is running, else NULL */
+    erps_trace_t pend;     /* entry being filled; stored in hist[] when the row completes */
     erps_trace_t hist[ERPS_HISTORY_MAX];
     uint32_t hist_next;    /* next slot to write */
     uint32_t hist_count;

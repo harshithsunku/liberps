@@ -69,11 +69,58 @@ static void sync_port(erps_t *e, erps_port_t p)
 {
     struct erps_port *pp = &e->port[p];
     unsigned mask = pp->blocked ? (ERPS_BLOCK_TRAFFIC | ERPS_BLOCK_RAPS) : 0u;
+    pp->unblock_held = false;
     int rc = e->ops.set_port_state(e->user, p, mask);
     pp->hw_synced = rc == 0;
+    if (rc == 0)
+        pp->hw_open = !pp->blocked;
     if (rc) {
         erps__platform_error(e, "set_port_state", rc, p);
         e->retry_deadline = erps__tadd(e->now, ERPS_PLATFORM_RETRY_US);
+    }
+}
+
+/* Loop protection when the hardware refuses a block: an unblock is programmed only while every
+ * wanted block is in the dataplane, otherwise it is held. Without this, a switch from one ring
+ * port to the other would open the second port although the first one never closed. */
+static void sync_or_hold(erps_t *e, erps_port_t p)
+{
+    struct erps_port *pp = &e->port[p];
+    if (!pp->blocked && !erps__blocks_confirmed(e)) {
+        if (!pp->unblock_held)
+            erps__log(e, ERPS_LOG_WARN, "port %d: unblock held until port %d is blocked in hardware",
+                      (int)p, (int)erps__other(p));
+        pp->unblock_held = true;
+        pp->hw_synced = false;
+        return;
+    }
+    sync_port(e, p);
+}
+
+/* Program held unblocks as soon as they are safe. The FDB flush of the row that asked for them
+ * has already run, so what was learned since then must go too. */
+static void release_held(erps_t *e)
+{
+    for (int p = 0; p < 2; p++) {
+        if (e->port[p].unblock_held && erps__blocks_confirmed(e)) {
+            sync_port(e, (erps_port_t)p);
+            erps__flush_request(e);
+        }
+    }
+}
+
+/* Retry what the platform refused: blocks first, then unblocks. */
+static void retry_ports(erps_t *e)
+{
+    for (int blocked = 1; blocked >= 0; blocked--) {
+        for (int p = 0; p < 2; p++) {
+            struct erps_port *pp = &e->port[p];
+            if (pp->hw_synced || pp->blocked != (blocked != 0))
+                continue;
+            sync_or_hold(e, (erps_port_t)p);
+            if (pp->hw_synced)
+                erps__flush_request(e); /* the port changed later than the row's own flush */
+        }
     }
 }
 
@@ -97,7 +144,7 @@ void erps__port_set(erps_t *e, erps_port_t p, bool blocked)
             erps__flush_clear_pairs(e);
         erps__log(e, ERPS_LOG_DEBUG, "port %d %s", (int)p, blocked ? "blocked" : "unblocked");
     }
-    sync_port(e, p);
+    sync_or_hold(e, p);
     if (changed) {
         erps_event_t ev = { .type = ERPS_EV_PORT_STATE };
         ev.u.port.port = p;
@@ -127,6 +174,8 @@ static void really_destroy(erps_t *e);
 
 static void leave(erps_t *e)
 {
+    if (e->running)
+        release_held(e);
     erps__flush_commit(e);
     if (--e->depth == 0 && e->destroy_pending)
         really_destroy(e); /* destroyed from a callback: release now that nothing uses it */
@@ -155,6 +204,9 @@ static void reset_runtime(erps_t *e)
     for (int p = 0; p < 2; p++) {
         struct erps_port *pp = &e->port[p];
         pp->sf = false;
+        if (pp->unblock_held)
+            pp->blocked = !pp->hw_open; /* still what the hardware last confirmed */
+        pp->unblock_held = false;
         pp->holdoff_deadline = ERPS_TIME_NEVER;
         pp->pair_valid = false;
         memset(pp->pair_node, 0, sizeof pp->pair_node); /* §10.1.10: (00:..:00, 0) */
@@ -180,6 +232,8 @@ erps_err_t erps_init_static(void *mem, size_t mem_len, const erps_config_t *cfg,
                             const erps_ops_t *ops, void *user, erps_t **out)
 {
     if (!mem || !cfg || !ops || !out)
+        return ERPS_E_INVAL;
+    if ((uintptr_t)mem % _Alignof(struct erps) != 0)
         return ERPS_E_INVAL;
     if (mem_len < sizeof(struct erps))
         return ERPS_E_NOMEM;
@@ -406,6 +460,12 @@ static erps_req_type_t raps_req_type(const erps_raps_msg_t *m)
     }
 }
 
+static void guard_expired(erps_t *e)
+{
+    e->guard_deadline = ERPS_TIME_NEVER;
+    erps__log(e, ERPS_LOG_DEBUG, "guard timer expired");
+}
+
 static erps_err_t rx_common(erps_t *e, erps_port_t p, const erps_rx_meta_t *meta,
                             const uint8_t *frame, size_t flen, const uint8_t *pdu, size_t plen)
 {
@@ -469,8 +529,11 @@ static erps_err_t rx_common(erps_t *e, erps_port_t p, const erps_rx_meta_t *meta
         return ERPS_OK;
     }
     if (e->guard_deadline != ERPS_TIME_NEVER) { /* §10.1.5 */
-        e->ctr.rx_guard++;
-        return ERPS_OK;
+        if (e->now < e->guard_deadline) {
+            e->ctr.rx_guard++;
+            return ERPS_OK;
+        }
+        guard_expired(e); /* due, but the host has not called erps_poll() yet */
     }
 
     erps_req_t req;
@@ -691,8 +754,7 @@ static bool fire_one_timer(erps_t *e)
         return true;
     }
     case 2: /* guard timer expires by itself (§10.1.5) */
-        e->guard_deadline = ERPS_TIME_NEVER;
-        erps__log(e, ERPS_LOG_DEBUG, "guard timer expired");
+        guard_expired(e);
         return true;
     case 3:
         e->wtr_deadline = ERPS_TIME_NEVER;
@@ -708,9 +770,7 @@ static bool fire_one_timer(erps_t *e)
         return true;
     case 5:
         e->retry_deadline = ERPS_TIME_NEVER;
-        for (int p = 0; p < 2; p++)
-            if (!e->port[p].hw_synced)
-                sync_port(e, (erps_port_t)p);
+        retry_ports(e);
         if (e->flush_retry) {
             e->flush_retry = false;
             erps__flush_request(e); /* committed when this poll completes */

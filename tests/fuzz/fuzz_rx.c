@@ -12,6 +12,7 @@
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
 struct harness {
+    const erps_t *e;
     bool port_blocked[2];
     bool port_desynced[2];
     int fail_set_port;
@@ -52,6 +53,12 @@ static int harness_set_port_state(void *user, erps_port_t port, unsigned mask)
         h->port_desynced[port] = true;
         return -1;
     }
+    /* Loop protection: never open a port while the block of the other one is not in hardware. */
+    erps_status_t st;
+    int other = port == ERPS_PORT0;
+    if (mask == 0 && h->port_desynced[other] && erps_get_status(h->e, &st) == ERPS_OK &&
+        st.port[other].blocked)
+        abort();
     h->port_blocked[port] = (mask != 0);
     h->port_desynced[port] = false;
     return 0;
@@ -102,15 +109,15 @@ static void assert_invariants(erps_t *e, struct harness *h)
     if (st.state < ERPS_STATE_INIT || st.state >= ERPS_STATE_COUNT)
         abort();
 
-    /* Port blocked flags equal what harness set_port_state recorded */
-    if (h->failures_injected == 0) {
-        if (st.port[0].blocked != h->port_blocked[0] ||
-            st.port[1].blocked != h->port_blocked[1])
+    /* The status tells the truth about the hardware, or says that it is not there yet. */
+    for (int p = 0; p < 2; p++) {
+        if (h->port_desynced[p] || st.port[p].hw_pending) {
+            if (!h->failures_injected)
+                abort();
+        } else if (st.port[p].blocked != h->port_blocked[p]) {
             abort();
-    } else {
-        if (!h->port_desynced[0] && st.port[0].blocked != h->port_blocked[0])
-            abort();
-        if (!h->port_desynced[1] && st.port[1].blocked != h->port_blocked[1])
+        }
+        if (st.running && h->port_desynced[p] && !st.port[p].hw_pending)
             abort();
     }
 
@@ -250,6 +257,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     if (erps_create(&cfg, &harness_ops, &h, &e) != ERPS_OK)
         return 0;
 
+    h.e = e;
     erps_time_t now = ERPS_SEC(100);
     erps_start(e, now);
     assert_invariants(e, &h);

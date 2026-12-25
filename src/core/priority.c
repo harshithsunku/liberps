@@ -213,12 +213,16 @@ erps_err_t erps__prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_
          * an owner in C or D without a local command is treated as having R-APS(MS/FS) on top
          * even if a lower message (e.g. a periodic R-APS(SF), row 49) was the last one signalled.
          * Otherwise row 44/30 would move the owner to Pending with no WTB running (no port
-         * blocked) and nothing would ever revert the ring (found by the chaos test). */
+         * blocked) and nothing would ever revert the ring (found by the chaos test).
+         * Conversely, in Pending an R-APS(MS) on top is history: it was the one that cancelled
+         * our own MS (row 36), any later MS or FS would have moved the node to C or D. Clear is
+         * the only way back to Idle for a non-revertive ring, so it is accepted there. */
         bool local_cmd = e->fs_active || e->ms_active;
-        bool owner_ok = erps__is_owner(e) && e->top.type != ERPS_REQ_RAPS_FS &&
-                        e->top.type != ERPS_REQ_RAPS_MS &&
-                        e->state != ERPS_STATE_FORCED_SWITCH &&
-                        e->state != ERPS_STATE_MANUAL_SWITCH;
+        bool raps_switch_on_top = e->top.type == ERPS_REQ_RAPS_FS ||
+                                  e->top.type == ERPS_REQ_RAPS_MS;
+        bool owner_ok = erps__is_owner(e) && e->state != ERPS_STATE_FORCED_SWITCH &&
+                        e->state != ERPS_STATE_MANUAL_SWITCH &&
+                        (e->state == ERPS_STATE_PENDING || !raps_switch_on_top);
         if (!local_cmd && !owner_ok) {
             reject(e, cmd, port, ERPS_REJECT_CLEAR_NOT_APPLICABLE, why);
             return ERPS_E_REJECTED;

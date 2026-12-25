@@ -6,7 +6,8 @@
 #   make CC=clang SAN=address,undefined test
 #   make check                gcc+clang x {plain, ASan+UBSan} x all tests (CI gate)
 #   make cov                  gcc --coverage, run tests, per-file line coverage of the core
-#   make e2e                  Linux: 4 erpsd on 4 bridges in a ring, in a netns (no root)
+#   make bench                cost of the receive, poll and switching paths
+#   make e2e                  Linux: erpsd on real bridges, in a netns (no root)
 #   make fuzz                 clang libFuzzer targets (FUZZ_SECONDS=60 per target)
 #   make install PREFIX=/usr/local
 #
@@ -144,6 +145,7 @@ test: all tests
 .PHONY: e2e
 e2e: all
 	ERPSD=$(CURDIR)/$(BUILD)/erpsd ERPSCTL=$(CURDIR)/$(BUILD)/erpsctl bash tests/linux/ring4.sh
+	ERPSD=$(CURDIR)/$(BUILD)/erpsd ERPSCTL=$(CURDIR)/$(BUILD)/erpsctl bash tests/linux/node.sh
 
 # ---- CI gate ----------------------------------------------------------------------------------
 CHECK_CCS  ?= gcc clang
@@ -160,6 +162,13 @@ cov:
 	@rm -rf build/gcc-cov
 	$(MAKE) --no-print-directory CC=gcc COV=1 test
 	@python3 -I tools/covsum.py build/gcc-cov src/core
+
+# ---- benchmark --------------------------------------------------------------------------------
+.PHONY: bench
+$(BUILD)/bench: $(BUILD)/obj/tests/bench/bench.o $(STATIC)
+	$(Q)$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+bench: $(BUILD)/bench
+	@$(BUILD)/bench
 
 # ---- fuzzing ----------------------------------------------------------------------------------
 FUZZ_SRC     := $(wildcard tests/fuzz/fuzz_*.c)
@@ -194,4 +203,4 @@ distclean:
 	rm -rf build fuzz-corpus
 
 help:
-	@sed -n '3,12p' Makefile
+	@sed -n '3,14p' Makefile

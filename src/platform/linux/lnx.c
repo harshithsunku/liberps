@@ -30,20 +30,42 @@ erps_time_t lnx_now(void)
     return (erps_time_t)ts.tv_sec * 1000000u + (erps_time_t)ts.tv_nsec / 1000u;
 }
 
-void lnx_log(lnx_t *l, erps_log_level_t level, const char *fmt, ...)
+__attribute__((format(printf, 3, 0))) static void log_write(lnx_t *l, erps_log_level_t level,
+                                                            const char *fmt, va_list ap)
 {
-    if (level > l->level)
-        return;
     erps_time_t now = lnx_now();
     FILE *out = l->log ? l->log : stderr;
     fprintf(out, "[%llu.%06llu] %-7s ", (unsigned long long)(now / 1000000u),
             (unsigned long long)(now % 1000000u), erps_log_level_str(level));
-    va_list ap;
-    va_start(ap, fmt);
     vfprintf(out, fmt, ap);
-    va_end(ap);
     fputc('\n', out);
     fflush(out);
+}
+
+/* Messages of the daemon itself. */
+void lnx_log(lnx_t *l, erps_log_level_t level, const char *fmt, ...)
+{
+    if (level > l->level)
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    log_write(l, level, fmt, ap);
+    va_end(ap);
+}
+
+/* Messages about a ring follow the level of that ring ("debug erps ring X level ..."). */
+__attribute__((format(printf, 3, 4))) static void ring_log(const lnx_inst_t *inst,
+                                                           erps_log_level_t level,
+                                                           const char *fmt, ...)
+{
+    const erps_config_t *c = erps_get_config(erps_mgr_find(erps_cli_mgr(inst->lnx->cli),
+                                                           inst->name));
+    if (level > (c ? c->log_level : inst->lnx->level))
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    log_write(inst->lnx, level, fmt, ap);
+    va_end(ap);
 }
 
 static int ep_ctl(lnx_t *l, int op, int fd, uint32_t events)
@@ -149,7 +171,7 @@ static int op_tx(void *user, erps_port_t port, const uint8_t *frame, size_t len)
          * behaves like a lossy wire: the frame is lost, which periodic retransmission covers.
          * Only other errors are platform faults. */
         if (errno == ENETDOWN || errno == ENXIO || errno == ENOBUFS || errno == ENODEV) {
-            lnx_log(inst->lnx, ERPS_LOG_DEBUG, "%s Tx port %d dropped: %s", inst->name,
+            ring_log(inst, ERPS_LOG_DEBUG, "%s Tx port %d dropped: %s", inst->name,
                     (int)port, strerror(errno));
             return 0;
         }
@@ -166,8 +188,17 @@ static int op_set_port(void *user, erps_port_t port, unsigned mask)
         return -EINVAL;
     if (inst->lnx->shutting_down && !inst->lnx->block_on_exit)
         return 0;
-    int rc = lnx_nl_vlan(inst->lnx, inst->port[port]->ifindex, &inst->extra,
-                         !(mask & ERPS_BLOCK_TRAFFIC));
+    int ifindex = inst->port[port]->ifindex;
+    bool block = mask & ERPS_BLOCK_TRAFFIC;
+    int rc = lnx_nl_vlan(inst->lnx, ifindex, &inst->extra, !block);
+    if (rc < 0 && block) {
+        /* An interface that is gone or no longer in a bridge forwards nothing: it is blocked.
+         * Reporting an error would keep the ring from advertising the failure. */
+        lnx_link_info_t link;
+        int lrc = lnx_nl_get_link(inst->lnx, ifindex, &link);
+        if (lrc == -ENODEV || (lrc == 0 && !link.master))
+            return 0;
+    }
     if (rc < 0)
         lnx_log(inst->lnx, ERPS_LOG_ERR, "%s VLAN state port %d: %s", inst->name, (int)port,
                 strerror(-rc));
@@ -189,38 +220,38 @@ static void op_notify(void *user, const erps_event_t *ev)
     lnx_t *l = inst->lnx;
     switch (ev->type) {
     case ERPS_EV_STATE_CHANGE:
-        lnx_log(l, ERPS_LOG_NOTICE, "%s state %s -> %s row %u request %s", inst->name,
+        ring_log(inst, ERPS_LOG_NOTICE, "%s state %s -> %s row %u request %s", inst->name,
                 erps_state_str(ev->u.state.from), erps_state_str(ev->u.state.to),
                 ev->u.state.row, erps_req_type_str(ev->u.state.req));
         break;
     case ERPS_EV_PORT_STATE:
         if (l->shutting_down && !l->block_on_exit)
-            lnx_log(l, ERPS_LOG_NOTICE, "%s port %d core state %s; VLAN membership unchanged",
+            ring_log(inst, ERPS_LOG_NOTICE, "%s port %d core state %s; VLAN membership unchanged",
                     inst->name, (int)ev->u.port.port,
                     ev->u.port.blocked ? "blocked" : "forwarding");
         else
-            lnx_log(l, ERPS_LOG_NOTICE, "%s port %d %s", inst->name,
+            ring_log(inst, ERPS_LOG_NOTICE, "%s port %d %s", inst->name,
                     (int)ev->u.port.port, ev->u.port.blocked ? "blocked" : "forwarding");
         break;
     case ERPS_EV_FLUSH:
-        lnx_log(l, ERPS_LOG_NOTICE, "%s FDB flush", inst->name);
+        ring_log(inst, ERPS_LOG_NOTICE, "%s FDB flush", inst->name);
         break;
     case ERPS_EV_FOP_PM:
     case ERPS_EV_FOP_TO:
-        lnx_log(l, ERPS_LOG_NOTICE, "%s %s %s port %d", inst->name,
+        ring_log(inst, ERPS_LOG_NOTICE, "%s %s %s port %d", inst->name,
                 erps_event_str(ev->type), ev->u.fop.raised ? "raised" : "cleared",
                 (int)ev->u.fop.port);
         break;
     case ERPS_EV_CMD_REJECTED:
-        lnx_log(l, ERPS_LOG_NOTICE, "%s command %s rejected: %s", inst->name,
+        ring_log(inst, ERPS_LOG_NOTICE, "%s command %s rejected: %s", inst->name,
                 erps_cmd_str(ev->u.reject.cmd), erps_reject_str(ev->u.reject.reason));
         break;
     case ERPS_EV_SF:
-        lnx_log(l, ERPS_LOG_NOTICE, "%s signal fail port %d %s", inst->name,
+        ring_log(inst, ERPS_LOG_NOTICE, "%s signal fail port %d %s", inst->name,
                 (int)ev->u.sf.port, ev->u.sf.sf ? "on" : "off");
         break;
     case ERPS_EV_PLATFORM_ERROR:
-        lnx_log(l, ERPS_LOG_NOTICE, "%s platform %s error %d port %d", inst->name,
+        ring_log(inst, ERPS_LOG_NOTICE, "%s platform %s error %d port %d", inst->name,
                 ev->u.platform.op, ev->u.platform.rc, (int)ev->u.platform.port);
         break;
     case ERPS_EV_COUNT:
@@ -230,8 +261,7 @@ static void op_notify(void *user, const erps_event_t *ev)
 
 static void op_log(void *user, erps_log_level_t level, const char *message)
 {
-    lnx_inst_t *inst = user;
-    lnx_log(inst->lnx, level, "%s %s", inst->name, message);
+    ring_log(user, level, "%s", message);
 }
 
 static void bind_error(char *err, size_t len, const char *what, int code)
@@ -269,8 +299,9 @@ static int cli_bind(void *ctx, erps_config_t *cfg, const erps_cli_ring_extra_t *
         bind_error(err, errlen, "bridge vlan_filtering=1 required", -rc);
         return -1;
     }
-    if (erps_cli_vlan_test(x, cfg->raps_vid)) {
-        snprintf(err, errlen, "R-APS VID %u must not be protected", cfg->raps_vid);
+    static const erps_cli_ring_extra_t no_vlans;
+    if (memcmp(x->vlans, no_vlans.vlans, sizeof x->vlans) == 0) {
+        snprintf(err, errlen, "protected-vlans is empty, so there is nothing to protect");
         return -1;
     }
     lnx_inst_t *inst = calloc(1, sizeof *inst);
@@ -295,7 +326,6 @@ static int cli_bind(void *ctx, erps_config_t *cfg, const erps_cli_ring_extra_t *
         memcpy(cfg->port[p].mac, links[p].mac, 6);
     }
     cfg->sw_raps_forwarding = true;
-    cfg->log_level = l->level;
     inst->initial_sf_pending = true;
     inst->next = l->instances;
     l->instances = inst;
@@ -593,6 +623,10 @@ static int create_control(lnx_t *l)
     l->ctl_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (l->ctl_fd < 0)
         return -1;
+    /* bind() creates the file with the mode of the socket, less the umask. Without this, other
+     * users could connect until the chmod() below. */
+    if (fchmod(l->ctl_fd, 0660) < 0)
+        return -1;
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof addr);
     addr.sun_family = AF_UNIX;
@@ -650,6 +684,9 @@ lnx_t *lnx_create(const lnx_opts_t *options)
         errno = ENOMEM;
         goto fail;
     }
+    char cmd[64];
+    snprintf(cmd, sizeof cmd, "debug erps level %s", erps_log_level_str(l->level));
+    (void)erps_cli_exec(l->cli, cmd, NULL, NULL);
     if (create_control(l) < 0)
         goto fail;
     return l;
@@ -727,6 +764,8 @@ int lnx_run(lnx_t *l)
                 }
             }
             sync_initial_sf(l);
+            if (l->links_stale)
+                lnx_nl_link_events(l);
             (void)erps_mgr_poll(erps_cli_mgr(l->cli), lnx_now());
             if (arm_timer(l) < 0) {
                 lnx_log(l, ERPS_LOG_ERR, "timer arm: %s", strerror(errno));

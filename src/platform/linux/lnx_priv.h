@@ -58,6 +58,7 @@ struct lnx {
     bool shutting_down;
     bool ctl_bound;
     bool saved_mask;
+    bool links_stale; /* the kernel dropped link events: read the state again */
     sigset_t old_mask;
     char ctl_path[108];
     erps_log_level_t level;

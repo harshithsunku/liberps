@@ -26,8 +26,11 @@ In return it calls you back:
 | `log(user, level, msg)` *(optional)* | diagnostics | your logger; the level is set per instance |
 
 **Return codes.** A callback returns 0 on success.
-- A failed `set_port_state` is retried every 100 ms. Until the block is confirmed, the instance holds back any new
-  R-APS information, because peers would unblock in response to it.
+- A failed `set_port_state` is retried every 100 ms, blocks first. While a block is not confirmed, the instance
+  opens no other port and sends no new R-APS information: either could close a loop. The status shows the port as
+  `hw_pending`.
+- Return 0 when asked to block a port that no longer exists. It forwards nothing, so it is blocked. An error would
+  keep the instance from telling its peers about the failure.
 - A failed `flush_fdb` is retried.
 - A failed `tx` is counted; periodic retransmission covers it.
 

@@ -81,12 +81,23 @@ A transmit on a ring port that is down (ENETDOWN, ENXIO, ENODEV) or momentarily 
 (ENOBUFS) counts as a frame lost on the wire, not as a platform error. R-APS is deliberately sent
 on both ports even when one has failed (G.8032 §10.1.3).
 
+A ring port that is deleted, or taken out of its bridge, counts as blocked: it forwards nothing. A
+deleted port is also a signal fail. An interface created later under the same name is a new one:
+disable and re-enable the ring to use it.
+
+Under heavy load the kernel can drop link events. The daemon then logs `lost link events` and reads
+the state of every ring port again.
+
+`-l` sets the log level of the daemon and of new rings. `debug erps ring R1 level debug` changes one
+ring while it runs. If `show erps` reports R-APS frames that "belong to no ring here", compare
+`raps-vid` and `ring-id` on both sides of that link.
+
 FDB flushes are issued per ring port and protected VID. With thousands of protected VLANs a
 flush costs that many netlink requests.
 
-## End-to-end test
+## End-to-end tests
 
-`tests/linux/ring4.sh` needs no root. It re-executes itself in a user, network and mount
+`make e2e` runs both. `tests/linux/ring4.sh` needs no root. It re-executes itself in a user, network and mount
 namespace (`unshare -Urnm`) and remounts sysfs. It then builds four VLAN-filtering bridges joined
 by veth pairs into a ring, and runs one `erpsd` per bridge (D is the RPL owner, A the RPL
 neighbour). It checks, in order:
@@ -96,6 +107,9 @@ neighbour). It checks, in order:
 3. A link failure leads to Protection with the RPL opened.
 4. Recovery leads, after WTR, back to Idle.
 5. No platform error occurred on any node.
+
+`tests/linux/node.sh` runs one daemon and plays its neighbour. It covers log levels at run time, VLAN
+tags, link events that the kernel drops, and a ring interface that disappears.
 
 The kernel must allow unprivileged user namespaces, and the host must have `ip`, `bridge` and
 Python 3.

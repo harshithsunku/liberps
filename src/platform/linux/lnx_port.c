@@ -119,6 +119,19 @@ int lnx_port_tx(lnx_port_t *p, const uint8_t *frame, size_t len)
     return 0;
 }
 
+/* The kernel takes the outermost VLAN tag out of the frame and reports it separately. Put it back,
+ * also in front of another tag: the outermost tag says to which VLAN the frame belongs. The buffer
+ * needs room for 4 more octets; returns the new length. */
+static size_t restore_vlan_tag(uint8_t *frame, size_t len, uint16_t tpid, uint16_t tci)
+{
+    memmove(frame + 16, frame + 12, len - 12);
+    frame[12] = (uint8_t)(tpid >> 8);
+    frame[13] = (uint8_t)tpid;
+    frame[14] = (uint8_t)(tci >> 8);
+    frame[15] = (uint8_t)tci;
+    return len + 4;
+}
+
 void lnx_port_read(lnx_t *l, lnx_port_t *p)
 {
     for (unsigned count = 0; count < 64; count++) {
@@ -143,8 +156,9 @@ void lnx_port_read(lnx_t *l, lnx_port_t *p)
                 count--;
                 continue;
             }
-            lnx_log(l, ERPS_LOG_ERR, "packet receive ifindex %d: %s", p->ifindex,
-                    strerror(errno));
+            /* "Network is down" is reported once when the link fails, which is handled there. */
+            lnx_log(l, errno == ENETDOWN ? ERPS_LOG_DEBUG : ERPS_LOG_ERR,
+                    "packet receive ifindex %d: %s", p->ifindex, strerror(errno));
             return;
         }
         if ((msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC)) || n < 14 ||
@@ -157,19 +171,12 @@ void lnx_port_read(lnx_t *l, lnx_port_t *p)
                 continue;
             struct tpacket_auxdata aux;
             memcpy(&aux, CMSG_DATA(c), sizeof aux);
-            if (!(aux.tp_status & TP_STATUS_VLAN_VALID))
-                break;
-            uint16_t current = (uint16_t)(((unsigned)frame[12] << 8) | frame[13]);
-            if (current == ETH_P_8021Q || current == ETH_P_8021AD)
-                break;
-            uint16_t tpid = (aux.tp_status & TP_STATUS_VLAN_TPID_VALID) ? aux.tp_vlan_tpid
-                                                                       : ETH_P_8021Q;
-            memmove(frame + 16, frame + 12, len - 12);
-            frame[12] = (uint8_t)(tpid >> 8);
-            frame[13] = (uint8_t)tpid;
-            frame[14] = (uint8_t)(aux.tp_vlan_tci >> 8);
-            frame[15] = (uint8_t)aux.tp_vlan_tci;
-            len += 4;
+            if (aux.tp_status & TP_STATUS_VLAN_VALID)
+                len = restore_vlan_tag(frame, len,
+                                       (aux.tp_status & TP_STATUS_VLAN_TPID_VALID)
+                                           ? aux.tp_vlan_tpid
+                                           : ETH_P_8021Q,
+                                       aux.tp_vlan_tci);
             break;
         }
         (void)erps_mgr_rx_frame(erps_cli_mgr(l->cli), (uint32_t)p->ifindex, frame, len,
