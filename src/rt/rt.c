@@ -546,14 +546,15 @@ static uint32_t size_or(uint32_t wanted, uint32_t standard, uint32_t max)
 static erps_err_t open_events(erps_rt_t *rt)
 {
     ERPS_PORT_EVENT_T *const all[] = { &rt->started, &rt->handover, &rt->wake };
-    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) {
-        if (ERPS_PORT_EVENT_INIT(all[i]) == 0)
-            continue;
-        while (i--)
-            ERPS_PORT_EVENT_DESTROY(all[i]);
-        return ERPS_E_PLATFORM;
-    }
-    return ERPS_OK;
+    const size_t count = sizeof all / sizeof all[0];
+    size_t ready = 0;
+    while (ready < count && ERPS_PORT_EVENT_INIT(all[ready]) == 0)
+        ready++;
+    if (ready == count)
+        return ERPS_OK;
+    while (ready > 0)
+        ERPS_PORT_EVENT_DESTROY(all[--ready]);
+    return ERPS_E_PLATFORM;
 }
 
 static void free_all(erps_rt_t *rt)

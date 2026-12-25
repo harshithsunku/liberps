@@ -2,6 +2,12 @@
 
 What a user notices, newest first. Before 1.0 a new minor version may change the ABI.
 
+## Not released yet
+
+**Fixed**
+
+- `erps-sim`: with a umask of 0, every user of the computer could write to a capture file.
+
 ## 0.2.0
 
 The first release. Version 0.1 was a protocol core with a simulator; you had to write threads, timers and queues around it.

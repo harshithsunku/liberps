@@ -10,9 +10,11 @@
 #include "erps/erps_sim.h"
 #include "erps/erps_pdu.h"
 
+#include <fcntl.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define SIM_MAX_FRAME 128
 
@@ -207,9 +209,14 @@ static void put32(FILE *f, uint32_t v)
 int erps_sim_pcap_open(erps_sim_t *s, const char *path)
 {
     erps_sim_pcap_close(s);
-    s->pcap = fopen(path, "wb");
-    if (!s->pcap)
+    const int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644); /* fopen() would take 0666 */
+    if (fd < 0)
         return -1;
+    s->pcap = fdopen(fd, "wb");
+    if (!s->pcap) {
+        (void)close(fd);
+        return -1;
+    }
     put32(s->pcap, 0xa1b2c3d4u);
     uint16_t v[2] = { 2, 4 };
     fwrite(v, 2, 2, s->pcap);

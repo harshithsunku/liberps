@@ -221,4 +221,48 @@ TEST(lnx_nl_no_answer)
     add_result(0, NLM_F_ACK);
     CHECK_EQ(ask(NL_ACK), -EPROTO);
 }
+/* Each run of VLANs without a gap is one request with its first and last one. */
+TEST(lnx_nl_vlan_runs)
+{
+    static const uint16_t wanted[][2] = { { 1, 1 }, { 3, 5 }, { 7, 7 }, { 4092, 4094 } };
+    enum { RUNS = sizeof wanted / sizeof wanted[0] };
+    erps_vlans_t vlans;
+    memset(&vlans, 0, sizeof vlans);
+    begin();
+    CHECK_EQ(lnx_nl_vlan(&t.l, 7, &vlans, true), 0); /* none: no request */
+    for (unsigned i = 0; i < RUNS; i++) {
+        for (unsigned v = wanted[i][0]; v <= wanted[i][1]; v++)
+            erps_vlans_add(&vlans, v);
+        add_result(0, NLM_F_ACK);
+        ((struct nlmsghdr *)t.answer)->nlmsg_seq = SEQ + i;
+        send_answer();
+    }
+    CHECK_EQ(lnx_nl_vlan(&t.l, 7, &vlans, true), 0);
+    for (unsigned i = 0; i < RUNS; i++) {
+        union {
+            struct nlmsghdr h;
+            uint8_t octets[128];
+        } got;
+        const ssize_t n = recv(t.kernel, &got, sizeof got, MSG_DONTWAIT);
+        REQUIRE(n >= (ssize_t)NLMSG_LENGTH(sizeof(struct ifinfomsg)));
+        CHECK_EQ(got.h.nlmsg_type, RTM_SETLINK);
+        const struct rtattr *nest = (const struct rtattr *)(got.octets +
+                                                            NLMSG_SPACE(sizeof(struct ifinfomsg)));
+        uint16_t seen[2] = { 0, 0 };
+        for (size_t at = RTA_LENGTH(0); at < nest->rta_len;
+             at += RTA_SPACE(sizeof(struct bridge_vlan_info))) {
+            struct bridge_vlan_info v;
+            memcpy(&v, (const uint8_t *)nest + at + RTA_LENGTH(0), sizeof v);
+            if (!seen[0])
+                seen[0] = v.vid;
+            seen[1] = v.vid;
+        }
+        CHECK_EQ(seen[0], wanted[i][0]);
+        CHECK_EQ(seen[1], wanted[i][1]);
+    }
+    CHECK(recv(t.kernel, t.answer, sizeof t.answer, MSG_DONTWAIT) < 0);
+    lnx_nl_close(&t.l);
+    close(t.kernel);
+}
+
 #endif

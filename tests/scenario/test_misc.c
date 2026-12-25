@@ -2,6 +2,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "simutil.h"
 
+#include <sys/stat.h>
+#include <unistd.h>
+
 /*
  * Miscellaneous scenario tests:
  * 14. Two-node ring
@@ -11,6 +14,7 @@
  * 18. Guard timer race (App. IV.2)
  * 19. Long-running stability (1 hour virtual time)
  * 20. Hold-off timer filtering
+ * 21. Capture file
  */
 
 /* 14. Two-node ring: init, link failure on each link, recovery */
@@ -340,4 +344,34 @@ TEST(flickering_links_need_one_repetition)
         CHECK_NO_LOOPS(s);
         erps_sim_destroy(s);
     }
+}
+
+/* 21. A capture file belongs to the user who has asked for it, whatever the umask is */
+TEST(misc_capture_file_mode)
+{
+    char path[] = "/tmp/erps-capture-XXXXXX";
+    const int fd = mkstemp(path);
+    REQUIRE(fd >= 0);
+    close(fd);
+    REQUIRE(unlink(path) == 0);
+
+    erps_sim_cfg_t c;
+    erps_sim_cfg_init(&c);
+    c.nodes = 2;
+    c.owner = 1;
+    erps_sim_t *s = erps_sim_create(&c);
+    REQUIRE(s != NULL);
+    const mode_t old = umask(0);
+    CHECK_EQ(erps_sim_pcap_open(s, path), 0);
+    (void)umask(old);
+    REQUIRE(erps_sim_start(s) == ERPS_OK);
+    erps_sim_run_for(s, ERPS_SEC(1));
+    erps_sim_pcap_close(s);
+    struct stat st;
+    CHECK_EQ(stat(path, &st), 0);
+    CHECK_EQ(st.st_mode & 0777, 0644);
+    CHECK(st.st_size > 24); /* more than the file header */
+    CHECK(erps_sim_pcap_open(s, "/nonexistent/file") != 0);
+    (void)unlink(path);
+    erps_sim_destroy(s);
 }
