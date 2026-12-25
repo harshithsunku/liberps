@@ -282,7 +282,7 @@ void erpsi_rt_cc_check(erps_rt_t *rt, erps_time_t looked)
     }
 }
 
-static void send(erps_rt_t *rt, struct rt_cc *s)
+static void send_ccm(erps_rt_t *rt, struct rt_cc *s)
 {
     erps_time_t begin = erpsi_rt_now(rt);
     if (rt->p.tx(rt->ctx, s->cfg.port, s->tx.frame, s->tx.len) == 0)
@@ -307,7 +307,7 @@ void erpsi_rt_cc_event(erps_rt_t *rt, struct rt_cc *s, unsigned state)
     if (!s->hardware) {
         ERPS_PORT_MUTEX_LOCK(&rt->lock);
         const struct erps_ccm wrong = s->mep.last_wrong;
-        int pcp = s->mep.last_wrong_pcp;
+        int pcp = (int)s->mep.last_wrong_pcp; /* -1: none */
         ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
         if (state & ~s->state & RT_CC_WRONG)
             log_wrong(rt, s, state & ~s->state & RT_CC_WRONG, &wrong, pcp);
@@ -329,7 +329,7 @@ void erpsi_rt_cc_run(erps_rt_t *rt, erps_time_t looked)
         erps_time_t t = ERPS_TIME_NEVER;
         if (!s->hardware) {
             if (erpsi_ccm_tx_due(&s->tx, rt->now))
-                send(rt, s);
+                send_ccm(rt, s);
             t = receive_timer(rt, s); /* a CCM can only set one that is later than our next CCM */
             t = s->tx.at < t ? s->tx.at : t;
         } else if ((s->state & (ERPS_CC_PENDING | ERPS_CC_LOC)) == ERPS_CC_PENDING) {

@@ -23,7 +23,7 @@
 
 #define TRAILER "\x1e"
 #define MAX_CLIENTS 64u
-#define MAX_LINE 2048u
+#define MAX_REQUEST 2048u
 #define PAUSE_READING (64u * 1024u)  /* more output than this is waiting: no further commands */
 #define MONITOR_MAX (256u * 1024u)   /* for messages: what is more is lost, but counted */
 
@@ -31,7 +31,7 @@ struct client {
     struct client *next;
     struct rt_ctl *ctl;
     int fd;
-    char in[2u * MAX_LINE];
+    char in[2u * MAX_REQUEST];
     size_t in_len;
     bool skip_line;   /* too long: ignore the rest of it */
     bool read_closed; /* the client sends nothing more */
@@ -101,7 +101,7 @@ static void append_result(struct client *cl, erps_err_t rc)
 }
 
 /* Send as much as the socket takes. */
-static void flush(struct client *cl)
+static void send_kept(struct client *cl)
 {
     while (!cl->broken && waiting(cl)) {
         ssize_t n = send(cl->fd, cl->out + cl->out_off, waiting(cl), MSG_DONTWAIT | MSG_NOSIGNAL);
@@ -147,7 +147,7 @@ static void on_message(void *ctx, const erps_log_record_t *rec)
                              (unsigned long long)(rec->time % 1000000u), erps_log_level_str(rec->level),
                              erps_cat_str(rec->category), rec->ring, rec->text);
     append_text(cl, line);
-    flush(cl);
+    send_kept(cl);
     watch(cl);
 }
 
@@ -201,7 +201,7 @@ static void run_lines(struct client *cl)
         char *line = cl->in + done;
         *end = '\0';
         done = (size_t)(end - cl->in) + 1u;
-        if (cl->skip_line || end - line >= (ptrdiff_t)MAX_LINE) {
+        if (cl->skip_line || end - line >= (ptrdiff_t)MAX_REQUEST) {
             append_text(cl, "% line too long\n");
             append_result(cl, ERPS_E_INVAL);
             cl->skip_line = false;
@@ -218,7 +218,7 @@ static void run_lines(struct client *cl)
 }
 
 /* Read once. Returns false when there is nothing more to read now. */
-static bool receive(struct client *cl)
+static bool read_socket(struct client *cl)
 {
     if (cl->in_len == sizeof cl->in)
         return false;
@@ -268,17 +268,17 @@ static void client_event(void *ctx, int fd, unsigned events)
     (void)fd;
     if (events & ERPS_FD_ERROR) {
         finish_lines(cl);
-        for (unsigned i = 0; i < 1024u && receive(cl); i++)
+        for (unsigned i = 0; i < 1024u && read_socket(cl); i++)
             finish_lines(cl);
         client_close(cl);
         return;
     }
-    flush(cl);
+    send_kept(cl);
     if ((events & ERPS_FD_READ) && waiting(cl) < PAUSE_READING)
-        (void)receive(cl);
+        (void)read_socket(cl);
     do {
         run_lines(cl); /* also those that had to wait for the output to go */
-        flush(cl);
+        send_kept(cl);
     } while (!cl->broken && waiting(cl) < PAUSE_READING && has_line(cl));
     if (cl->broken || (cl->read_closed && !cl->monitoring && !waiting(cl)))
         client_close(cl);
@@ -404,7 +404,7 @@ void erpsi_rt_ctl_close(erps_rt_t *rt)
     if (!ctl)
         return;
     while (ctl->clients)
-        client_close(ctl->clients);
+        client_close(ctl->clients); // NOLINT(clang-analyzer-unix.Malloc): it takes the client out of the list
     if (ctl->fd >= 0) {
         (void)erps_rt_fd_del(rt, ctl->fd);
         (void)close(ctl->fd);

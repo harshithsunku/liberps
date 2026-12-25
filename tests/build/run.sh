@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# The ways to get the library into another project, each with a small program outside of this directory:
+# the single file, CMake as a subdirectory and as an installed package, and pkg-config.
+# usage: run.sh <directory that "make DESTDIR=... PREFIX=/usr/local install" has filled>
+set -euo pipefail
+installed=$1
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+cp "$repo/tests/build/user.c" "$tmp/"
+cd "$tmp"
+failures=0
+part() { # <name> <function...>: report and count
+    local name=$1
+    shift
+    if (set -e; "$@") >"$tmp/log" 2>&1; then echo "PASS: $name"; else
+        echo "FAIL: $name"
+        cat "$tmp/log"
+        failures=$((failures + 1))
+    fi
+}
+
+single_file() { # <compiler...>: no flags but warnings
+    "$@" -Wall -Wextra -Werror -DONEFILE -Ione -o single one/liberps.c user.c -pthread
+    ./single
+}
+python3 "$repo/tools/amalgamate.py" one
+for cc in gcc clang "g++ -x c++" "clang++ -x c++"; do
+    if command -v "${cc%% *}" >/dev/null; then
+        read -ra words <<<"$cc"
+        part "single file with $cc" single_file "${words[@]}"
+    fi
+done
+printf '#define ERPS_NAME_MAX 24\n#define ERPS_PORT_LOG_KEEP 100\n' >one/mine.h
+part "single file with a porting header of the user" single_file "${CC:-cc}" '-DERPS_PORT_HEADER="mine.h"'
+
+package() { # pkg-config with the installed files
+    export PKG_CONFIG_PATH=$installed/usr/local/lib/pkgconfig PKG_CONFIG_SYSROOT_DIR=$installed
+    read -ra flags <<<"$(pkg-config --cflags --libs erps)"
+    "${CC:-cc}" -o package user.c "${flags[@]}"
+    LD_LIBRARY_PATH=$installed/usr/local/lib ./package
+}
+if command -v pkg-config >/dev/null; then part "pkg-config" package; else echo "SKIP: pkg-config: not installed"; fi
+
+project() { # <directory> <line that finds the library>
+    mkdir -p "$1"
+    cp user.c "$1/"
+    cat >"$1/CMakeLists.txt" <<END
+cmake_minimum_required(VERSION 3.16)
+project(user C)
+$2
+add_executable(user user.c)
+target_link_libraries(user PRIVATE erps::erps)
+END
+}
+cmake_build() { # <source> <build> <arguments...>
+    local src=$1 build=$2
+    shift 2
+    cmake -S "$src" -B "$build" "$@"
+    cmake --build "$build" -j"$(nproc)"
+}
+subdirectory() {
+    project sub "add_subdirectory($repo liberps)"
+    cmake_build sub sub/build
+    ./sub/build/user
+}
+find_package() { # <ON or OFF: shared>
+    project "find-$1" "find_package(erps $version REQUIRED)"
+    cmake_build "$repo" "lib-$1" -DBUILD_SHARED_LIBS="$1" -DCMAKE_INSTALL_PREFIX="$tmp/prefix-$1" \
+        -DCMAKE_C_FLAGS="-Wall -Wextra -Werror"
+    cmake --install "lib-$1"
+    cmake_build "find-$1" "find-$1/build" -DCMAKE_PREFIX_PATH="$tmp/prefix-$1"
+    "./find-$1/build/user"
+    "$tmp/prefix-$1/sbin/erpsd" --help
+    if [[ $1 == ON ]]; then test -e "$tmp/prefix-ON/lib/liberps.so"; fi
+}
+own_header() {
+    if cmake -S sub -B sub/build2 -DERPS_PORT_HEADER=nosuch.h; then return 1; fi
+    cmake_build sub sub/build3 -DERPS_PORT_HEADER=one/mine.h
+    ./sub/build3/user
+}
+if command -v cmake >/dev/null; then
+    version=$(sed -nE 's/^#define ERPS_VERSION_(MAJOR|MINOR) *//p' "$repo/include/erps/erps.h" | paste -sd.)
+    part "CMake: add_subdirectory" subdirectory
+    part "CMake: a porting header of the user" own_header
+    part "CMake: find_package" find_package OFF
+    part "CMake: find_package, shared library" find_package ON
+else
+    echo "SKIP: CMake: not installed"
+fi
+
+((failures == 0)) || { echo "FAIL: use in other projects ($failures)"; exit 1; }
+echo "PASS: use in other projects"

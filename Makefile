@@ -12,6 +12,9 @@
 #   make bench                cost of the receive, poll and switching paths
 #   make e2e                  Linux: erpsd on real bridges, in a netns (no root)
 #   make lab-check            rings of erps-node processes: cut links, kill nodes, lose CCM (no root)
+#   make check-examples       the programs in examples/
+#   make amalgamation         the library as liberps.c and liberps.h, in build/amalgamation
+#   make check-use            the library in other projects: single file, CMake, pkg-config
 #   make fuzz                 clang libFuzzer targets (FUZZ_SECONDS=60 per target)
 #   make install PREFIX=/usr/local
 #
@@ -21,6 +24,7 @@ CC        ?= cc
 SAN       ?=
 COV       ?= 0
 CXXLIB    ?=
+ONEFILE   ?= 0
 OPT       ?= -O2 -g
 PREFIX    ?= /usr/local
 WERROR    ?= 1
@@ -36,7 +40,7 @@ endif
 
 comma := ,
 CCNAME    := $(notdir $(firstword $(CC)))
-BUILD     ?= build/$(CCNAME)$(if $(SAN),-$(subst $(comma),-,$(SAN)))$(if $(filter 1,$(COV)),-cov)$(if $(CXXLIB),-lib-$(notdir $(CXXLIB)))
+BUILD     ?= build/$(CCNAME)$(if $(SAN),-$(subst $(comma),-,$(SAN)))$(if $(filter 1,$(COV)),-cov)$(if $(CXXLIB),-lib-$(notdir $(CXXLIB)))$(if $(filter 1,$(ONEFILE)),-onefile)
 
 WARN      := -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wstrict-prototypes \
              -Wmissing-prototypes -Wold-style-definition -Wcast-qual -Wpointer-arith \
@@ -80,7 +84,9 @@ LINUX_SRC := $(wildcard src/platform/linux/*.c)
 NODE_SRC  := $(wildcard src/platform/node/*.c)
 
 LIB_SRC   := $(CORE_SRC) $(CC_SRC) $(RT_SRC)
-LIB_OBJ   := $(LIB_SRC:%.c=$(BUILD)/obj/%.o)
+# ONEFILE=1: compile liberps.c, made of all of them, as "make amalgamation" gives it to a NOS
+AMALG     := $(BUILD)/amalgamation/liberps.c
+LIB_OBJ   := $(if $(filter 1,$(ONEFILE)),$(BUILD)/obj/liberps.o,$(LIB_SRC:%.c=$(BUILD)/obj/%.o))
 SIM_OBJ   := $(SIM_SRC:%.c=$(BUILD)/obj/%.o)
 LINUX_OBJ := $(LINUX_SRC:%.c=$(BUILD)/obj/%.o)
 NODE_OBJ  := $(NODE_SRC:%.c=$(BUILD)/obj/%.o)
@@ -103,13 +109,27 @@ TESTS     := $(if $(UNIT_SRC),$(BUILD)/test-unit) $(if $(SCEN_SRC),$(BUILD)/test
              $(if $(CHAOS_SRC),$(BUILD)/test-chaos) $(BUILD)/test-port
 
 .PHONY: all lib apps tests test check tsan check-cxx check-cross cross-tests cov fuzz install clean distclean help examples
-EXAMPLES  := $(patsubst examples/%.c,$(BUILD)/%,$(wildcard examples/*.c))
+# examples/nos: how a NOS uses the library. The C++ program is left out if there is no C++ compiler.
+NOS_CXX   := $(shell command -v $(patsubst %cc,%c++,$(patsubst %gcc,%g++,$(patsubst %clang,%clang++,$(firstword $(CC))))) 2>/dev/null)
+NOS_OBJ   := $(patsubst %,$(BUILD)/obj/examples/nos/%.o,mock_sdk nos_platform demo)
+NOS_EXAMPLES := $(patsubst %,$(BUILD)/%,nos_thread nos_eventloop nos_process nos_selftest $(if $(NOS_CXX),nos_cpp))
+EXAMPLES  := $(patsubst examples/%.c,$(BUILD)/%,$(wildcard examples/*.c)) $(NOS_EXAMPLES)
 
 all: lib apps examples
 examples: $(EXAMPLES)
 
 $(BUILD)/%: $(BUILD)/obj/examples/%.o $(STATIC)
 	$(Q)$(LINK) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+$(BUILD)/nos_%: $(BUILD)/obj/examples/nos/nos_%.o $(NOS_OBJ) $(STATIC)
+	$(Q)$(LINK) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+$(BUILD)/nos_cpp: $(BUILD)/obj/examples/nos/nos_cpp.o $(NOS_OBJ) $(STATIC)
+	$(Q)$(NOS_CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+$(BUILD)/obj/examples/nos/nos_cpp.o: examples/nos/nos_cpp.cpp
+	@mkdir -p $(dir $@)
+	@$(if $(Q),echo "  CXX     $<")
+	$(Q)$(NOS_CXX) $(CPPFLAGS) -std=c++17 $(filter-out -std=% -Wstrict-prototypes -Wmissing-prototypes \
+	  -Wold-style-definition,$(CFLAGS)) -MMD -MP -c $< -o $@
 
 lib: $(STATIC) $(SHARED)
 apps: $(APPS)
@@ -118,7 +138,16 @@ tests: $(TESTS)
 # ---- compile ----------------------------------------------------------------------------------
 $(BUILD)/obj/src/%.o: CPPFLAGS += -DERPS_BUILDING
 $(LIB_OBJ): CFLAGS += $(CORE_FLAGS)
-$(LIB_OBJ): $(BUILD)/obj/%.o: %.c
+$(AMALG): tools/amalgamate.py $(LIB_SRC) $(wildcard include/erps/*.h src/*/*.h)
+	python3 $< $(dir $@)
+	@touch $@
+$(BUILD)/obj/liberps.o: $(AMALG)
+	@mkdir -p $(dir $@)
+	$(Q)$(filter-out -Wshadow,$(COMPILE_LIB)) -MMD -MP -c $< -o $@
+.PHONY: amalgamation
+amalgamation:
+	python3 tools/amalgamate.py build/amalgamation
+$(LIB_SRC:%.c=$(BUILD)/obj/%.o): $(BUILD)/obj/%.o: %.c
 	@mkdir -p $(dir $@)
 	@$(if $(Q),echo "  $(if $(CXXLIB),CXX,CC )     $<")
 	$(Q)$(COMPILE_LIB) -MMD -MP -c $< -o $@
@@ -206,6 +235,18 @@ $(E2E_JOBS): e2e-%: all
 	ERPSD=$(CURDIR)/$(BUILD)/erpsd ERPSCTL=$(CURDIR)/$(BUILD)/erpsctl bash tests/linux/$*.sh
 
 # Rings of real processes (erps-node) with a simulated switch chip: tools/erps-lab
+.PHONY: check-examples
+check-examples: all
+	bash tests/examples/run.sh $(BUILD)
+
+.PHONY: check-use check-onefile
+check-use:
+	rm -rf $(BUILD)/installed
+	@$(MAKE) --no-print-directory DESTDIR=$(CURDIR)/$(BUILD)/installed PREFIX=/usr/local install >/dev/null
+	bash tests/build/run.sh $(CURDIR)/$(BUILD)/installed
+check-onefile:
+	@$(MAKE) --no-print-directory ONEFILE=1 test
+
 .PHONY: lab-check
 lab-check: $(BUILD)/erps-node
 	python3 tests/lab/test_lab.py $< $(LAB)
@@ -325,4 +366,4 @@ distclean:
 	rm -rf build fuzz-corpus
 
 help:
-	@sed -n '3,17p' Makefile
+	@sed -n '3,20p' Makefile

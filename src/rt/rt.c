@@ -45,10 +45,10 @@ static void run_here(erps_rt_t *rt, void (*fn)(erps_rt_t *, void *), void *arg)
     rt->busy = false;
 }
 
-/* Is this the ERPS thread? If so it stays that until leave(): a thread that has just been created to run the
+/* Is this the ERPS thread? If so it stays that until go_out(): a thread that has just been created to run the
  * runtime waits while the thread that has created it configures a ring. Any other thread is a visitor until
- * leave(): erps_rt_destroy() waits for it. */
-static bool enter(erps_rt_t *rt)
+ * go_out(): erps_rt_destroy() waits for it. */
+static bool come_in(erps_rt_t *rt)
 {
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     bool own = ERPS_PORT_THREAD_SAME(rt->in.owner, ERPS_PORT_THREAD_SELF());
@@ -58,7 +58,7 @@ static bool enter(erps_rt_t *rt)
     return own;
 }
 
-static void leave(erps_rt_t *rt, bool own)
+static void go_out(erps_rt_t *rt, bool own)
 {
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     rt->in.own_calls -= own;
@@ -92,9 +92,9 @@ static erps_err_t take_over(erps_rt_t *rt, bool serve)
 /* Called from inside a platform function or a function of erps_rt_fd_add()? */
 static bool nested(erps_rt_t *rt)
 {
-    bool own = enter(rt);
+    bool own = come_in(rt);
     bool inside = own && (rt->busy || rt->polling);
-    leave(rt, own);
+    go_out(rt, own);
     return inside;
 }
 
@@ -146,9 +146,9 @@ static erps_err_t call_there(erps_rt_t *rt, void (*fn)(erps_rt_t *, void *), voi
 
 static erps_err_t call(erps_rt_t *rt, void (*fn)(erps_rt_t *, void *), void *arg, bool reads)
 {
-    bool own = enter(rt);
+    bool own = come_in(rt);
     erps_err_t rc = own ? call_here(rt, fn, arg, reads) : call_there(rt, fn, arg);
-    leave(rt, own);
+    go_out(rt, own);
     return rc;
 }
 

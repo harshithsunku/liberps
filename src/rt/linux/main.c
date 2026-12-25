@@ -7,6 +7,7 @@
 
 #if ERPS_PORT_LINUX_LOOP
 #include <errno.h>
+#include <getopt.h>
 #include <signal.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -21,18 +22,23 @@
 struct options {
     const char *program, *config, *socket, *level;
     bool keep_ports;
+    char *self_test;
 };
 
 static void usage(FILE *out, const char *program)
 {
-    fprintf(out,
-            "usage: %s [-c config] [-s socket] [-l level] [-n] [-h]\n"
-            "  -c FILE   commands to run before serving requests\n"
-            "  -s PATH   control socket (default " DEFAULT_SOCKET ")\n"
-            "  -l LEVEL  error|warning|notice|info|debug|trace\n"
-            "  -n        leave the ring ports as they are on exit, whatever shutdown-action says\n"
-            "  -h        show this help\n",
-            program);
+    fprintf(
+        out,
+        "usage: %s [option]...\n"
+        "  -c, --config FILE    commands to run before serving requests\n"
+        "  -s, --socket PATH    control socket (default " DEFAULT_SOCKET ")\n"
+        "  -l, --level LEVEL    error|warning|notice|info|debug|trace\n"
+        "  -n, --keep-ports     leave the ring ports as they are on exit, whatever shutdown-action says\n"
+        "  -t, --self-test PORT0,PORT1[,RAPS-VLAN[,VLAN[,INTERVAL]]]\n"
+        "                       test this switch, then end: the two ports are connected with one cable, the\n"
+        "                       VLANs (default 100 and 10) are not in use; CCM interval (default 10ms)\n"
+        "  -h, --help           show this help\n",
+        program);
 }
 
 /* The whole file as text; free() it. NULL: see errno. */
@@ -43,7 +49,7 @@ static char *read_file(const char *path)
         return NULL;
     size_t cap = 4096, len = 0, n;
     char *text = (char *)malloc(cap);
-    while (text && (n = fread(text + len, 1, cap - len - 1u, f)) > 0) {
+    while (text && !feof(f) && !ferror(f) && (n = fread(text + len, 1, cap - len - 1u, f)) > 0) {
         len += n;
         if (len + 1u < cap)
             continue;
@@ -67,7 +73,7 @@ static char *read_file(const char *path)
         error = EINVAL;
     }
     if (text)
-        text[len] = '\0';
+        text[len] = '\0'; // NOLINT(clang-analyzer-security.ArrayBound): len + 1 < cap, see above
     errno = error;
     return text;
 }
@@ -145,6 +151,38 @@ static void report_ready(void)
     (void)close(fd);
 }
 
+static void to_stdout(void *ctx, const char *text)
+{
+    (void)ctx;
+    (void)fputs(text, stdout);
+    (void)fflush(stdout);
+}
+
+/* Returns whether all is well. */
+static bool self_test(erps_rt_t *rt, const struct options *o)
+{
+    char *word[5] = { NULL, NULL, NULL, NULL, NULL }, *next = o->self_test;
+    unsigned vid[2] = { 100, 10 };
+    erps_self_test_t t = { NULL, NULL, 0, 0, ERPS_CC_10MS };
+    bool ok = true;
+    for (int i = 0; i < 5; i++)
+        word[i] = strsep(&next, ",");
+    for (int i = 0; i < 2 && word[2 + i]; i++)
+        ok = ok && erpsi_cli_parse_uint(word[2 + i], 1, 4094, &vid[i]);
+    if (word[4])
+        ok = ok && erpsi_cli_parse_cc_interval(word[4], &t.interval);
+    t.port0 = word[0];
+    t.port1 = word[1];
+    t.raps_vid = (uint16_t)vid[0];
+    t.vlan = (uint16_t)vid[1];
+    int failed = ok && !next ? erps_rt_self_test(rt, &t, to_stdout, NULL) : -1;
+    if (failed < 0)
+        fprintf(stderr, "%s: wrong argument of --self-test; see --help\n", o->program);
+    else
+        printf("%s: %s\n", o->program, failed ? "the self-test has failed" : "the self-test has passed");
+    return failed == 0;
+}
+
 static int serve(const struct options *o, const erps_platform_t *platform, void *ctx)
 {
     erps_rt_opts_t opts;
@@ -163,8 +201,11 @@ static int serve(const struct options *o, const erps_platform_t *platform, void 
     (void)ERPS_PORT_SNPRINTF(level, sizeof level, "debug erps level %s", o->level);
     bool ok = erps_rt_exec(rt, level, to_stderr, NULL) == ERPS_OK &&
               erps_rt_fd_add(rt, signal_event, ERPS_FD_READ, on_signal_event, rt) == ERPS_OK &&
-              erps_rt_listen(rt, o->socket) == ERPS_OK && (!o->config || load_config(rt, o));
-    if (ok) {
+              (o->self_test || erps_rt_listen(rt, o->socket) == ERPS_OK) &&
+              (!o->config || load_config(rt, o));
+    if (ok && o->self_test) {
+        ok = self_test(rt, o);
+    } else if (ok) {
         report_ready();
         ok = erps_rt_run(rt) == ERPS_OK;
     }
@@ -177,14 +218,23 @@ static int serve(const struct options *o, const erps_platform_t *platform, void 
 
 int erps_main(int argc, char **argv, const erps_platform_t *platform, void *ctx)
 {
-    struct options o = { "erpsd", NULL, DEFAULT_SOCKET, "notice", false };
+    static const struct option names[] = {
+        { "config", required_argument, NULL, 'c' },
+        { "socket", required_argument, NULL, 's' },
+        { "level", required_argument, NULL, 'l' },
+        { "keep-ports", no_argument, NULL, 'n' },
+        { "self-test", required_argument, NULL, 't' },
+        { "help", no_argument, NULL, 'h' },
+        { NULL, 0, NULL, 0 },
+    };
+    struct options o = { "erpsd", NULL, DEFAULT_SOCKET, "notice", false, NULL };
     if (argc > 0 && argv[0]) {
         const char *slash = strrchr(argv[0], '/');
         o.program = slash ? slash + 1 : argv[0];
     }
     int opt;
     optind = 1; /* the program may have used getopt() before */
-    while ((opt = getopt(argc, argv, "c:s:l:nh")) != -1) {
+    while ((opt = getopt_long(argc, argv, "c:s:l:nt:h", names, NULL)) != -1) {
         switch (opt) {
         case 'c':
             o.config = optarg;
@@ -197,6 +247,9 @@ int erps_main(int argc, char **argv, const erps_platform_t *platform, void *ctx)
             break;
         case 'n':
             o.keep_ports = true;
+            break;
+        case 't':
+            o.self_test = optarg;
             break;
         case 'h':
             usage(stdout, o.program);

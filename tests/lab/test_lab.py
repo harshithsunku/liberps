@@ -8,7 +8,9 @@ import concurrent.futures
 import importlib.machinery
 import importlib.util
 import pathlib
+import random
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -28,8 +30,8 @@ FEW = 20
 
 
 class Scenario:
-    def __init__(self, name, lab):
-        self.name, self.lab, self.notes = name, lab, []
+    def __init__(self, name, lab, program):
+        self.name, self.lab, self.program, self.notes = name, lab, program, []
 
     def interruption(self, what, senders, fault, dead=()):
         """Send traffic, break something, and measure at all nodes."""
@@ -142,7 +144,24 @@ def big(s):
     s.idle("heal 5")
 
 
+def self_test(s):
+    """One node with a cable between its two ports: --self-test, in software and with the simulated chip."""
+    for asic in ([], ["--asic"]):
+        for _ in range(20):
+            port = random.randrange(10000, 32000)
+            command = [s.program, f"p0=udp:{port}:{port + 1}", f"p1=udp:{port + 1}:{port}", *asic,
+                       "--self-test", "p0,p1,100,10,100ms"]
+            done = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False)
+            if "Address already in use" not in done.stderr:
+                break
+        text = done.stdout + done.stderr
+        assert done.returncode == 0 and "FAIL" not in text and "Sanitizer" not in text, text
+        assert ("ccm hardware loss is noticed" in done.stdout) == bool(asic), text
+    s.notes.append("software, simulated chip")
+
+
 SCENARIOS = {
+    "self-test": (self_test, None),
     "cables": (cables, {}),
     "cables-hw-raps": (cables, {"hw_raps": True}),
     "silent-software": (silent, {"cc": "software"}),
@@ -167,9 +186,10 @@ def run(name, program):
     function, options = SCENARIOS[name]
     directory = pathlib.Path(tempfile.mkdtemp(prefix="erps-lab-"))
     lab = erps_lab.Lab(directory)
-    s, error = Scenario(name, lab), None
+    s, error = Scenario(name, lab, program), None
     try:
-        lab.start(program=program, **options)
+        if options is not None:
+            lab.start(program=program, **options)
         function(s)
     except (AssertionError, erps_lab.LabError) as e:
         error = str(e)

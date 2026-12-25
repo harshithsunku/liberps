@@ -363,9 +363,21 @@ static bool add_port(struct node *n, const char *text, bool host)
 static bool parse_mac(const char *text, uint8_t mac[6])
 {
     char more;
+    // NOLINTNEXTLINE(bugprone-unchecked-string-to-number-conversion,cert-err34-c): two digits always fit
     return sscanf(text, "%2hhx:%2hhx:%2hhx:%2hhx:%2hhx:%2hhx%c", &mac[0], &mac[1], &mac[2], &mac[3], &mac[4],
                   &mac[5], &more) == 6 &&
            !(mac[0] & 1u);
+}
+
+/* An option of erps_main() whose value is the next argument. */
+static bool has_value(const char *option)
+{
+    static const char *const all[] = { "-c",       "-s",       "-l",      "-t",
+                                       "--config", "--socket", "--level", "--self-test" };
+    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
+        if (strcmp(option, all[i]) == 0)
+            return true;
+    return false;
 }
 
 /* Take the options that are ours out of argv. False: one is wrong. */
@@ -374,6 +386,7 @@ static bool take_options(struct node *n, int *argc, char **argv, const char **ca
     int kept = 1;
     for (int i = 1; i < *argc; i++) {
         const char *a = argv[i], *value = i + 1 < *argc ? argv[i + 1] : NULL;
+        // NOLINTNEXTLINE(clang-analyzer-core.NonNullParamChecker): only argv[argc] is NULL
         if (strcmp(a, "--asic") == 0) {
             n->has_asic = true;
         } else if (strcmp(a, "--hw-raps") == 0) {
@@ -384,9 +397,9 @@ static bool take_options(struct node *n, int *argc, char **argv, const char **ca
                 return false;
             *capture = a[2] == 'c' ? value : *capture;
             i++;
-        } else if (a[0] == '-' && a[1] != '-' && a[1] != '\0') { /* of erpsd, maybe with a value */
+        } else if (a[0] == '-') { /* for erps_main() */
             argv[kept++] = argv[i];
-            if (value && strchr("csl", a[1]) && a[2] == '\0')
+            if (value && has_value(a))
                 argv[kept++] = argv[++i];
         } else if (!add_port(n, a, false)) {
             return false;

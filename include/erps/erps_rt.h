@@ -437,6 +437,27 @@ typedef struct {
 
 ERPS_API erps_err_t erps_rt_get_stats(erps_rt_t *rt, erps_rt_stats_t *out);
 
+/* ---- test of a platform ------------------------------------------------------------------------ */
+
+typedef struct {
+    const char *port0, *port1;   /**< names of two ports, connected with each other by a cable */
+    uint16_t raps_vid, vlan;     /**< VLAN of the R-APS, a protected VLAN: neither is in use on the switch */
+    erps_cc_interval_t interval; /**< of the CCM */
+} erps_self_test_t;
+
+/**
+ * Does the platform do what the library needs? Connect two ports of the switch with one cable; no second
+ * switch is needed. Tested are the link state, R-APS sent and received on both ports, also on a blocked one,
+ * blocking and flushing with the times they take, and the continuity check in hardware, if there is one, and
+ * in software: reception, RDI, loss of the CCM and how long it takes to notice. Whether frames of the
+ * protected VLAN are really stopped cannot be seen from here.
+ *
+ * Call it after erps_rt_create(), in the thread that would run the runtime, instead of running it. It takes
+ * 2 to 30 seconds, and ends early after erps_rt_quit(). @p out gets one line per result. Returns the number
+ * of failures; negative: wrong arguments, or the runtime is running.
+ */
+ERPS_API int erps_rt_self_test(erps_rt_t *rt, const erps_self_test_t *o, erps_rt_out_fn out, void *out_ctx);
+
 /* ------------------------------------------------------------------------------------------ */
 /* Linux                                                                                      */
 /* ------------------------------------------------------------------------------------------ */

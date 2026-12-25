@@ -36,10 +36,23 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: build
         run: make -j$(nproc) SAN=address,undefined
+      - name: the examples
+        run: make SAN=address,undefined check-examples
       - name: rings of erps-node processes
         run: make SAN=address,undefined lab-check
       - name: erpsd and erps-node on kernel bridges and interfaces
         run: make -j2 -Otarget SAN=address,undefined e2e
+
+  use:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang g++ cmake pkg-config
+      - name: liberps.c as one file, same tests
+        run: make -j$(nproc) check-onefile
+      - name: in other projects, as one file, with CMake, with pkg-config
+        run: make -j$(nproc) check-use
 
   other-cpus:
     runs-on: ubuntu-24.04
