@@ -15,6 +15,7 @@
 #   make check-examples       the programs in examples/
 #   make amalgamation         the library as liberps.c and liberps.h, in build/amalgamation
 #   make check-use            the library in other projects: single file, CMake, pkg-config
+#   make lint                 static analysis: gcc -fanalyzer, clang-tidy, cppcheck, shellcheck
 #   make fuzz                 clang libFuzzer targets (FUZZ_SECONDS=60 per target)
 #   make install PREFIX=/usr/local
 #
@@ -239,6 +240,10 @@ $(E2E_JOBS): e2e-%: all
 check-examples: all
 	bash tests/examples/run.sh $(BUILD)
 
+.PHONY: lint
+lint:
+	bash tests/lint/run.sh
+
 .PHONY: check-use check-onefile
 check-use:
 	rm -rf $(BUILD)/installed
@@ -366,4 +371,4 @@ distclean:
 	rm -rf build fuzz-corpus
 
 help:
-	@sed -n '3,20p' Makefile
+	@sed -n '3,21p' Makefile

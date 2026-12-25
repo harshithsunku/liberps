@@ -653,6 +653,7 @@ erps_err_t erps_rx_frame(erps_t *e, erps_port_t port, const uint8_t *frame, size
         ERPS_PORT_MEMCPY(meta.src, eth.src, 6);
         meta.vid = eth.vid;
         meta.pcp = eth.pcp;
+        /* NOLINTNEXTLINE(clang-analyzer-core.NullPointerArithm): without a frame, len is 0: too short */
         rc = rx_common(e, port, &meta, frame, len, frame + eth.hdr_len, len - eth.hdr_len);
     }
     leave(e);

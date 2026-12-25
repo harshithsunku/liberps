@@ -99,7 +99,7 @@ for spec in 'A a0 a1 neighbour 0 0a' 'B b0 b1 none 0 0b' \
 done
 
 check_summary() {
-    local phase=$1 node json expected
+    local phase=$1 node json
     for node in A B C D; do
         json=$("$client" -s "$tmp/$node.sock" show erps summary json 2>/dev/null) || return 1
         python3 -c '
@@ -142,7 +142,7 @@ wait_state() {
 }
 
 has_vid() {
-    bridge vlan show dev "$1" | grep -Eq '(^|[[:space:]])10([[:space:]]|$)'
+    grep -Eq '(^|[[:space:]])10([[:space:]]|$)' <<<"$(bridge vlan show dev "$1")"
 }
 
 assert_vlan_state() {

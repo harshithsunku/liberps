@@ -201,6 +201,7 @@ static void sim_create(struct shell *sh, char **t, int n)
             c.seed = strtoull(v, NULL, 10);
             i++;
         } else if (!strcmp(k, "id") && i + 2 < n) {
+            // NOLINTNEXTLINE(clang-analyzer-core.NonNullParamChecker): t[0] to t[n - 1] are words
             unsigned long nd = strtoul(t[i + 1], NULL, 10);
             if (nd < 256) {
                 ids[nd] = (uint8_t)strtoul(t[i + 2], NULL, 0);
@@ -299,7 +300,7 @@ static bool ring_command(struct shell *sh, char **t, int n)
     bool show = !strcmp(t[0], "show");
     char **w = t + show; /* erps ring <name> ... */
     n -= show;
-    if (n < 3 || strcmp(w[0], "erps") || strcmp(w[1], "ring"))
+    if (n < 3 || strcmp(w[0], "erps") != 0 || strcmp(w[1], "ring") != 0)
         return false;
     int node = node_of(sh, w[2]);
     if (node < 0) {
@@ -319,8 +320,8 @@ static bool ring_command(struct shell *sh, char **t, int n)
         return true;
     }
     bool forced = n > 3 && !strcmp(w[3], "force-switch");
-    if (n != 6 || (!forced && strcmp(w[3], "manual-switch")) || strcmp(w[4], "port") ||
-        (strcmp(w[5], "0") && strcmp(w[5], "1")))
+    if (n != 6 || (!forced && strcmp(w[3], "manual-switch") != 0) || strcmp(w[4], "port") != 0 ||
+        (strcmp(w[5], "0") != 0 && strcmp(w[5], "1") != 0))
         return false;
     operate(sh, (unsigned)node, forced ? ERPS_CMD_FORCED_SWITCH : ERPS_CMD_MANUAL_SWITCH,
             w[5][0] == '1' ? ERPS_PORT1 : ERPS_PORT0);
@@ -522,14 +523,15 @@ int main(int argc, char **argv)
                 break;
         free(dup);
     } else if (script) {
-        FILE *f = strcmp(script, "-") ? fopen(script, "r") : stdin;
+        const bool file = strcmp(script, "-") != 0;
+        FILE *f = file ? fopen(script, "r") : stdin;
         if (!f) {
             perror(script);
             return 2;
         }
         sh.src = script;
         run_stream(&sh, f, false);
-        if (f != stdin)
+        if (file)
             fclose(f);
     } else {
         printf("liberps %s ring simulator. Type 'help'.\n", erps_version());

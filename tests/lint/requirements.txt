@@ -1,0 +1,5 @@
+# The analysers of "make lint": pip install -r tests/lint/requirements.txt
+# Pinned, since each version finds other things.
+clang-tidy==23.1.8
+cppcheck==1.5.3
+shellcheck-py==0.12.0.1

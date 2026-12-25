@@ -313,6 +313,7 @@ bool erpsi_rt_event_next(erps_rt_t *rt, erps_time_t limit, struct rt_event *out)
         }
         for (struct rt_cc *s = rt->in.cc; s; s = s->next) {
             if (s->in.changed && latch_time(&s->in) < out->when) {
+                port = NULL;
                 first = &s->in;
                 out->when = latch_time(first);
                 out->port = s->cfg.port;
@@ -324,7 +325,7 @@ bool erpsi_rt_event_next(erps_rt_t *rt, erps_time_t limit, struct rt_event *out)
     bool found = first && out->when <= limit;
     if (found) {
         out->state = latch_take(first);
-        if (!out->cc && !first->changed)
+        if (port && !first->changed)
             port_forget(rt, port);
     }
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);

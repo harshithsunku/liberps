@@ -23,6 +23,7 @@ mount -t sysfs sysfs /sys
 tmp=$(mktemp -d)
 declare -A pid=()
 failures=0
+# shellcheck disable=SC2154 # p is set in the trap
 trap 'for p in "${pid[@]}"; do kill -KILL "$p" 2>/dev/null || true; done; rm -rf -- "$tmp"' EXIT
 
 check() { # <description> <command...>: report and count, so that one run shows every problem

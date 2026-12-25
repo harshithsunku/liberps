@@ -119,7 +119,7 @@ erps_err_t erps_meg_id_ieee(const char *domain, const char *association, uint8_t
         return ERPS_E_INVAL;
     size_t d = domain ? text_len(domain, MAX, visible) : 0;
     size_t a = text_len(association, MAX, visible);
-    if (a == 0 || d + a > MAX)
+    if (a == 0 || d > MAX || a > MAX - d)
         return ERPS_E_INVAL;
     ERPS_PORT_MEMSET(out, 0, ERPS_MEG_ID_LEN);
     size_t n = 0;

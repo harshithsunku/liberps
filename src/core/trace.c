@@ -292,7 +292,8 @@ static void text_config(struct out *o, const erps_t *e)
 static void text_status(struct out *o, const erps_t *e)
 {
     erps_status_t st;
-    erps_get_status(e, &st);
+    if (erps_get_status(e, &st) != ERPS_OK)
+        return;
     char t[32], b[112];
     fmt_time(st.last_change, t, sizeof t);
     outf(o, "  State: %s (%c)%s, since t=%s, last row %u\n", erps_state_str(st.state),

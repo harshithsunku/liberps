@@ -279,9 +279,10 @@ ip link add br0 type bridge vlan_filtering 0
 ip link set br0 up
 ip link set ring0 master br0
 ip link set ring1 master br0
-summary_says() { ctl show erps | grep -q "$1"; }
+summary_says() { grep -q "$1" <<<"$(ctl show erps)"; }
 check "a ring that cannot run says why" eventually summary_says "R1 cannot run: the bridge needs vlan_filtering 1"
-check "it is still enabled" eval 'ctl show running-config | grep -q "^erps ring R1 enable"'
+config_says() { grep -q "$1" <<<"$(ctl show running-config)"; }
+check "it is still enabled" config_says "^erps ring R1 enable"
 sleep 1.2
 check "the reason is in the log once" test "$(grep -c "R1: cannot start again now" "$tmp/log")" = 1
 ip link set br0 type bridge vlan_filtering 1

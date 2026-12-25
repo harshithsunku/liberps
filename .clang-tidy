@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+# "make lint" wants no finding at all. Left out, with the reason:
+#   DeprecatedOrUnsafeBufferHandling  wants memcpy_s() and the like, which C libraries do not have
+#   Padding                           wants members sorted by size; ours are sorted by who uses them
+#   assignment-in-if-condition, implicit-widening, inc-dec-in-conditions, signed-bitwise,
+#   easily-swappable-parameters, multi-level-implicit-pointer-conversion, reserved-identifier (_GNU_SOURCE),
+#   not-null-terminated-result        style, or noise in C code about protocols
+#   cert-err33-c, mt-unsafe           every ignored fprintf(); strerror() with an errno, which is safe
+#   misc-include-cleaner              wants every header in every file
+#   macro-parentheses                 finds macros of the C library
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  concurrency-*,
+  misc-*,
+  performance-*,
+  portability-*,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-inc-dec-in-conditions,
+  -bugprone-macro-parentheses,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -bugprone-not-null-terminated-result,
+  -bugprone-reserved-identifier,
+  -bugprone-signed-bitwise,
+  -cert-dcl37-c,
+  -cert-dcl51-cpp,
+  -cert-err33-c,
+  -clang-analyzer-optin.performance.Padding,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -concurrency-mt-unsafe,
+  -misc-include-cleaner
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(include/erps|src)/'

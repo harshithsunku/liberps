@@ -213,14 +213,11 @@ int main(int argc, char **argv)
         char command[2048];
         size_t len = join(command, sizeof command, argv + optind, argc - optind);
         int remote_rc = 0;
-        if (len == 0) {
-            status = 1;
-        } else if (exchange(&r, command, len, &remote_rc) < 0) {
+        if (len != 0 && exchange(&r, command, len, &remote_rc) < 0) {
             perror("erpsctl: request");
-            status = 1;
-        } else if (remote_rc != 0) {
-            status = 1;
+            remote_rc = 1;
         }
+        status = len == 0 || remote_rc != 0;
     } else {
         char line[2049];
         bool prompt = isatty(STDIN_FILENO) != 0;

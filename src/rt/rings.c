@@ -466,7 +466,12 @@ static bool waits_because(struct rt_ring *r, const char *why)
     char text[sizeof r->why];
     erpsi_rt_copy_text(text, sizeof text, why);
     for (char *p = text; *p; p++)
-        *p = *p == '"' ? '\'' : *p == '\\' ? '/' : (unsigned char)*p < 0x20u || *p == 0x7F ? ' ' : *p;
+        if (*p == '"')
+            *p = '\'';
+        else if (*p == '\\')
+            *p = '/';
+        else if ((unsigned char)*p < 0x20u || *p == 0x7F)
+            *p = ' ';
     if (strcmp(text, r->why) == 0)
         return false;
     ERPS_PORT_MEMCPY(r->why, text, sizeof text);

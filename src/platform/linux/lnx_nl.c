@@ -118,7 +118,8 @@ bool lnx_nl_attr(struct nlmsghdr *h, size_t capacity, unsigned type, const void 
     if (off > capacity || step > capacity - off || value_len > UINT16_MAX - RTA_LENGTH(0))
         return false;
     struct rtattr *a = (struct rtattr *)((uint8_t *)h + off);
-    a->rta_type = (unsigned short)type;
+    /* @h is the first member of a request of @capacity octets */
+    a->rta_type = (unsigned short)type; // NOLINT(clang-analyzer-security.ArrayBound)
     a->rta_len = (unsigned short)RTA_LENGTH(value_len);
     if (value_len)
         memcpy(RTA_DATA(a), value, value_len);
@@ -183,7 +184,7 @@ static int nl_request_inner(lnx_t *l, struct nlmsghdr *h, size_t len, enum lnx_n
             return -EIO;
         uint8_t *data = NULL;
         size_t remain = 0;
-        struct sockaddr_nl sender;
+        struct sockaddr_nl sender = { 0 };
         int rc = lnx_nl_receive(l->nl_fd, false, &data, &remain, &sender);
         if (rc < 0)
             return rc;
