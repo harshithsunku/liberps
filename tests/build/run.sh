@@ -12,9 +12,14 @@ cp "$repo/tests/build/user.c" "$tmp/"
 cd "$tmp"
 failures=0
 part() { # <name> <function...>: report and count
-    local name=$1
+    local name=$1 rc
     shift
-    if (set -e; "$@") >"$tmp/log" 2>&1; then echo "PASS: $name"; else
+    # Not "if (...)": there bash ignores set -e, and only the last command of the function would count.
+    set +e
+    (set -e; "$@") >"$tmp/log" 2>&1
+    rc=$?
+    set -e
+    if ((rc == 0)); then echo "PASS: $name"; else
         echo "FAIL: $name"
         cat "$tmp/log"
         failures=$((failures + 1))
@@ -22,6 +27,7 @@ part() { # <name> <function...>: report and count
 }
 
 single_file() { # <compiler...>: no flags but warnings
+    rm -f single
     "$@" -Wall -Wextra -Werror -DONEFILE -Ione -o single one/liberps.c user.c -pthread
     ./single
 }
@@ -32,8 +38,19 @@ for cc in gcc clang "g++ -x c++" "clang++ -x c++"; do
         part "single file with $cc" single_file "${words[@]}"
     fi
 done
-printf '#define ERPS_NAME_MAX 24\n#define ERPS_PORT_LOG_KEEP 100\n' >one/mine.h
-part "single file with a porting header of the user" single_file "${CC:-cc}" '-DERPS_PORT_HEADER="mine.h"'
+cat >one/mine.h <<'END'
+#include <stdio.h>
+#include <stdlib.h>
+#define ERPS_PORT_MALLOC(size) (puts("memory from mine.h"), malloc(size))
+#define ERPS_PORT_FREE(ptr) free(ptr)
+#define ERPS_PORT_LOG_KEEP 100
+#define ERPS_HISTORY_MAX 32
+END
+single_file_own_header() {
+    single_file "${CC:-cc}" '-DERPS_PORT_HEADER="mine.h"' | tee own
+    grep -q "memory from mine.h" own
+}
+part "single file with a porting header of the user" single_file_own_header
 
 package() { # pkg-config with the installed files
     export PKG_CONFIG_PATH=$installed/usr/local/lib/pkgconfig PKG_CONFIG_SYSROOT_DIR=$installed
@@ -78,7 +95,8 @@ find_package() { # <ON or OFF: shared>
 own_header() {
     if cmake -S sub -B sub/build2 -DERPS_PORT_HEADER=nosuch.h; then return 1; fi
     cmake_build sub sub/build3 -DERPS_PORT_HEADER=one/mine.h
-    ./sub/build3/user
+    ./sub/build3/user | tee own
+    grep -q "memory from mine.h" own
 }
 if command -v cmake >/dev/null; then
     version=$(sed -nE 's/^#define ERPS_VERSION_(MAJOR|MINOR) *//p' "$repo/include/erps/erps.h" | paste -sd.)
