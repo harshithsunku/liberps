@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
+# SPDX-License-Identifier: Apache-2.0
+name: An idea or a question
+description: Something is missing, hard to connect, or not clear
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you want to do?
+      description: The goal, not the solution. For an integration, say what your SDK can do, without its name.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What have you tried, and which page did you read?
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Your proposal

@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
+# SPDX-License-Identifier: Apache-2.0
+blank_issues_enabled: true
+contact_links:
+  - name: A security fault
+    url: https://github.com/harshithsunku/liberps/security/advisories/new
+    about: Only the maintainers can read this report.
+  - name: How do I connect it to my switch?
+    url: https://harshithsunku.github.io/liberps/seven-steps.html
+    about: From the source to a protected ring in seven steps.

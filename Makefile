@@ -15,6 +15,7 @@
 #   make lab-check            rings of erps-node processes: cut links, kill nodes, lose CCM (no root)
 #   make check-examples       the programs in examples/
 #   make amalgamation         the library as liberps.c and liberps.h, in build/amalgamation
+#   make dist                 the archives of a release and their checksums, in build/dist
 #   make check-use            the library in other projects: single file, CMake, pkg-config
 #   make lint                 static analysis: gcc -fanalyzer, clang-tidy, cppcheck, shellcheck, reuse
 #   make fuzz                 clang libFuzzer targets (FUZZ_SECONDS=60 per target)
@@ -153,6 +154,9 @@ $(BUILD)/obj/liberps.o: $(AMALG)
 .PHONY: amalgamation
 amalgamation:
 	python3 tools/amalgamate.py build/amalgamation
+.PHONY: dist
+dist:
+	tools/dist.sh
 $(LIB_SRC:%.c=$(BUILD)/obj/%.o): $(BUILD)/obj/%.o: %.c
 	@mkdir -p $(dir $@)
 	@$(if $(Q),echo "  $(if $(CXXLIB),CXX,CC )     $<")
@@ -354,8 +358,10 @@ fuzz: $(addprefix run-,$(FUZZ_NAMES))
 # On Linux also the daemon with its systemd unit and a sample configuration
 install: lib $(SIMLIB) $(if $(filter Linux,$(UNAME_S)),install-daemon)
 	install -d "$(DESTDIR)$(PREFIX)/include/erps" "$(DESTDIR)$(PREFIX)/lib" "$(DESTDIR)$(PREFIX)/lib/pkgconfig" \
-	  "$(DESTDIR)$(PREFIX)/share/doc/liberps"
+	  "$(DESTDIR)$(PREFIX)/share/doc/liberps/assets/draw" "$(DESTDIR)$(PREFIX)/share/doc/liberps/spec"
 	install -m 644 LICENSE docs/*.md "$(DESTDIR)$(PREFIX)/share/doc/liberps/"
+	install -m 644 docs/assets/draw/*.svg "$(DESTDIR)$(PREFIX)/share/doc/liberps/assets/draw/"
+	install -m 644 docs/spec/NOTES.md "$(DESTDIR)$(PREFIX)/share/doc/liberps/spec/"
 	install -m 644 include/erps/*.h "$(DESTDIR)$(PREFIX)/include/erps/"
 	install -m 644 $(STATIC) $(SIMLIB) "$(DESTDIR)$(PREFIX)/lib/"
 	install -m 755 $(SHARED) "$(DESTDIR)$(PREFIX)/lib/liberps.so.$(SOVERSION)"
