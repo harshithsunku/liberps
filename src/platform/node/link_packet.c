@@ -72,11 +72,12 @@ static int packet_open(struct node_port *p, const char *spec, char *err, size_t 
     memset(&r, 0, sizeof r);
     if (setsockopt(p->fd, SOL_PACKET, PACKET_ADD_MEMBERSHIP, &all, sizeof all) < 0 ||
         !if_indextoname((unsigned)p->ifindex, r.ifr_name) || ioctl(p->fd, SIOCGIFHWADDR, &r) < 0 ||
-        (p->event_fd = open_events()) < 0 ||
-        erps_rt_fd_add(p->node->rt, p->event_fd, ERPS_FD_READ, link_event, p) != ERPS_OK) {
+        (p->event_fd = open_events()) < 0) {
         snprintf(err, errlen, "%s: %s", spec, strerror(errno));
         return -1;
     }
+    if (erps_rt_fd_add(p->node->rt, p->event_fd, ERPS_FD_READ, link_event, p) != ERPS_OK)
+        return -1;
     memcpy(p->mac, r.ifr_hwaddr.sa_data, 6);
     check(p);
     return 0;
@@ -91,7 +92,7 @@ static int packet_send(struct node_port *p, const uint8_t *frame, size_t len)
 
 static void packet_read(void *port, int fd, unsigned events)
 {
-    static uint8_t frame[NODE_FRAME + 4u];
+    static uint8_t frame[NODE_FRAME];
     struct node_port *p = port;
     (void)events;
     for (unsigned count = 0; count < 64; count++) {

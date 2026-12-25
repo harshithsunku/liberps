@@ -55,7 +55,7 @@ class Scenario:
                 if a == b or b in dead:
                     continue
                 t = traffic.get((a, b))
-                assert t, f"{what}: nothing from node {a} has arrived at node {b}"
+                assert t and t["received"], f"{what}: nothing from node {a} has arrived at node {b}"
                 assert t["received"] > 500, f"{what}: node {a} to {b}: only {t['received']} frames"
                 assert t["last_us"] < 300_000, f"{what}: node {a} to {b}: no traffic at the end"
                 assert t["longest_lost"] <= LIMIT_MS, f"{what}: node {a} to {b}: {t['longest_lost']} frames lost"
@@ -158,6 +158,38 @@ def paused(s):
     s.idle("the end")
 
 
+def counting(s):
+    """The report shows what is missing at the end, and where nothing arrives. A node that starts again is no loop."""
+    lab = s.lab
+    s.idle("start")
+    lab.traffic_start([2])
+    time.sleep(0.3)
+    lab.kill(2)
+    lab.boot(2)
+    s.idle("node 2 again")
+    lab.node(2).ctl("node traffic vlan 10 interval 1")
+    time.sleep(0.3)
+    lab.traffic_stop([2])
+    twice = max(t["duplicates"] for (a, _), t in lab.traffic().items() if a == 2)
+    assert twice <= FEW, f"{twice} frames of node 2 came twice, but it has only started again"
+
+    lab.traffic_start([1])
+    time.sleep(0.3)
+    lab.cut(1, silent=True)
+    lab.cut(lab.size, silent=True)
+    time.sleep(0.3)
+    lab.traffic_stop([1])
+    report = erps_lab.report(lab.traffic())
+    missing = [int(n) for n in re.findall(r"node 1 to \d: .*, and (\d+) more at the beginning or end", report)]
+    assert len(missing) == lab.size - 1 and min(missing) > 100, f"what is missing at the end is not in the report:\n{report}"
+
+    lab.traffic_start([1])
+    time.sleep(0.1)
+    lab.traffic_stop([1])
+    report = erps_lab.report(lab.traffic())
+    assert len(re.findall(r"node 1 to \d: nothing of \d+ frames", report)) == lab.size - 1, report
+
+
 def big(s):
     """16 nodes."""
     s.idle("start")
@@ -200,6 +232,7 @@ SCENARIOS = {
     "operator": (operator, {"cc": "mixed"}),
     "paused": (paused, {"cc": "mixed"}),
     "bad-asic": (bad_asic, {"cc": "hardware"}),
+    "counting": (counting, {}),
     "big": (big, {"nodes": 16, "cc": "mixed"}),
 }
 

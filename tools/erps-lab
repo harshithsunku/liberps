@@ -28,6 +28,7 @@ import subprocess
 import sys
 import time
 
+COUNTERS = ("received", "lost", "duplicates", "late", "longest_lost", "longest_gap_us", "last_us")
 DEFAULT_DIR = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / f"erps-lab-{os.getuid()}"
 
 
@@ -301,12 +302,17 @@ class Lab:
         time.sleep(0.05)
 
     def traffic(self):
-        """What every node has received from every other: {(from, to): counters}."""
+        """What every node has received from every other: {(from, to): counters}. All zero if it was nothing."""
+        shown = {node.number: node.json("show node")["traffic"] for node in self.nodes if self.pid(node.number)}
         result = {}
-        for node in self.nodes:
-            if self.pid(node.number):
-                for s in node.json("show node")["traffic"]["from"]:
-                    result[int(s["mac"].split(":")[-1], 16), node.number] = s
+        for b, t in shown.items():
+            for a, sender in shown.items():
+                if a != b and sender["sent"]:
+                    result[a, b] = dict.fromkeys(COUNTERS, 0)
+            for s in t["from"]:  # also from nodes that do not run any more
+                result[int(s["mac"].split(":")[-1], 16), b] = s
+        for (a, _), s in result.items():
+            s["sent"] = shown[a]["sent"] if a in shown else 0
         return result
 
 
@@ -318,8 +324,14 @@ def report(traffic):
         return "no test frames received"
     lines = []
     for (a, b), t in sorted(traffic.items()):
+        if not t["received"]:
+            lines.append(f"node {a} to {b}: nothing of {t['sent']} frames has arrived")
+            continue
+        # a node notices a gap when the next frame comes
+        missing = t["sent"] - t["received"] - t["lost"]
         lines.append(f"node {a} to {b}: received {t['received']}, lost {t['lost']}, twice {t['duplicates']}, longest "
-                     f"interruption {t['longest_lost']} frames, {t['longest_gap_us'] / 1000:.1f} ms")
+                     f"interruption {t['longest_lost']} frames, {t['longest_gap_us'] / 1000:.1f} ms" +
+                     (f", and {missing} more at the beginning or end" if missing > 0 else ""))
     return "\n".join(lines)
 
 

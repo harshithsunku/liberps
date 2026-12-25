@@ -159,7 +159,7 @@ static int open_ports(struct node *n)
         char why[160] = "";
         if (p->link->open(p, p->spec, why, sizeof why) != 0 ||
             erps_rt_fd_add(n->rt, p->fd, ERPS_FD_READ, p->link->read, p) != ERPS_OK) {
-            node_log(n, ERPS_LOG_ERR, "port %s: %s", p->name, why);
+            node_log(n, ERPS_LOG_ERR, "port %s: %s", p->name, why[0] ? why : "the runtime cannot watch it");
             return -1;
         }
     }
@@ -238,6 +238,7 @@ static erps_err_t cmd_traffic(struct node *n, int argc, char **argv)
 static void clear(struct node *n)
 {
     n->probe.n_sources = 0;
+    n->probe.sent = 0;
     n->sw.flooded = n->sw.forwarded = n->sw.blocked = n->sw.dropped = 0;
     for (unsigned i = 0; i < n->n_ports; i++) {
         atomic_store(&n->port[i].rx, 0u);

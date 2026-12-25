@@ -3,18 +3,31 @@
  * Test traffic: a node sends numbered broadcast frames in a VLAN, all nodes count what arrives. What is
  * missing shows how long the ring has interrupted the traffic; what comes twice shows a loop.
  *
- * Frame: broadcast, MAC of the node, VLAN tag, EtherType 0x88B5 (for local experiments), "ERPS", number.
+ * Frame: broadcast, MAC of the node, VLAN tag, EtherType 0x88B5 (for local experiments), "ERPS", number, and
+ * another number that is new whenever the node starts.
  */
 #include "node.h"
 
 #include <errno.h>
 #include <string.h>
+#include <sys/random.h>
 #include <sys/timerfd.h>
 #include <unistd.h>
 
 #define PROBE_TYPE 0x88B5u
 
 static const uint8_t mark[4] = { 'E', 'R', 'P', 'S' };
+
+static void put32(uint8_t *to, uint32_t v)
+{
+    for (int i = 0; i < 4; i++)
+        to[i] = (uint8_t)(v >> (24 - 8 * i));
+}
+
+static uint32_t get32(const uint8_t *from)
+{
+    return (uint32_t)from[0] << 24 | (uint32_t)from[1] << 16 | (uint32_t)from[2] << 8 | from[3];
+}
 
 static void send_one(struct node *n)
 {
@@ -27,9 +40,10 @@ static void send_one(struct node *n)
     f[16] = (uint8_t)(PROBE_TYPE >> 8);
     f[17] = (uint8_t)PROBE_TYPE;
     memcpy(f + 18, mark, 4);
-    for (int i = 0; i < 4; i++)
-        f[22 + i] = (uint8_t)(b->seq >> (24 - 8 * i));
+    put32(f + 22, b->seq);
+    put32(f + 26, b->run);
     n->probe.seq++;
+    n->probe.sent++;
     node_switch_rx(n, NULL, f, sizeof f);
 }
 
@@ -47,6 +61,8 @@ static void on_timer(void *node, int fd, unsigned events)
 
 int node_probe_open(struct node *n)
 {
+    if (getrandom(&n->probe.run, sizeof n->probe.run, 0) != (ssize_t)sizeof n->probe.run)
+        return -errno;
     n->probe.fd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
     if (n->probe.fd < 0)
         return -errno;
@@ -74,7 +90,8 @@ erps_err_t node_probe_send(struct node *n, unsigned vid, unsigned interval_ms)
     return timerfd_settime(n->probe.fd, 0, &t, NULL) == 0 ? ERPS_OK : ERPS_E_PLATFORM;
 }
 
-static struct node_probe_source *source_of(struct node *n, const uint8_t *mac, uint16_t vid, uint32_t seq)
+/* The entry for a sender and VLAN; an empty one if it is new, NULL if there is no more room. */
+static struct node_probe_source *source_of(struct node *n, const uint8_t *mac, uint16_t vid)
 {
     struct node_probe *b = &n->probe;
     for (unsigned i = 0; i < b->n_sources; i++)
@@ -86,7 +103,6 @@ static struct node_probe_source *source_of(struct node *n, const uint8_t *mac, u
     memset(s, 0, sizeof *s);
     memcpy(s->mac, mac, 6);
     s->vid = vid;
-    s->next = seq;
     return s;
 }
 
@@ -100,23 +116,23 @@ static bool test_and_set(struct node_probe_source *s, uint32_t seq)
 
 void node_probe_rx(struct node *n, const uint8_t *frame, size_t len, uint16_t vid)
 {
-    if (len < 26u || frame[16] != PROBE_TYPE >> 8 || frame[17] != (PROBE_TYPE & 0xFFu) ||
+    if (len < 30u || frame[16] != PROBE_TYPE >> 8 || frame[17] != (PROBE_TYPE & 0xFFu) ||
         memcmp(frame + 18, mark, 4) != 0)
         return;
-    uint32_t seq = (uint32_t)frame[22] << 24 | (uint32_t)frame[23] << 16 | (uint32_t)frame[24] << 8 |
-                   frame[25];
-    struct node_probe_source *s = source_of(n, frame + 6, vid, seq);
+    const uint32_t seq = get32(frame + 22), run = get32(frame + 26);
+    struct node_probe_source *s = source_of(n, frame + 6, vid);
     if (!s)
         return;
     erps_time_t now = node_now();
-    int32_t ahead = (int32_t)(seq - s->next);
-    if (ahead < -(int32_t)NODE_PROBE_WINDOW) { /* the sender has started again */
+    if (s->received == 0u || s->run != run) { /* it is new or has started again */
+        s->run = run;
         s->next = seq;
-        ahead = 0;
         memset(s->seen, 0, sizeof s->seen);
     }
+    int32_t ahead = (int32_t)(seq - s->next);
     if (ahead < 0) {
-        if (test_and_set(s, seq)) {
+        /* A frame that is so old has made many rounds. */
+        if (ahead < -(int32_t)NODE_PROBE_WINDOW || test_and_set(s, seq)) {
             s->duplicates++;
         } else {
             s->received++;
@@ -146,11 +162,11 @@ void node_probe_show(struct node *n, FILE *out, bool json)
     const struct node_probe *b = &n->probe;
     erps_time_t now = node_now();
     if (json)
-        fprintf(out, ",\"traffic\":{\"vlan\":%u,\"interval_ms\":%u,\"sent\":%u,\"from\":[", b->vid,
-                b->interval_ms, (unsigned)b->seq);
+        fprintf(out, ",\"traffic\":{\"vlan\":%u,\"interval_ms\":%u,\"sent\":%llu,\"from\":[", b->vid,
+                b->interval_ms, b->sent);
     else if (b->vid)
-        fprintf(out, "Sending test traffic in VLAN %u every %u ms, %u frames so far\n", b->vid,
-                b->interval_ms, (unsigned)b->seq);
+        fprintf(out, "Sending test traffic in VLAN %u every %u ms, %llu frames so far\n", b->vid,
+                b->interval_ms, b->sent);
     for (unsigned i = 0; i < b->n_sources; i++) {
         const struct node_probe_source *s = &b->source[i];
         const uint8_t *m = s->mac;

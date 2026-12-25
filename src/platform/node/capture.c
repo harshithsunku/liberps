@@ -42,13 +42,17 @@ int node_capture_open(struct node *n, const char *path)
     put_block(n->capture.file, 0x0A0D0D0Au, body, sizeof body);
     for (unsigned i = 0; i < n->n_ports; i++)
         put_interface(n->capture.file, n->port[i].name);
-    return fflush(n->capture.file) == 0 ? 0 : -errno;
+    if (fflush(n->capture.file) == 0)
+        return 0;
+    int rc = -errno;
+    node_capture_close(n);
+    return rc;
 }
 
 void node_capture_frame(const struct node_port *p, const uint8_t *frame, size_t len, bool sent)
 {
     struct node_capture *c = &p->node->capture;
-    if (!c->file)
+    if (!c->file || len > NODE_FRAME)
         return;
     uint8_t b[20 + NODE_FRAME + 3 + 12] = { 0 };
     struct timespec t;

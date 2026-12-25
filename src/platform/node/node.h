@@ -23,7 +23,7 @@
 #include <stdio.h>
 
 #define NODE_PORTS 8u
-#define NODE_FRAME 9216u /* longest frame */
+#define NODE_FRAME 9220u /* longest frame, with its VLAN tag */
 #define NODE_TICK ERPS_MSEC(100)
 
 struct node;
@@ -104,11 +104,14 @@ struct node_probe {
     int fd;       /* timer */
     uint16_t vid; /* 0: we do not send */
     unsigned interval_ms;
+    uint32_t run; /* a random number: tells the others that a node has started again */
     uint32_t seq;
+    unsigned long long sent; /* since "clear node" */
     unsigned n_sources;
     struct node_probe_source {
         uint8_t mac[6];
         uint16_t vid;
+        uint32_t run;
         uint32_t next; /* expected */
         uint8_t seen[NODE_PROBE_WINDOW / 8u];
         erps_time_t last;
