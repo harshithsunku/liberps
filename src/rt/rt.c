@@ -261,18 +261,14 @@ static void look_again(erps_rt_t *rt)
         erpsi_rt_signal(rt);
 }
 
-static void handle_inputs(erps_rt_t *rt, uint32_t raps_end, uint32_t ccm_end)
+static void handle_inputs(erps_rt_t *rt, uint32_t raps_end)
 {
-    /* The queues have a fixed end. States can change again and again meanwhile, so count. */
+    /* The queue has a fixed end. States can change again and again meanwhile, so count. */
     uint32_t events = 4u * rt->in.max_ports;
     for (;;) {
         const struct rt_frame *f = erpsi_rt_queue_first(&rt->in.raps, raps_end);
-        const struct rt_frame *c = erpsi_rt_queue_first(&rt->in.ccm, ccm_end);
-        erps_time_t next = f ? f->when : ERPS_TIME_NEVER;
-        if (c && c->when < next)
-            next = c->when;
         struct rt_event ev;
-        if (events && erpsi_rt_event_next(rt, next, &ev)) {
+        if (events && erpsi_rt_event_next(rt, f ? f->when : ERPS_TIME_NEVER, &ev)) {
             if (--events == 0u)
                 look_again(rt);
             advance(rt, ev.when);
@@ -282,14 +278,8 @@ static void handle_inputs(erps_rt_t *rt, uint32_t raps_end, uint32_t ccm_end)
                 erpsi_rt_rings_port_event(rt, &ev);
             continue;
         }
-        if (!f && !c)
+        if (!f)
             return;
-        if (c && c->when == next) {
-            advance(rt, c->when);
-            erpsi_rt_cc_rx(rt, c);
-            erpsi_rt_queue_drop_first(rt, &rt->in.ccm);
-            continue;
-        }
         advance(rt, f->when);
         (void)erps_mgr_rx_frame(rt->mgr, f->port, f->data, f->len, rt->now);
         erpsi_rt_queue_drop_first(rt, &rt->in.raps);
@@ -301,7 +291,7 @@ static void report_drops(erps_rt_t *rt, uint64_t drops)
 {
     if (drops <= rt->drops_reported)
         return;
-    erpsi_rt_log(rt, ERPS_LOG_WARN, ERPS_CAT_RX, NULL, "receive queue full: %llu frames lost, %llu in all",
+    erpsi_rt_log(rt, ERPS_LOG_WARN, ERPS_CAT_RX, NULL, "receive queue full: %llu R-APS lost, %llu in all",
                  (unsigned long long)(drops - rt->drops_reported), (unsigned long long)drops);
     rt->drops_reported = drops;
 }
@@ -309,15 +299,15 @@ static void report_drops(erps_rt_t *rt, uint64_t drops)
 /* Everything that is due now. Returns false after erps_rt_quit(). */
 static bool step(erps_rt_t *rt)
 {
-    erps_time_t looked = erpsi_rt_now(rt); /* what has arrived until now is in the queues */
+    erps_time_t looked = erpsi_rt_now(rt); /* what has arrived until now is in the inbox */
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     rt->in.woken = false; /* whoever posts something from here on signals again */
     struct rt_request *calls = rt->in.calls;
     rt->in.calls = NULL;
-    uint32_t raps_end = rt->in.raps.head, ccm_end = rt->in.ccm.head;
+    uint32_t raps_end = rt->in.raps.head;
     bool lost_events = rt->in.resync, quit = rt->in.quit;
     rt->in.resync = false;
-    uint64_t drops = rt->in.raps.full + rt->in.ccm.full;
+    uint64_t drops = rt->in.raps.full;
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
 
     rt->runs++;
@@ -326,7 +316,8 @@ static bool step(erps_rt_t *rt)
         resync(rt, lost_events);
     if (lost_events || rt->cc_get_at <= looked)
         erpsi_rt_cc_refresh(rt);
-    handle_inputs(rt, raps_end, ccm_end);
+    erpsi_rt_cc_check(rt, looked);
+    handle_inputs(rt, raps_end);
     erps_time_t now = erpsi_rt_now(rt), due = erps_mgr_next_deadline(rt->mgr);
     due = rt->cc_at < due ? rt->cc_at : due;
     if (due < now && now - due > rt->late_max_us)
@@ -496,19 +487,17 @@ void erpsi_rt_get_stats(erps_rt_t *rt, erps_rt_stats_t *out)
     ERPS_PORT_MEMSET(out, 0, sizeof *out);
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     out->rx_raps = rt->in.raps.accepted;
-    out->rx_ccm = rt->in.ccm.accepted;
+    out->rx_ccm = rt->in.rx_ccm;
+    out->ccm_unmatched = rt->in.ccm_unmatched;
     out->rx_other = rt->in.rx_other;
     out->rx_too_long = rt->in.rx_too_long;
     out->rx_raps_full = rt->in.raps.full;
-    out->rx_ccm_full = rt->in.ccm.full;
     out->rx_raps_peak = rt->in.raps.peak;
-    out->rx_ccm_peak = rt->in.ccm.peak;
     out->stale_cc_events = rt->in.stale_cc_events;
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     erps_mgr_unmatched_t um;
     erps_mgr_get_unmatched(rt->mgr, &um);
     out->raps_unmatched = um.count;
-    out->ccm_unmatched = rt->ccm_unmatched;
     out->resyncs = rt->resyncs;
     out->runs = rt->runs;
     out->late_max_us = rt->late_max_us;
@@ -519,12 +508,13 @@ void erpsi_rt_get_stats(erps_rt_t *rt, erps_rt_stats_t *out)
 void erpsi_rt_clear_stats(erps_rt_t *rt)
 {
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
-    rt->in.raps.accepted = rt->in.raps.full = rt->in.ccm.accepted = rt->in.ccm.full = 0;
-    rt->in.raps.peak = rt->in.ccm.peak = 0;
+    rt->in.raps.accepted = rt->in.raps.full = 0;
+    rt->in.raps.peak = 0;
     rt->in.rx_other = rt->in.rx_too_long = rt->in.stale_cc_events = 0;
+    rt->in.rx_ccm = rt->in.ccm_unmatched = 0;
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     rt->drops_reported = 0;
-    rt->resyncs = rt->runs = rt->late_max_us = rt->call_max_us = rt->ccm_unmatched = 0;
+    rt->resyncs = rt->runs = rt->late_max_us = rt->call_max_us = 0;
     rt->call_max_name = "";
     erps_mgr_clear_unmatched(rt->mgr);
 }

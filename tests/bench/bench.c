@@ -7,6 +7,7 @@
 #include "erps/erps.h"
 #include "erps/erps_mgr.h"
 #include "erps/erps_pdu.h"
+#include "erps/erps_rt.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -211,6 +212,116 @@ static void codec(void *ctx, unsigned long n)
     }
 }
 
+/* ---- the runtime with a continuity check in software -------------------------------------------------- */
+
+#define CC_INTERVAL 3333u
+
+struct cc_bench {
+    erps_rt_t *rt;
+    erps_time_t now;
+    uint32_t ports;
+    struct {
+        uint8_t data[128]; /* a CCM of the peer */
+        size_t len;
+    } peer[256];
+};
+
+static erps_time_t cc_now(void *ctx)
+{
+    return ((struct cc_bench *)ctx)->now;
+}
+
+/* The peer sends what we send, but with its own MEP ID. */
+static int cc_tx(void *ctx, uint32_t port, const uint8_t *f, size_t len)
+{
+    struct cc_bench *b = ctx;
+    sink += len + f[len - 1];
+    if (b->peer[port].len == 0 && len <= sizeof b->peer[port].data && f[15] == 1) {
+        memcpy(b->peer[port].data, f, len);
+        b->peer[port].data[23] = 2;
+        b->peer[port].len = len;
+    }
+    return 0;
+}
+
+static int cc_port(void *ctx, const erps_ring_t *ring, uint32_t port, unsigned block)
+{
+    (void)ctx, (void)ring;
+    sink += port + block;
+    return 0;
+}
+
+static int cc_flush(void *ctx, const erps_ring_t *ring)
+{
+    (void)ctx, (void)ring;
+    return 0;
+}
+
+static void cc_setup(struct cc_bench *b, uint32_t rings)
+{
+    static const erps_platform_t p = {
+        .abi = ERPS_PLATFORM_ABI, .tx = cc_tx, .set_port_state = cc_port, .flush_fdb = cc_flush, .now = cc_now
+    };
+    static const erps_rt_opts_t o = { .rx_frames = 1024 };
+    memset(b, 0, sizeof *b);
+    b->now = ERPS_SEC(1000);
+    b->ports = 2u * rings;
+    if (erps_rt_create(&p, b, &o, &b->rt) != ERPS_OK)
+        die("erps_rt_create");
+    for (uint32_t i = 0; i < rings; i++) {
+        erps_ring_config_t c;
+        erps_ring_config_init(&c);
+        snprintf(c.cfg.name, sizeof c.cfg.name, "r%u", i);
+        c.cfg.ring_id = 1;
+        c.cfg.raps_vid = RAPS_VID;
+        c.cfg.node_id[0] = 2;
+        c.cfg.log_level = ERPS_LOG_ERR;
+        c.enabled = true;
+        erps_vlans_add(&c.vlans, 10);
+        c.cc.mode = ERPS_CC_SOFTWARE;
+        for (uint32_t k = 0; k < 2; k++) {
+            c.cfg.port[k].handle = 2u * i + k;
+            if (erps_meg_id_icc("BENCH", c.cc.port[k].meg_id) != ERPS_OK)
+                die("MEG ID");
+            c.cc.port[k].mep = 1;
+            c.cc.port[k].peer = 2;
+            c.cc.port[k].interval = ERPS_CC_3_33MS;
+        }
+        if (erps_rt_ring_apply(b->rt, &c, 0, NULL, 0) != ERPS_OK)
+            die("erps_rt_ring_apply");
+    }
+    erps_rt_process(b->rt);
+}
+
+/* One interval: a CCM on each port, then a round of the runtime, which sends one on each port. */
+static void cc_interval(void *ctx, unsigned long n)
+{
+    struct cc_bench *b = ctx;
+    while (n--) {
+        for (uint32_t i = 0; i < b->ports; i++)
+            if (erps_rt_rx(b->rt, i, b->peer[i].data, b->peer[i].len) != ERPS_OK)
+                die("erps_rt_rx");
+        b->now += CC_INTERVAL;
+        erps_rt_process(b->rt);
+    }
+}
+
+static void cc_measure(uint32_t rings)
+{
+    struct cc_bench *b = malloc(sizeof *b);
+    if (!b)
+        die("out of memory");
+    cc_setup(b, rings);
+    char name[64];
+    snprintf(name, sizeof name, "%3u ring%s: one CCM interval, all ports", rings, rings > 1 ? "s" : " ");
+    measure(name, 20000 / rings, cc_interval, b);
+    erps_ring_status_t st;
+    if (erps_rt_ring_status(b->rt, "r0", &st) != ERPS_OK || st.cc[0].state || st.cc[1].state)
+        die("continuity check failed");
+    erps_rt_destroy(b->rt);
+    free(b);
+}
+
 int main(void)
 {
     static const size_t sizes[] = { 1, 16, 128 };
@@ -239,6 +350,9 @@ int main(void)
     measure("send the periodic R-APS on two ports", 20000, periodic_tx, &b);
     measure("decode one frame", 200000, codec, &b);
     teardown(&b);
+    cc_measure(1);
+    cc_measure(16);
+    cc_measure(64);
     printf("%-46s %9zu\n", "instance size, octets", erps_instance_size());
     return sink == 42 ? 1 : 0;
 }

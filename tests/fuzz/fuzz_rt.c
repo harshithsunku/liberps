@@ -144,7 +144,7 @@ static int f_cc_create(void *ctx, const erps_cc_session_t *s)
     if (s->id <= f.cc_last || s->port >= PORTS || !s->interval_us)
         abort();
     f.cc_last = s->id;
-    if (erps_rt_cc_event(f.rt, s->id, f.cc_state) != ERPS_OK) /* before this function returns */
+    if (erps_rt_cc_event(f.rt, s->id, f.cc_state, ERPS_CC_ALL) != ERPS_OK) /* before this function returns */
         abort();
     if (fails(&f.fail_cc))
         return -1;
@@ -156,7 +156,7 @@ static void f_cc_delete(void *ctx, uint32_t id)
 {
     (void)ctx;
     *f_session(id) = 0;
-    if (erps_rt_cc_event(f.rt, id, 0) != ERPS_E_NOTFOUND)
+    if (erps_rt_cc_event(f.rt, id, 0, ERPS_CC_ALL) != ERPS_E_NOTFOUND)
         abort();
 }
 
@@ -353,7 +353,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             f.fail_cc = next(&in) & 3u;
             break;
         case 14:
-            (void)erps_rt_cc_event(f.rt, f.cc[arg % (2 * RINGS)], next(&in));
+            (void)erps_rt_cc_event(f.rt, f.cc[arg % (2 * RINGS)], next(&in), next(&in));
             break;
         default:
             f.link[arg % PORTS] = (int)(arg >> 6) - 1;

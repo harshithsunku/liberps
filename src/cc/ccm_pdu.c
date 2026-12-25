@@ -53,10 +53,12 @@ size_t erpsi_ccm_encode(const erps_cc_session_t *s, bool rdi, uint8_t *buf, size
     return n + ERPS_CCM_PDU_LEN;
 }
 
-/* Reserved bits, the version and TLVs behind the fixed part are ignored, as the standard asks. */
+/* Reserved bits, the version and TLVs behind the fixed part are ignored, as the standard asks. The fixed part
+ * must be there, so that a frame that was cut off does not count. */
 bool erpsi_ccm_decode(const uint8_t *pdu, size_t len, struct erps_ccm *out)
 {
-    if (len < OAM_HDR_LEN + TLV_OFFSET || pdu[1] != OPCODE_CCM || pdu[3] < TLV_OFFSET)
+    if (len < OAM_HDR_LEN + TLV_OFFSET || pdu[1] != OPCODE_CCM || pdu[3] < TLV_OFFSET ||
+        len - OAM_HDR_LEN < pdu[3])
         return false;
     out->level = (uint8_t)(pdu[0] >> 5);
     out->rdi = (pdu[2] & FLAG_RDI) != 0;

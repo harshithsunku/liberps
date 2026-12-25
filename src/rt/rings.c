@@ -603,8 +603,8 @@ void erpsi_rt_ring_get_status(const struct rt_ring *r, erps_ring_status_t *out)
     (void)erps_get_counters(r->e, &out->counters);
     out->sf_reasons[0] = r->reasons[0];
     out->sf_reasons[1] = r->reasons[1];
-    erpsi_rt_cc_get_status(r->cc[0], &out->cc[0]);
-    erpsi_rt_cc_get_status(r->cc[1], &out->cc[1]);
+    erpsi_rt_cc_get_status(r->rt, r->cc[0], &out->cc[0]);
+    erpsi_rt_cc_get_status(r->rt, r->cc[1], &out->cc[1]);
 }
 
 const char *erpsi_rt_port_name(const erps_rt_t *rt, uint32_t port)

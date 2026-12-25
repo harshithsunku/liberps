@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Continuity check: one session for each pair of MEPs, in software (../cc/) or in hardware (cc_create() of
- * the platform). Both end in the same place, change(), which tells the rings about a signal fail.
+ * the platform). Both leave their state in s->in, from where it reaches the ERPS thread as an event, and
+ * change() tells the rings about a signal fail.
  *
  * A session in hardware is in the list, and so accepts events, before cc_create() is called and until
  * cc_delete() is called. Its ID is never used again. So no event is lost or reaches the wrong session.
@@ -9,6 +10,7 @@
 #include "rt_internal.h"
 
 #define GET_INTERVAL ERPS_SEC(1)
+#define GET_TRIES 3u
 #define PENDING_MIN ERPS_SEC(1)
 
 /* ---- configuration ----------------------------------------------------------------------------------- */
@@ -117,34 +119,46 @@ static void due_at(erps_rt_t *rt, erps_time_t t)
         rt->cc_at = t;
 }
 
+/* Ask the hardware at time @t, or earlier. */
+static void ask_at(erps_rt_t *rt, erps_time_t t)
+{
+    if (t < rt->cc_get_at)
+        rt->cc_get_at = t;
+}
+
+/* The hardware has some time to find out. At the end of it, it is asked once more. */
 static void start_pending(erps_rt_t *rt, struct rt_cc *s)
 {
     erps_time_t limit = erpsi_cc_loss_time(s->cfg.interval_us);
     s->pending_until = erpsi_tadd(rt->now, limit > PENDING_MIN ? limit : PENDING_MIN);
     due_at(rt, s->pending_until);
+    if (rt->p.cc_get)
+        ask_at(rt, s->pending_until);
 }
 
 /* ---- hardware ------------------------------------------------------------------------------------------ */
-
-void erpsi_rt_cc_event(erps_rt_t *rt, struct rt_cc *s, unsigned state)
-{
-    if ((state & ERPS_CC_PENDING) != 0u) {
-        if ((s->state & ERPS_CC_PENDING) == 0u)
-            start_pending(rt, s);
-        else
-            state |= s->state & ERPS_CC_LOC; /* it has waited long enough already */
-    }
-    change(rt, s, state);
-}
 
 static void push_rdi(erps_rt_t *rt, struct rt_cc *s)
 {
     erps_time_t begin = erpsi_rt_now(rt);
     if (!rt->p.cc_set_rdi || rt->p.cc_set_rdi(rt->ctx, s->cfg.id, s->rdi) == 0)
         s->rdi_done = s->rdi;
-    else if (rt->cc_get_at == ERPS_TIME_NEVER)
-        rt->cc_get_at = begin + GET_INTERVAL; /* then again */
+    else
+        ask_at(rt, erpsi_tadd(begin, GET_INTERVAL)); /* and then try again */
     erpsi_rt_call_end(rt, "cc_set_rdi", begin);
+}
+
+/* The hardware does not answer. Its last state stays valid: to call that a failure would cut off a working
+ * node, since it hits both ring ports. If the session is really gone, so are our CCM, and the other end of
+ * the link reports the failure. */
+static void no_answer(erps_rt_t *rt, struct rt_cc *s)
+{
+    if (s->get_failures < GET_TRIES && ++s->get_failures == GET_TRIES)
+        erpsi_rt_log(
+            rt, ERPS_LOG_ERR, ERPS_CAT_CC, NULL,
+            "port %s: the hardware does not tell the state of continuity check session %lu any more; "
+            "the last one stays valid",
+            erpsi_rt_port_name(rt, s->cfg.port), (unsigned long)s->cfg.id);
 }
 
 /* An event that arrives in the meantime may be newer than the answer, so it wins. */
@@ -155,15 +169,17 @@ static void read_state(erps_rt_t *rt, struct rt_cc *s)
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     unsigned state = 0;
     erps_time_t begin = erpsi_rt_now(rt);
-    bool ok = rt->p.cc_get(rt->ctx, s->cfg.id, &state) == 0 && (state & ~RT_CC_ALL) == 0u;
+    int rc = rt->p.cc_get(rt->ctx, s->cfg.id, &state);
     erpsi_rt_call_end(rt, "cc_get", begin);
-    if (!ok && !s->get_failed)
-        erpsi_rt_log(rt, ERPS_LOG_WARN, ERPS_CAT_CC, NULL,
-                     "session %lu: the hardware does not tell its state; the last one stays valid",
-                     (unsigned long)s->cfg.id);
-    s->get_failed = !ok;
-    if (!ok)
+    if (rc != 0 || (state & ~ERPS_CC_ALL) != 0u) {
+        no_answer(rt, s);
         return;
+    }
+    s->get_failures = 0;
+    /* "No defect" may only mean that no CCM has arrived so far. */
+    if ((state & (ERPS_CC_LOC | ERPS_CC_RDI)) == 0u && (s->state & ERPS_CC_PENDING) != 0u &&
+        begin < s->pending_until)
+        state |= ERPS_CC_PENDING;
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     if (s->in.reports == reports)
         (void)erpsi_rt_latch_set(rt, &s->in, state, ERPS_CC_SF_MASK, begin);
@@ -172,77 +188,135 @@ static void read_state(erps_rt_t *rt, struct rt_cc *s)
 
 void erpsi_rt_cc_refresh(erps_rt_t *rt)
 {
-    bool again = false;
     rt->cc_get_at = ERPS_TIME_NEVER;
     for (struct rt_cc *s = rt->in.cc; s; s = s->next) {
         if (!s->hardware)
             continue;
         if (s->rdi != s->rdi_done)
             push_rdi(rt, s);
-        if (rt->p.cc_get)
-            read_state(rt, s);
-        again = again || rt->p.cc_get || s->rdi != s->rdi_done;
+        if (!rt->p.cc_get)
+            continue;
+        read_state(rt, s);
+        erps_time_t now = erpsi_rt_now(rt);
+        ask_at(rt, erpsi_tadd(now, GET_INTERVAL));
+        if ((s->state & ERPS_CC_PENDING) != 0u && now < s->pending_until)
+            ask_at(rt, s->pending_until);
     }
-    if (again)
-        rt->cc_get_at = erpsi_rt_now(rt) + GET_INTERVAL;
 }
 
 /* ---- software ------------------------------------------------------------------------------------------ */
 
-static void log_wrong(erps_rt_t *rt, const struct rt_cc *s, unsigned raised)
+static void log_wrong(erps_rt_t *rt, const struct rt_cc *s, unsigned raised, const struct erps_ccm *c,
+                      int pcp)
 {
-    const struct erps_ccm *c = &s->mep.last_wrong;
-    char what[96], meg[112];
+    char what[96], meg[112], priority[24] = "";
     (void)erps_cc_state_format(raised, what, sizeof what);
     (void)erps_meg_id_format(c->meg_id, meg, sizeof meg);
+    if (pcp >= 0)
+        (void)ERPS_PORT_SNPRINTF(priority, sizeof priority, ", priority %d", pcp);
     erpsi_rt_log(rt, ERPS_LOG_WARN, ERPS_CAT_CC, NULL,
-                 "port %s: %s: CCM from MEP %u, level %u, interval %s, MEG ID %s",
+                 "port %s: %s: CCM from MEP %u, level %u, interval %s%s, MEG ID %s",
                  erpsi_rt_port_name(rt, s->cfg.port), what, c->mep, c->level,
-                 erps_cc_interval_str((erps_cc_interval_t)c->interval), meg);
+                 erps_cc_interval_str((erps_cc_interval_t)c->interval), priority, meg);
+}
+
+/* Handles are often numbers in a row, or differ in some of the upper bits only: multiply to use them all. */
+static struct rt_cc **place_of(erps_rt_t *rt, uint32_t port)
+{
+    return &rt->in.cc_by_port[(port * 0x9E3779B1u) >> 16 & (RT_CC_PLACES - 1u)];
 }
 
 /* The MEP that gets a CCM of @level: the lowest one that is not below it. */
-static struct rt_cc *find_receiver(const erps_rt_t *rt, uint32_t port, uint16_t vid, uint8_t level)
+static struct rt_cc *find_receiver(erps_rt_t *rt, uint32_t port, uint16_t vid, uint8_t level)
 {
     struct rt_cc *best = NULL;
-    for (struct rt_cc *s = rt->in.cc; s; s = s->next)
+    for (struct rt_cc *s = *place_of(rt, port); s; s = s->same_port)
         if (s->cfg.port == port && s->cfg.vid == vid && s->cfg.level >= level &&
             (!best || s->cfg.level < best->cfg.level))
             best = s;
     return best;
 }
 
-void erpsi_rt_cc_rx(erps_rt_t *rt, const struct rt_frame *f)
+/* A CCM goes to a group address that contains its level, or to the MEP itself. */
+static bool is_for(const erps_cc_session_t *c, const erps_eth_t *eth, uint8_t level)
 {
-    erps_eth_t eth;
+    static const uint8_t group[5] = { 0x01, 0x80, 0xC2, 0x00, 0x00 };
+    if (eth->tags > 1u || (eth->tagged && eth->tpid != c->tpid))
+        return false; /* in a VLAN of somebody else */
+    if (memcmp(eth->dst, group, sizeof group) == 0)
+        return eth->dst[5] == (0x30u | level);
+    return memcmp(eth->dst, c->src_mac, sizeof c->src_mac) == 0;
+}
+
+void erpsi_rt_cc_rx(erps_rt_t *rt, uint32_t port, const erps_eth_t *eth, const uint8_t *pdu, size_t len)
+{
     struct erps_ccm c;
-    struct rt_cc *s = NULL;
-    if (erps_eth_parse(f->data, f->len, &eth) == ERPS_DROP_NONE &&
-        erpsi_ccm_decode(f->data + eth.hdr_len, f->len - eth.hdr_len, &c))
-        s = find_receiver(rt, f->port, eth.vid, c.level); /* vid is 0 without a tag */
-    if (!s) {
-        rt->ccm_unmatched++;
-        return;
+    bool valid = erpsi_ccm_decode(pdu, len, &c), signal = false;
+    erps_time_t when = erpsi_rt_now(rt);
+    ERPS_PORT_MUTEX_LOCK(&rt->lock);
+    struct rt_cc *s = valid ? find_receiver(rt, port, eth->vid, c.level) : NULL; /* vid is 0 without a tag */
+    rt->in.rx_ccm++;
+    if (!s || !is_for(&s->cfg, eth, c.level)) {
+        rt->in.ccm_unmatched++;
+    } else if (!s->hardware) {
+        erpsi_mep_rx(&s->mep, &c, eth->tagged ? eth->pcp : -1, when);
+        signal = erpsi_rt_latch_set(rt, &s->in, s->mep.state, ERPS_CC_SF_MASK, when) && erpsi_rt_post(rt);
     }
-    if (s->hardware)
+    ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
+    if (signal)
+        erpsi_rt_signal(rt);
+}
+
+void erpsi_rt_cc_check(erps_rt_t *rt, erps_time_t looked)
+{
+    if (looked < rt->cc_at)
         return;
-    unsigned before = s->mep.state;
-    erpsi_mep_rx(&s->mep, &c, eth.vid ? eth.pcp : -1, rt->now);
-    due_at(rt, erpsi_mep_next(&s->mep));
-    unsigned raised = s->mep.state & ~before & RT_CC_WRONG;
-    if (raised)
-        log_wrong(rt, s, raised);
-    change(rt, s, s->mep.state);
+    for (struct rt_cc *s = rt->in.cc; s; s = s->next) {
+        if (s->hardware)
+            continue;
+        ERPS_PORT_MUTEX_LOCK(&rt->lock);
+        erpsi_mep_check(&s->mep, looked);
+        (void)erpsi_rt_latch_set(rt, &s->in, s->mep.state, ERPS_CC_SF_MASK, looked);
+        ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
+    }
 }
 
 static void send(erps_rt_t *rt, struct rt_cc *s)
 {
     erps_time_t begin = erpsi_rt_now(rt);
-    if (rt->p.tx(rt->ctx, s->cfg.port, s->mep.frame, s->mep.frame_len) == 0)
-        s->tx++;
+    if (rt->p.tx(rt->ctx, s->cfg.port, s->tx.frame, s->tx.len) == 0)
+        s->sent++;
     else
         s->tx_errors++;
     erpsi_rt_call_end(rt, "tx", begin);
+}
+
+static erps_time_t receive_timer(erps_rt_t *rt, const struct rt_cc *s)
+{
+    ERPS_PORT_MUTEX_LOCK(&rt->lock);
+    erps_time_t t = erpsi_mep_next(&s->mep);
+    ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
+    return t;
+}
+
+/* ---- both ---------------------------------------------------------------------------------------------- */
+
+void erpsi_rt_cc_event(erps_rt_t *rt, struct rt_cc *s, unsigned state)
+{
+    if (!s->hardware) {
+        ERPS_PORT_MUTEX_LOCK(&rt->lock);
+        const struct erps_ccm wrong = s->mep.last_wrong;
+        int pcp = s->mep.last_wrong_pcp;
+        ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
+        if (state & ~s->state & RT_CC_WRONG)
+            log_wrong(rt, s, state & ~s->state & RT_CC_WRONG, &wrong, pcp);
+    } else if ((state & ERPS_CC_PENDING) != 0u) {
+        if ((s->state & ERPS_CC_PENDING) == 0u)
+            start_pending(rt, s);
+        else
+            state |= s->state & ERPS_CC_LOC; /* it has waited long enough already */
+    }
+    change(rt, s, state);
 }
 
 void erpsi_rt_cc_run(erps_rt_t *rt, erps_time_t looked)
@@ -253,13 +327,12 @@ void erpsi_rt_cc_run(erps_rt_t *rt, erps_time_t looked)
     for (struct rt_cc *s = rt->in.cc; s; s = s->next) {
         erps_time_t t = ERPS_TIME_NEVER;
         if (!s->hardware) {
-            erpsi_mep_check(&s->mep, looked);
-            change(rt, s, s->mep.state);
-            if (erpsi_mep_tx_due(&s->mep, rt->now))
+            if (erpsi_ccm_tx_due(&s->tx, rt->now))
                 send(rt, s);
-            t = erpsi_mep_next(&s->mep);
+            t = receive_timer(rt, s); /* a CCM can only set one that is later than our next CCM */
+            t = s->tx.at < t ? s->tx.at : t;
         } else if ((s->state & (ERPS_CC_PENDING | ERPS_CC_LOC)) == ERPS_CC_PENDING) {
-            if (rt->now < s->pending_until)
+            if (looked < s->pending_until)
                 t = s->pending_until;
             else
                 change(rt, s, s->state | ERPS_CC_LOC);
@@ -269,8 +342,6 @@ void erpsi_rt_cc_run(erps_rt_t *rt, erps_time_t looked)
     rt->cc_at = next;
 }
 
-/* ---- both ---------------------------------------------------------------------------------------------- */
-
 void erpsi_rt_cc_set_rdi(erps_rt_t *rt, struct rt_cc *s, bool rdi)
 {
     if (!s || s->rdi == rdi)
@@ -279,7 +350,7 @@ void erpsi_rt_cc_set_rdi(erps_rt_t *rt, struct rt_cc *s, bool rdi)
     if (s->hardware)
         push_rdi(rt, s);
     else
-        erpsi_mep_set_rdi(&s->mep, rdi);
+        erpsi_ccm_tx_set_rdi(&s->tx, &s->cfg, rdi);
 }
 
 static void describe(const struct rt_ring *r, erps_port_t p, erps_cc_session_t *out)
@@ -305,13 +376,27 @@ static void describe(const struct rt_ring *r, erps_port_t p, erps_cc_session_t *
     out->dst_mac[5] = (uint8_t)(dst[5] | c->level);
 }
 
+static void link_session(erps_rt_t *rt, struct rt_cc *s)
+{
+    struct rt_cc **place = place_of(rt, s->cfg.port);
+    ERPS_PORT_MUTEX_LOCK(&rt->lock);
+    s->next = rt->in.cc;
+    rt->in.cc = s;
+    s->same_port = *place;
+    *place = s;
+    ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
+}
+
 static void unlink_session(erps_rt_t *rt, struct rt_cc *s)
 {
+    struct rt_cc **at = &rt->in.cc, **place = place_of(rt, s->cfg.port);
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
-    struct rt_cc **at = &rt->in.cc;
     while (*at != s)
         at = &(*at)->next;
     *at = s->next;
+    while (*place != s)
+        place = &(*place)->same_port;
+    *place = s->same_port;
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
 }
 
@@ -326,8 +411,8 @@ static bool start_hardware(erps_rt_t *rt, struct rt_cc *s, const erps_cc_session
     if (rc != 0)
         return false;
     start_pending(rt, s);
-    if (rt->p.cc_get && rt->cc_get_at == ERPS_TIME_NEVER)
-        rt->cc_get_at = begin + GET_INTERVAL;
+    if (rt->p.cc_get)
+        ask_at(rt, erpsi_tadd(begin, GET_INTERVAL));
     return true;
 }
 
@@ -355,18 +440,17 @@ erps_err_t erpsi_rt_cc_open(struct rt_ring *r, erps_port_t p, struct rt_cc **out
     if (!s)
         return refuse(err, errlen, ERPS_E_NOMEM, "out of memory");
     ERPS_PORT_MEMSET(s, 0, sizeof *s);
-    c.id = ++rt->last_cc_id;
+    rt->last_cc_id += rt->last_cc_id == UINT32_MAX ? 2u : 1u; /* never 0 */
+    c.id = rt->last_cc_id;
     s->cfg = c;
     s->cfg.ring = NULL; /* that ring may end before the session does */
+    erpsi_mep_start(&s->mep, &s->cfg, rt->now);
     s->hardware = mode != ERPS_CC_SOFTWARE;
     s->users = 1;
     s->state = ERPS_CC_PENDING;
     s->in.state = ERPS_CC_PENDING;
     s->since = rt->now;
-    ERPS_PORT_MUTEX_LOCK(&rt->lock);
-    s->next = rt->in.cc;
-    rt->in.cc = s;
-    ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
+    link_session(rt, s);
 
     if (s->hardware && !start_hardware(rt, s, &c)) {
         if (mode == ERPS_CC_HARDWARE) {
@@ -381,11 +465,12 @@ erps_err_t erpsi_rt_cc_open(struct rt_ring *r, erps_port_t p, struct rt_cc **out
                      "port %d: the hardware does not take the continuity check: it runs in software", (int)p);
         ERPS_PORT_MUTEX_LOCK(&rt->lock);
         s->hardware = false;
-        s->in.changed = false;
+        ERPS_PORT_MEMSET(&s->in, 0, sizeof s->in); /* the hardware may have reported something */
+        s->in.state = ERPS_CC_PENDING;
         ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     }
     if (!s->hardware) {
-        erpsi_mep_start(&s->mep, &c, rt->now);
+        erpsi_ccm_tx_start(&s->tx, &s->cfg, rt->now);
         due_at(rt, rt->now);
     }
     *out = s;
@@ -405,7 +490,7 @@ void erpsi_rt_cc_release(erps_rt_t *rt, struct rt_cc *s)
     ERPS_PORT_FREE(s);
 }
 
-void erpsi_rt_cc_get_status(const struct rt_cc *s, erps_cc_status_t *out)
+void erpsi_rt_cc_get_status(erps_rt_t *rt, const struct rt_cc *s, erps_cc_status_t *out)
 {
     ERPS_PORT_MEMSET(out, 0, sizeof *out);
     if (!s)
@@ -413,6 +498,7 @@ void erpsi_rt_cc_get_status(const struct rt_cc *s, erps_cc_status_t *out)
     out->runs_in = s->hardware ? ERPS_CC_HARDWARE : ERPS_CC_SOFTWARE;
     out->id = s->cfg.id;
     out->known = s->state != ERPS_CC_PENDING;
+    out->stale = s->get_failures == GET_TRIES;
     out->state = s->state;
     out->signal_fail = s->signal_fail;
     out->tx_rdi = s->rdi;
@@ -420,21 +506,27 @@ void erpsi_rt_cc_get_status(const struct rt_cc *s, erps_cc_status_t *out)
     out->failures = s->failures;
     if (s->hardware)
         return;
-    out->tx = s->tx;
+    out->tx = s->sent;
     out->tx_errors = s->tx_errors;
+    out->late = s->tx.late;
+    ERPS_PORT_MUTEX_LOCK(&rt->lock);
     out->rx = s->mep.rx;
     out->rx_wrong = s->mep.rx_wrong;
-    out->late = s->mep.late;
-    ERPS_PORT_MEMCPY(out->wrong_meg_id, s->mep.last_wrong.meg_id, ERPS_MEG_ID_LEN);
-    out->wrong_mep = s->mep.last_wrong.mep;
-    out->wrong_level = s->mep.last_wrong.level;
-    out->wrong_interval = s->mep.last_wrong.interval;
+    const struct erps_ccm wrong = s->mep.last_wrong;
+    out->wrong_priority = s->mep.last_wrong_pcp;
+    ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
+    ERPS_PORT_MEMCPY(out->wrong_meg_id, wrong.meg_id, ERPS_MEG_ID_LEN);
+    out->wrong_mep = wrong.mep;
+    out->wrong_level = wrong.level;
+    out->wrong_interval = wrong.interval;
 }
 
-void erpsi_rt_cc_clear_counters(struct rt_cc *s)
+void erpsi_rt_cc_clear_counters(erps_rt_t *rt, struct rt_cc *s)
 {
     if (!s)
         return;
-    s->failures = s->tx = s->tx_errors = 0;
-    s->mep.rx = s->mep.rx_wrong = s->mep.late = 0;
+    s->failures = s->sent = s->tx_errors = s->tx.late = 0;
+    ERPS_PORT_MUTEX_LOCK(&rt->lock);
+    s->mep.rx = s->mep.rx_wrong = 0;
+    ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
 }

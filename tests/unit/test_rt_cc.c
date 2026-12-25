@@ -19,11 +19,13 @@ static erps_ring_config_t cc_ring(const char *name, unsigned a, unsigned b, erps
     return c;
 }
 
-/* The peer on ring port @port sends a CCM; @change (may be NULL) makes it a wrong one. */
-static void peer_ccm(struct nos *n, unsigned port, void (*change)(erps_cc_session_t *s), bool rdi)
+static const uint8_t group[6] = { 0x01, 0x80, 0xC2, 0x00, 0x00, 0x30 }; /* level 0 */
+
+/* The peer on ring port @port sends a CCM; @change (may be NULL) makes it a wrong one. Returns its length. */
+static size_t ccm_of_peer(uint8_t buf[ERPS_CCM_FRAME_MAX], unsigned port,
+                          void (*change)(erps_cc_session_t *s), bool rdi)
 {
     erps_cc_session_t s;
-    uint8_t buf[ERPS_CCM_FRAME_MAX];
     memset(&s, 0, sizeof s);
     CHECK_EQ(erps_meg_id_icc("LINK", s.meg_id), ERPS_OK);
     s.mep = (uint16_t)(2 - port);
@@ -31,11 +33,16 @@ static void peer_ccm(struct nos *n, unsigned port, void (*change)(erps_cc_sessio
     s.tpid = 0x8100;
     s.pcp = 7;
     s.src_mac[0] = 2;
-    s.dst_mac[0] = 1;
+    memcpy(s.dst_mac, group, 6);
     if (change)
         change(&s);
-    size_t len = erpsi_ccm_encode(&s, rdi, buf, sizeof buf);
-    CHECK_EQ(erps_rt_rx(n->rt, port, buf, len), ERPS_OK);
+    return erpsi_ccm_encode(&s, rdi, buf, ERPS_CCM_FRAME_MAX);
+}
+
+static void peer_ccm(struct nos *n, unsigned port, void (*change)(erps_cc_session_t *s), bool rdi)
+{
+    uint8_t buf[ERPS_CCM_FRAME_MAX];
+    CHECK_EQ(erps_rt_rx(n->rt, port, buf, ccm_of_peer(buf, port, change, rdi)), ERPS_OK);
 }
 
 static void wrong_meg(erps_cc_session_t *s)
@@ -179,7 +186,7 @@ TEST(rt_cc_wrong_peer)
     nos_end(n);
 }
 
-/* 200 ms without the CPU: no CCM was lost, they wait in the queue. Afterwards one CCM is sent, not 20. */
+/* 200 ms without the ERPS thread: every CCM was seen all the same. Afterwards one CCM is sent, not 20. */
 TEST(rt_cc_busy_cpu_is_not_a_broken_link)
 {
     struct nos *n = nos_new(NULL, NULL);
@@ -204,6 +211,155 @@ TEST(rt_cc_busy_cpu_is_not_a_broken_link)
     peers_send(n, ERPS_MSEC(20));
     s = status(n, "R1");
     CHECK_EQ(s.cc[0].failures + s.cc[1].failures, 0);
+    nos_end(n);
+}
+
+static void count_wakeup(void *ctx)
+{
+    ((struct nos *)ctx)->wakeups++;
+}
+
+/* As long as nothing changes, CCM do not wake up the ERPS thread; and a flood of them on one port does not
+ * push out those on another. */
+TEST(rt_cc_flood)
+{
+    erps_platform_t p = nos_platform();
+    p.wakeup = count_wakeup;
+    struct nos *n = nos_new(&p, NULL);
+    erps_ring_config_t c = cc_ring("R1", 0, 1, ERPS_CC_SOFTWARE);
+    CHECK_EQ(apply(n, &c, 0), ERPS_OK);
+    peers_send(n, ERPS_MSEC(50));
+    unsigned wakeups = n->wakeups;
+    for (int round = 0; round < 10; round++) {
+        for (int i = 0; i < 1000; i++)
+            peer_ccm(n, 0, NULL, false);
+        peer_ccm(n, 1, NULL, false);
+        CHECK_EQ(n->wakeups, wakeups);
+        nos_pass(n, INTERVAL);
+        wakeups = n->wakeups;
+    }
+    peer_ccm(n, 0, wrong_meg, false);
+    CHECK_EQ(n->wakeups, wakeups + 1);
+    nos_pass(n, 0);
+    erps_ring_status_t s = status(n, "R1");
+    CHECK_EQ(s.cc[0].failures, 1);
+    CHECK_EQ(s.cc[1].failures, 0);
+    CHECK_EQ(s.cc[0].rx, 10005);
+    CHECK_EQ(s.cc[1].rx, 15);
+    nos_end(n);
+}
+
+/* A CCM counts only if it was sent to us and in our VLAN. */
+TEST(rt_cc_address_and_tags)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    erps_ring_config_t c = cc_ring("R1", 0, 1, ERPS_CC_SOFTWARE);
+    c.cc.port[1].vid = 55;
+    CHECK_EQ(apply(n, &c, 0), ERPS_OK);
+    uint8_t f[ERPS_CCM_FRAME_MAX + 4u], plain[ERPS_CCM_FRAME_MAX];
+    static const struct {
+        uint8_t dst[6];
+        bool ok;
+    } to[] = {
+        { { 0x01, 0x80, 0xC2, 0, 0, 0x30 }, true },
+        { { 0x01, 0x80, 0xC2, 0, 0, 0x31 }, false }, /* that of another level */
+        { { 0x01, 0x80, 0xC2, 0, 0, 0x38 }, false }, /* that of link trace messages */
+        { { 0x01, 0x80, 0xC2, 0, 0, 0x00 }, false },
+        { { 2, 0, 0, 0, 0, 0 }, true }, /* port 0 itself */
+        { { 2, 0, 0, 0, 0, 9 }, false },
+        { { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }, false },
+    };
+    uint64_t good = 0, bad = 0;
+    size_t len = ccm_of_peer(plain, 0, NULL, false);
+    for (size_t i = 0; i < sizeof to / sizeof to[0]; i++) {
+        memcpy(plain, to[i].dst, 6);
+        CHECK_EQ(erps_rt_rx(n->rt, 0, plain, len), ERPS_OK);
+        good += to[i].ok;
+        bad += !to[i].ok;
+        CHECK_EQ(status(n, "R1").cc[0].rx, good);
+    }
+
+    /* with a tag that has a priority only: VLAN 0 is no VLAN */
+    memcpy(plain, group, 6);
+    memcpy(f, plain, 12);
+    memcpy(f + 12, (const uint8_t[4]){ 0x81, 0x00, 0x20, 0x00 }, 4);
+    memcpy(f + 16, plain + 12, len - 12);
+    CHECK_EQ(erps_rt_rx(n->rt, 0, f, len + 4), ERPS_OK);
+    erps_ring_status_t s = status(n, "R1");
+    CHECK_EQ(s.cc[0].rx, ++good);
+    CHECK_EQ(s.cc[0].wrong_priority, 1);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    CHECK_EQ(run(n, "show erps continuity-check"), ERPS_OK);
+    CHECK(says(n, "port 0 (eth0): wrong-priority for"));
+    CHECK(says(n, "last wrong CCM: MEP 2, level 0, interval 10ms, priority 1, MEG ID icc LINK"));
+
+    /* port 1 is in VLAN 55: not without a tag, with a second one, or with that of a provider bridge */
+    len = ccm_of_peer(plain, 1, NULL, false);
+    CHECK_EQ(erps_rt_rx(n->rt, 1, plain, len), ERPS_OK);
+    len = ccm_of_peer(plain, 1, other_vlan, false);
+    CHECK_EQ(erps_rt_rx(n->rt, 1, plain, len), ERPS_OK);
+    memcpy(f, plain, 12);
+    memcpy(f + 12, (const uint8_t[4]){ 0x81, 0x00, 0xE0, 55 }, 4);
+    memcpy(f + 16, plain + 12, len - 12);
+    CHECK_EQ(erps_rt_rx(n->rt, 1, f, len + 4), ERPS_OK);
+    plain[12] = 0x88;
+    plain[13] = 0xA8;
+    CHECK_EQ(erps_rt_rx(n->rt, 1, plain, len), ERPS_OK);
+    s = status(n, "R1");
+    CHECK_EQ(s.cc[1].rx, 1);
+    CHECK_EQ(s.cc[1].rx_wrong, 0);
+    erps_rt_stats_t st;
+    CHECK_EQ(erps_rt_get_stats(n->rt, &st), ERPS_OK);
+    CHECK_EQ(st.ccm_unmatched, bad + 3);
+    CHECK_EQ(st.rx_ccm, good + bad + 4);
+
+    /* the same from an SDK that removes the header */
+    len = ccm_of_peer(plain, 1, NULL, false);
+    erps_rx_meta_t meta;
+    memset(&meta, 0, sizeof meta);
+    memcpy(meta.dst, group, 6);
+    meta.vid = 55;
+    meta.pcp = 7;
+    CHECK_EQ(erps_rt_rx_pdu(n->rt, 1, &meta, plain + 14, len - 14), ERPS_OK);
+    CHECK_EQ(status(n, "R1").cc[1].rx, 2);
+    meta.vid = 0;
+    CHECK_EQ(erps_rt_rx_pdu(n->rt, 1, &meta, plain + 14, len - 14), ERPS_OK);
+    len = ccm_of_peer(plain, 0, NULL, false);
+    CHECK_EQ(erps_rt_rx_pdu(n->rt, 0, &meta, plain + 14, len - 14), ERPS_OK);
+    s = status(n, "R1");
+    CHECK_EQ(s.cc[1].rx, 2);
+    CHECK_EQ(s.cc[0].rx, good + 1);
+    nos_end(n);
+}
+
+/* The hold-off timer applies to the continuity check like to any other failure. */
+TEST(rt_cc_holdoff)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    erps_ring_config_t c = cc_ring("R1", 0, 1, ERPS_CC_SOFTWARE);
+    c.cfg.holdoff_ms = 200;
+    CHECK_EQ(apply(n, &c, 0), ERPS_OK);
+    peers_send(n, ERPS_MSEC(50));
+    for (int i = 0; i < 20; i++) {
+        peer_ccm(n, 0, NULL, false);
+        nos_pass(n, INTERVAL);
+    }
+    erps_ring_status_t s = status(n, "R1");
+    CHECK_EQ(s.sf_reasons[1], ERPS_SF_CC);
+    CHECK(s.status.state != ERPS_STATE_PROTECTION);
+    for (int i = 0; i < 5; i++) {
+        peer_ccm(n, 0, NULL, false);
+        nos_pass(n, INTERVAL);
+    }
+    CHECK_EQ(status(n, "R1").status.state, ERPS_STATE_PROTECTION);
+
+    /* the ring starts again: new sessions, which know nothing yet */
+    uint32_t id = s.cc[1].id;
+    CHECK_EQ(run(n, "erps ring R1 restart"), ERPS_OK);
+    s = status(n, "R1");
+    CHECK(s.cc[1].id > id);
+    CHECK_EQ(s.cc[1].state, ERPS_CC_PENDING);
+    CHECK_EQ(s.cc[1].rx, 0);
     nos_end(n);
 }
 
@@ -233,7 +389,7 @@ static void report(struct nos *n, int p, unsigned state)
     struct nos_cc *cc = nos_cc(n, id);
     REQUIRE(cc != NULL);
     cc->state = state;
-    CHECK_EQ(erps_rt_cc_event(n->rt, id, state), ERPS_OK);
+    CHECK_EQ(erps_rt_cc_event(n->rt, id, state, ERPS_CC_ALL), ERPS_OK);
 }
 
 TEST(rt_cc_hardware)
@@ -289,10 +445,10 @@ TEST(rt_cc_hardware)
 
     CHECK_EQ(erps_rt_ring_delete(n->rt, "R1"), ERPS_OK);
     CHECK(strstr(n->calls, "cc-(0) cc-(1) down(R1)") != NULL);
-    CHECK_EQ(erps_rt_cc_event(n->rt, s.cc[1].id, 0), ERPS_E_NOTFOUND);
-    CHECK_EQ(erps_rt_cc_event(n->rt, 0, 0), ERPS_E_NOTFOUND);
-    CHECK_EQ(erps_rt_cc_event(n->rt, s.cc[1].id, 0x100), ERPS_E_INVAL);
-    CHECK_EQ(erps_rt_cc_event(NULL, 1, 0), ERPS_E_INVAL);
+    CHECK_EQ(erps_rt_cc_event(n->rt, s.cc[1].id, 0, ERPS_CC_ALL), ERPS_E_NOTFOUND);
+    CHECK_EQ(erps_rt_cc_event(n->rt, 0, 0, ERPS_CC_ALL), ERPS_E_NOTFOUND);
+    CHECK_EQ(erps_rt_cc_event(n->rt, s.cc[1].id, 0x100, ERPS_CC_ALL), ERPS_E_INVAL);
+    CHECK_EQ(erps_rt_cc_event(NULL, 1, 0, ERPS_CC_ALL), ERPS_E_INVAL);
     erps_rt_stats_t st;
     CHECK_EQ(erps_rt_get_stats(n->rt, &st), ERPS_OK);
     CHECK_EQ(st.stale_cc_events, 4); /* two of them from nos_cc_delete() */
@@ -340,14 +496,104 @@ TEST(rt_cc_hardware_lost_events)
 
     n->fail_cc_get = true; /* no answer: the last state stays */
     nos_cc(n, id)->state = ERPS_CC_LOC;
-    nos_pass(n, ERPS_SEC(3));
+    nos_pass(n, ERPS_SEC(2));
+    CHECK(!status(n, "R1").cc[0].stale);
+    nos_pass(n, ERPS_SEC(60));
+    CHECK(status(n, "R1").cc[0].stale);
     CHECK_EQ(status(n, "R1").sf_reasons[0], 0);
+    CHECK_EQ(run(n, "show erps continuity-check"), ERPS_OK);
+    CHECK(says(n, "port 0 (eth0): ok (the hardware has stopped answering) for "));
     CHECK_EQ(run(n, "show erps log"), ERPS_OK);
-    const char *first = strstr(n->out, "does not tell its state");
+    const char *first = strstr(n->out, "port eth0: the hardware does not tell the state");
     REQUIRE(first != NULL);
+    CHECK(strstr(first + 1, "port eth0: the hardware does not tell") == NULL);
     n->fail_cc_get = false;
     nos_pass(n, ERPS_SEC(1));
+    CHECK(!status(n, "R1").cc[0].stale);
     CHECK_EQ(status(n, "R1").sf_reasons[0], ERPS_SF_CC);
+
+    nos_cc(n, id)->state = 0x100; /* nonsense is no answer either */
+    nos_pass(n, ERPS_SEC(3));
+    CHECK(status(n, "R1").cc[0].stale);
+    CHECK_EQ(status(n, "R1").cc[0].state, ERPS_CC_LOC);
+    nos_end(n);
+}
+
+/* What the events of an SDK say, one defect at a time. */
+TEST(rt_cc_hardware_events_one_by_one)
+{
+    struct nos *n = asic_new();
+    erps_ring_config_t c = cc_ring("R1", 0, 1, ERPS_CC_HARDWARE);
+    CHECK_EQ(apply(n, &c, 0), ERPS_OK);
+    const uint32_t id = status(n, "R1").cc[0].id;
+    static const struct {
+        unsigned set, clear, state;
+    } events[] = {
+        { ERPS_CC_WRONG_MEG, 0, ERPS_CC_PENDING | ERPS_CC_WRONG_MEG }, /* says nothing about the peer */
+        { 0, ERPS_CC_WRONG_MEG, ERPS_CC_PENDING },
+        { ERPS_CC_RDI, 0, ERPS_CC_RDI },
+        { ERPS_CC_LOC, 0, ERPS_CC_RDI | ERPS_CC_LOC },
+        { 0, ERPS_CC_RDI, ERPS_CC_LOC },
+        { ERPS_CC_WRONG_MEP, ERPS_CC_LOC, ERPS_CC_WRONG_MEP },
+        { ERPS_CC_LOC, ERPS_CC_LOC, ERPS_CC_WRONG_MEP | ERPS_CC_LOC },
+        { 0, 0, ERPS_CC_WRONG_MEP | ERPS_CC_LOC },
+        { ERPS_CC_PENDING, ERPS_CC_ALL, ERPS_CC_PENDING },
+        { 0, ERPS_CC_LOC, 0 },
+    };
+    for (size_t i = 0; i < sizeof events / sizeof events[0]; i++) {
+        CHECK_EQ(erps_rt_cc_event(n->rt, id, events[i].set, events[i].clear), ERPS_OK);
+        CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+        CHECK_EQ(status(n, "R1").cc[0].state, events[i].state);
+    }
+    CHECK_EQ(erps_rt_cc_event(n->rt, id, 0, 0x100), ERPS_E_INVAL);
+    nos_end(n);
+}
+
+/* An ASIC without an event for the first CCM shows "no defect" from the beginning. That is believed only when
+ * it has had the time to miss some. */
+TEST(rt_cc_hardware_no_defect_from_the_beginning)
+{
+    struct nos *n = asic_new();
+    erps_ring_config_t c = cc_ring("R1", 0, 1, ERPS_CC_HARDWARE);
+    c.cc.port[0].interval = c.cc.port[1].interval = ERPS_CC_1S;
+    CHECK_EQ(apply(n, &c, 0), ERPS_OK);
+    nos_cc(n, status(n, "R1").cc[0].id)->state = 0;
+    nos_cc(n, status(n, "R1").cc[1].id)->state = ERPS_CC_WRONG_PRIORITY;
+    nos_pass(n, ERPS_MSEC(3499));
+    CHECK_EQ(status(n, "R1").cc[0].state, ERPS_CC_PENDING);
+    CHECK_EQ(status(n, "R1").cc[1].state, ERPS_CC_PENDING | ERPS_CC_WRONG_PRIORITY);
+    CHECK_EQ(n->cc_gets, 6);
+    nos_pass(n, ERPS_MSEC(1));
+    erps_ring_status_t s = status(n, "R1");
+    CHECK_EQ(s.cc[0].state, 0);
+    CHECK_EQ(s.cc[1].state, ERPS_CC_WRONG_PRIORITY);
+    CHECK_EQ(s.cc[0].failures + s.cc[1].failures, 0);
+    nos_end(n);
+}
+
+/* The hardware reports something and then refuses the session. In software it starts from the beginning. */
+static int create_reports_and_fails(void *ctx, const erps_cc_session_t *s)
+{
+    struct nos *n = ctx;
+    CHECK_EQ(erps_rt_cc_event(n->rt, s->id, ERPS_CC_LOC, ERPS_CC_ALL), ERPS_OK);
+    return -1;
+}
+
+TEST(rt_cc_refused_after_an_event)
+{
+    erps_platform_t p = nos_platform();
+    nos_add_asic(&p);
+    p.cc_create = create_reports_and_fails;
+    struct nos *n = nos_new(&p, NULL);
+    erps_ring_config_t c = cc_ring("R1", 0, 1, ERPS_CC_AUTO);
+    CHECK_EQ(apply(n, &c, 0), ERPS_OK);
+    nos_pass(n, 0);
+    erps_ring_status_t s = status(n, "R1");
+    CHECK_EQ(s.cc[0].runs_in, ERPS_CC_SOFTWARE);
+    CHECK_EQ(s.cc[0].state, ERPS_CC_PENDING);
+    peers_send(n, ERPS_MSEC(20));
+    CHECK_EQ(status(n, "R1").cc[0].state, 0);
+    CHECK_EQ(status(n, "R1").cc[0].failures, 0);
     nos_end(n);
 }
 
@@ -356,7 +602,7 @@ static int get_with_event(void *ctx, uint32_t id, unsigned *state)
 {
     struct nos *n = ctx;
     *state = 0;
-    return erps_rt_cc_event(n->rt, id, ERPS_CC_LOC) == ERPS_OK ? 0 : -1;
+    return erps_rt_cc_event(n->rt, id, ERPS_CC_LOC, ERPS_CC_ALL) == ERPS_OK ? 0 : -1;
 }
 
 TEST(rt_cc_event_beats_older_answer)
@@ -450,7 +696,7 @@ TEST(rt_cc_hardware_is_strict_and_auto_is_not)
     erps_ring_status_t s = status(n, "R1");
     CHECK_EQ(s.cc[0].runs_in, ERPS_CC_HARDWARE);
     CHECK_EQ(s.cc[1].runs_in, ERPS_CC_SOFTWARE);
-    CHECK_EQ(erps_rt_cc_event(n->rt, s.cc[1].id, 0), ERPS_E_NOTFOUND);
+    CHECK_EQ(erps_rt_cc_event(n->rt, s.cc[1].id, 0, ERPS_CC_ALL), ERPS_E_NOTFOUND);
     CHECK_EQ(run(n, "show erps continuity-check"), ERPS_OK);
     CHECK(says(n, "in hardware (auto)"));
     CHECK(says(n, "in software (auto)"));
@@ -541,7 +787,7 @@ TEST(rt_cc_change_needs_a_restart)
     CHECK(strstr(why, "continuity-check cannot change while the ring is enabled") != NULL);
     CHECK_EQ(apply(n, &c, ERPS_APPLY_RESTART), ERPS_OK);
     CHECK(status(n, "R1").cc[1].id > id); /* a late event of the old session does no harm */
-    CHECK_EQ(erps_rt_cc_event(n->rt, id, ERPS_CC_LOC), ERPS_E_NOTFOUND);
+    CHECK_EQ(erps_rt_cc_event(n->rt, id, ERPS_CC_LOC, ERPS_CC_ALL), ERPS_E_NOTFOUND);
     c.cc.mode = ERPS_CC_OFF;
     CHECK_EQ(apply(n, &c, ERPS_APPLY_RESTART), ERPS_OK);
     CHECK_EQ(status(n, "R1").cc[1].runs_in, ERPS_CC_OFF);
@@ -657,6 +903,9 @@ TEST(rt_cc_commands)
         "continuity-check mode fast",
         "continuity-check port 2 mep 1",
         "continuity-check port",
+        "continuity-check port 0",
+        "continuity-check mep 1 port 0",
+        "continuity-check port 0 mode software",
         "continuity-check mep",
         "continuity-check mep 0",
         "continuity-check peer 8192",

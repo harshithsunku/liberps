@@ -200,10 +200,16 @@ typedef struct {
     /** End a session: no more CCM when this returns. Required with cc_create(). */
     void (*cc_delete)(void *ctx, uint32_t id);
     /** Set or clear the RDI flag in the transmitted CCM: set while the port has failed for whatever
-     *  reason. Repeated after an error. NULL: the hardware does it itself. */
+     *  reason. Repeated after an error. NULL: the peer is not told, except about what the hardware finds
+     *  and reports itself. */
     int (*cc_set_rdi)(void *ctx, uint32_t id, bool rdi);
     /** Read the present state (ERPS_CC_*). Used every second and after lost events, so an event that
-     *  the SDK never delivered does no lasting harm. NULL: events only. */
+     *  the SDK never delivered does no lasting harm. As long as a session is pending, an answer without
+     *  ERPS_CC_LOC and ERPS_CC_RDI is believed only after the start-up wait (see erps_cc.h). An error:
+     *  the last state stays valid; if it lasts, it is logged and shown. NULL: events only.
+     *
+     *  An ASIC that has restarted has lost its sessions, and which ports are blocked: restart the rings
+     *  (erps_rt_ring_apply() with ERPS_APPLY_RESTART_ALWAYS). */
     int (*cc_get)(void *ctx, uint32_t id, unsigned *state);
 
     /* ---- optional: services ---- */
@@ -238,8 +244,7 @@ typedef struct {
 
 /** Sizes. 0 = default. All memory is allocated by erps_rt_create() and when a ring is created. */
 typedef struct {
-    uint32_t rx_frames;   /**< length of the R-APS queue and of the CCM queue, in frames (256);
-                               rounded up to a power of 2 */
+    uint32_t rx_frames;   /**< length of the R-APS queue, in frames (256); rounded up to a power of 2 */
     uint32_t max_ports;   /**< ports whose state is kept (512): with port_link() only the ring ports
                                and those named in erps_rt_sf(), otherwise all in erps_rt_link() */
     uint32_t log_entries; /**< messages kept for "show erps log" (256) */
@@ -283,15 +288,18 @@ ERPS_API erps_time_t erps_rt_next_deadline(erps_rt_t *rt);
 
 /**
  * A frame received on @p port: Ethernet header with the VLAN tag, if there was one, no FCS. Pass
- * everything with EtherType 0x8902. The frame is copied. ERPS_OK: it is in the queue; whether it belongs
- * to a ring is found out later (see raps_unmatched in erps_rt_stats_t). ERPS_E_DROPPED: neither R-APS nor
- * CCM, or an R-APS longer than 240 octets (ERPS_PORT_FRAME_MAX when the library was built).
- * ERPS_E_NOSPACE: the queue is full.
- * All are counted.
+ * everything with EtherType 0x8902. It is not used any more when this returns.
+ *
+ * An R-APS is copied into a queue. A CCM is looked at at once, in your thread, so a flood of CCM on one
+ * port does no harm to another. ERPS_OK says nothing about whether the frame belongs to a ring: see
+ * raps_unmatched and ccm_unmatched in erps_rt_stats_t. ERPS_E_DROPPED: neither R-APS nor CCM, or an
+ * R-APS longer than 240 octets (ERPS_PORT_FRAME_MAX when the library was built). ERPS_E_NOSPACE: the
+ * queue is full. All are counted.
  */
 ERPS_API erps_err_t erps_rt_rx(erps_rt_t *rt, uint32_t port, const uint8_t *frame, size_t len);
 /** The same if your SDK has already removed the header: @p pdu starts after the EtherType. meta->vid = 0:
- *  the frame had no VLAN tag. More than 4094: ERPS_E_INVAL. */
+ *  the frame had no VLAN tag. More than 4094: ERPS_E_INVAL. meta->dst counts: R-APS and CCM that were
+ *  sent to other addresses are not for us. */
 ERPS_API erps_err_t erps_rt_rx_pdu(erps_rt_t *rt, uint32_t port, const erps_rx_meta_t *meta,
                                    const uint8_t *pdu, size_t len);
 
@@ -309,9 +317,16 @@ ERPS_API erps_err_t erps_rt_link(erps_rt_t *rt, uint32_t port, bool up);
 ERPS_API erps_err_t erps_rt_sf(erps_rt_t *rt, uint32_t port, bool failed);
 /** Events were lost: ask port_link() and cc_get() for the state of everything. */
 ERPS_API void erps_rt_resync(erps_rt_t *rt);
-/** State of a continuity check session in hardware: ERPS_CC_*, the complete new state. ERPS_E_NOTFOUND:
- *  no such session (any more); counted, no harm. */
-ERPS_API erps_err_t erps_rt_cc_event(erps_rt_t *rt, uint32_t id, unsigned state);
+/** A continuity check session in hardware has news: the defects in @p set are there, those in @p clear are
+ *  not (ERPS_CC_*). All others stay as they are, so the events of an SDK can be passed on one by one:
+ *
+ *      timeout          erps_rt_cc_event(rt, id, ERPS_CC_LOC, 0)
+ *      CCM are back     erps_rt_cc_event(rt, id, 0, ERPS_CC_LOC)
+ *      complete state   erps_rt_cc_event(rt, id, state, ERPS_CC_ALL)
+ *
+ *  A bit in both is set. News about ERPS_CC_LOC or ERPS_CC_RDI end ERPS_CC_PENDING, unless that is in
+ *  @p set. ERPS_E_NOTFOUND: no such session (any more); counted, no harm. */
+ERPS_API erps_err_t erps_rt_cc_event(erps_rt_t *rt, uint32_t id, unsigned set, unsigned clear);
 
 /* ---- rings ------------------------------------------------------------------------------------- */
 
@@ -396,13 +411,13 @@ ERPS_API void erps_rt_log(erps_rt_t *rt, erps_log_level_t level, const char *rin
 /* ---- statistics -------------------------------------------------------------------------------- */
 
 typedef struct {
-    uint64_t rx_raps, rx_ccm;           /**< frames accepted by erps_rt_rx() */
+    uint64_t rx_raps, rx_ccm;           /**< from erps_rt_rx(); R-APS: without the lost ones */
     uint64_t rx_other;                  /**< not R-APS and not CCM, or too short */
     uint64_t rx_too_long;               /**< R-APS that were too long, see erps_rt_rx() */
-    uint64_t rx_raps_full, rx_ccm_full; /**< dropped because the queue was full */
-    uint32_t rx_raps_peak, rx_ccm_peak; /**< most frames waiting at one time */
+    uint64_t rx_raps_full;              /**< dropped because the queue was full */
+    uint32_t rx_raps_peak;              /**< most frames waiting at one time */
     uint64_t raps_unmatched;            /**< R-APS that belong to no ring */
-    uint64_t ccm_unmatched;             /**< CCM that belong to no session */
+    uint64_t ccm_unmatched;             /**< of rx_ccm: those that belong to no session */
     uint64_t stale_cc_events;           /**< erps_rt_cc_event() for a session that does not exist */
     uint64_t resyncs;
     uint64_t runs;                      /**< times the ERPS thread woke up */

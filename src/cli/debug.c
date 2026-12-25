@@ -113,8 +113,8 @@ erps_err_t erpsi_cli_cmd_clear(struct cli *c, char **t, int n)
             continue;
         if (counters) {
             erps_clear_counters(e);
-            erpsi_rt_cc_clear_counters(rt->rings[k]->cc[0]);
-            erpsi_rt_cc_clear_counters(rt->rings[k]->cc[1]);
+            erpsi_rt_cc_clear_counters(rt, rt->rings[k]->cc[0]);
+            erpsi_rt_cc_clear_counters(rt, rt->rings[k]->cc[1]);
         } else {
             erps_clear_history(e);
         }

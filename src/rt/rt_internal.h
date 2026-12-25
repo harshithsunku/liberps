@@ -65,28 +65,33 @@ struct rt_port {
     struct rt_latch in;    /* ERPS_SF_LINK, ERPS_SF_EXTERNAL */
 };
 
-#define RT_CC_ALL 0xFFu   /* every ERPS_CC_* bit */
+#define RT_CC_PLACES 64u  /* a power of 2 */
 #define RT_CC_WRONG 0x3Eu /* every ERPS_CC_WRONG_* bit */
 
 /* A continuity check session. The ring ports with the same MEPs share it. */
 struct rt_cc {
-    struct rt_cc *next;    /* the list changes under the lock; the ERPS thread reads it without */
+    /* Both lists change under the lock; the ERPS thread reads them without. */
+    struct rt_cc *next;      /* all sessions */
+    struct rt_cc *same_port; /* those in one place of in.cc_by_port */
     erps_cc_session_t cfg; /* without cfg.ring */
     bool hardware;         /* written under the lock */
-    struct rt_latch in;    /* under lock; hardware: ERPS_CC_* as reported */
+    /* under lock */
+    struct rt_latch in;  /* ERPS_CC_*: as the hardware reported it, or the state of mep */
+    struct erps_mep mep; /* software: each CCM is handled in the thread that brings it */
 
+    /* ERPS thread only */
     unsigned users;
     unsigned state; /* ERPS_CC_* */
     bool signal_fail;
     erps_time_t since;
     uint64_t failures;
     /* hardware */
-    bool rdi, rdi_done; /* wanted; what the hardware has */
-    bool get_failed;
+    bool rdi, rdi_done;        /* wanted; what the hardware has */
+    unsigned get_failures;     /* of cc_get(), one after the other */
     erps_time_t pending_until; /* then it counts as failed */
     /* software */
-    struct erps_mep mep;
-    uint64_t tx, tx_errors;
+    struct erps_ccm_tx tx;
+    uint64_t sent, tx_errors;
 };
 
 /* A change of a port (cc == NULL) or of a session in hardware. */
@@ -146,10 +151,11 @@ struct erps_rt {
 
     ERPS_PORT_MUTEX_T lock;
     struct { /* under lock */
-        struct rt_queue raps, ccm;
+        struct rt_queue raps;
         struct rt_port *ports;
         uint32_t n_ports, max_ports;
         struct rt_cc *cc;
+        struct rt_cc *cc_by_port[RT_CC_PLACES]; /* the same, to find the one for a CCM */
         bool states_changed; /* of a port or a session */
         bool resync;
         bool quit;
@@ -162,7 +168,7 @@ struct erps_rt {
         unsigned visitors;            /* other threads that will still touch the runtime */
         bool wanted;                  /* a thread waits until one of the last three has changed */
         struct rt_request *calls, *last_call;
-        uint64_t rx_other, rx_too_long, stale_cc_events;
+        uint64_t rx_other, rx_too_long, rx_ccm, ccm_unmatched, stale_cc_events;
     } in;
 
     /* ERPS thread only */
@@ -182,12 +188,12 @@ struct erps_rt {
     struct rt_monitor *monitors;
 
     uint32_t last_cc_id;
-    erps_time_t cc_at;     /* the next thing to do for a session */
+    erps_time_t cc_at;     /* a timer of a session */
     erps_time_t cc_get_at; /* ask the hardware for the state of its sessions */
 
     erps_time_t resync_at; /* ask again for link states that were unknown */
     unsigned resync_tries;
-    uint64_t resyncs, runs, late_max_us, call_max_us, ccm_unmatched;
+    uint64_t resyncs, runs, late_max_us, call_max_us;
     const char *call_max_name;
     uint64_t drops_reported;
 
@@ -278,15 +284,19 @@ erps_err_t erpsi_rt_cc_check_shared(const erps_ring_config_t *a, int pa, const e
 /* The session for port @p of ring @r, which starts: *out = NULL if it has none. */
 erps_err_t erpsi_rt_cc_open(struct rt_ring *r, erps_port_t p, struct rt_cc **out, char *err, size_t errlen);
 void erpsi_rt_cc_release(erps_rt_t *rt, struct rt_cc *s); /* s may be NULL */
-void erpsi_rt_cc_rx(erps_rt_t *rt, const struct rt_frame *f);
+/* Any thread: a CCM has arrived. @pdu begins behind the EtherType. */
+void erpsi_rt_cc_rx(erps_rt_t *rt, uint32_t port, const erps_eth_t *eth, const uint8_t *pdu, size_t len);
+/* The state in s->in has changed. */
 void erpsi_rt_cc_event(erps_rt_t *rt, struct rt_cc *s, unsigned state);
-/* Timers and transmission. All frames that arrived until @looked have been handled. */
+/* Find out which CCM are missing at time @looked; erpsi_rt_event_next() returns the news. */
+void erpsi_rt_cc_check(erps_rt_t *rt, erps_time_t looked);
+/* Send what is due, and look which sessions in hardware have been silent for too long. */
 void erpsi_rt_cc_run(erps_rt_t *rt, erps_time_t looked);
 /* Read the states from the hardware. */
 void erpsi_rt_cc_refresh(erps_rt_t *rt);
 void erpsi_rt_cc_set_rdi(erps_rt_t *rt, struct rt_cc *s, bool rdi);        /* s may be NULL */
-void erpsi_rt_cc_get_status(const struct rt_cc *s, erps_cc_status_t *out); /* s may be NULL */
-void erpsi_rt_cc_clear_counters(struct rt_cc *s);                          /* s may be NULL */
+void erpsi_rt_cc_get_status(erps_rt_t *rt, const struct rt_cc *s, erps_cc_status_t *out); /* s may be NULL */
+void erpsi_rt_cc_clear_counters(erps_rt_t *rt, struct rt_cc *s);                          /* s may be NULL */
 
 /* ---- log.c ----------------------------------------------------------------------------------- */
 /* Copy as much of a text as fits, and always end it. */

@@ -36,13 +36,15 @@ erps_drop_t erps_eth_parse(const uint8_t *frame, size_t len, erps_eth_t *eth)
 
     size_t offset = ERPS_ETH_HDR_LEN;
     uint16_t type = get_be16(frame + 12);
-    uint16_t tci = 0; /* of the outer tag */
-    unsigned tags = 0;
+    uint16_t tpid = 0, tci = 0; /* of the outer tag */
+    uint8_t tags = 0;
     while ((type == ERPS_ETHERTYPE_VLAN || type == ERPS_ETHERTYPE_QINQ) && tags < 2u) {
         if (len - offset < ERPS_VLAN_TAG_LEN)
             return ERPS_DROP_SHORT;
-        if (tags++ == 0u)
+        if (tags++ == 0u) {
+            tpid = type;
             tci = get_be16(frame + offset);
+        }
         type = get_be16(frame + offset + 2);
         offset += ERPS_VLAN_TAG_LEN;
     }
@@ -50,6 +52,8 @@ erps_drop_t erps_eth_parse(const uint8_t *frame, size_t len, erps_eth_t *eth)
     ERPS_PORT_MEMCPY(eth->dst, frame, sizeof eth->dst);
     ERPS_PORT_MEMCPY(eth->src, frame + 6, sizeof eth->src);
     eth->tagged = tags != 0u;
+    eth->tags = tags;
+    eth->tpid = tpid;
     eth->pcp = (uint8_t)(tci >> 13);
     eth->vid = (uint16_t)(tci & 0x0FFFu);
     eth->ethertype = type;

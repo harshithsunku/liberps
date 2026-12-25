@@ -60,7 +60,7 @@ static void asic_report(struct nos *n, struct nos_cc *c, unsigned state)
     if (c->state == state)
         return;
     c->state = state;
-    CHECK_EQ(erps_rt_cc_event(n->rt, c->s.id, state), ERPS_OK);
+    CHECK_EQ(erps_rt_cc_event(n->rt, c->s.id, state, ERPS_CC_ALL), ERPS_OK);
 }
 
 /* True: the frame has been handled in hardware. */

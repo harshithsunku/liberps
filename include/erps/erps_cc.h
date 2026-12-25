@@ -113,8 +113,9 @@ typedef struct {
  *
  * Report the first state too, also when it is 0. Many ASICs show no defect until the first CCM has
  * arrived; that is not the same as "no defect". Report nothing, or ERPS_CC_PENDING, until the hardware
- * knows. A session that is still pending 3.5 intervals after its creation, but at least 1 s, counts
- * as failed (loss of continuity).
+ * knows. If it has no event for the first CCM, let cc_get() find out, for example from the counter of
+ * received CCM. A session that is still pending 3.5 intervals after its creation, but at least 1 s,
+ * counts as failed (loss of continuity).
  *
  * The hardware must find loss of continuity. If it cannot tell the WRONG_* defects apart, that is good
  * enough: wrong CCM must just not count as received.
@@ -128,6 +129,7 @@ typedef struct {
 #define ERPS_CC_RDI 0x40u          /**< the peer reports a defect of its own     reported */
 #define ERPS_CC_PENDING 0x80u      /**< hardware: not decided yet, nothing received so far */
 #define ERPS_CC_SF_MASK 0x0Fu      /**< the defects that are a signal fail */
+#define ERPS_CC_ALL 0xFFu          /**< all of them, for erps_rt_cc_event() */
 
 /** "ok", or the names of the set bits: "loc,rdi", "pending". snprintf-style length. */
 ERPS_API int erps_cc_state_format(unsigned state, char *buf, size_t len);
@@ -138,6 +140,7 @@ typedef struct {
     erps_cc_mode_t runs_in;  /**< ERPS_CC_OFF, _SOFTWARE or _HARDWARE */
     uint32_t id;
     bool known;              /**< a state has been found or reported */
+    bool stale;              /**< hardware: cc_get() has failed several times, state is the last known */
     unsigned state;          /**< ERPS_CC_* */
     bool signal_fail;        /**< what the ring is told */
     bool tx_rdi;             /**< we tell the peer about a defect */
@@ -152,6 +155,7 @@ typedef struct {
     uint16_t wrong_mep;                    /**< configuration mistake or a wrong cable */
     uint8_t wrong_level;
     uint8_t wrong_interval;
+    int8_t wrong_priority; /**< negative: it had no VLAN tag */
 } erps_cc_status_t;
 
 ERPS_API const char *erps_cc_mode_str(erps_cc_mode_t m);         /**< "off", "software", ... */

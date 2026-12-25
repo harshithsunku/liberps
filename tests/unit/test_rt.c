@@ -814,10 +814,9 @@ TEST(rt_queue_full)
     CHECK_EQ(s.rx_raps, 24);
     CHECK_EQ(s.rx_raps_full, 6);
     CHECK_EQ(s.rx_raps_peak, 8);
-    CHECK_EQ(s.rx_ccm_peak, 1);
-    CHECK_EQ(s.rx_ccm_full, 0);
+    CHECK_EQ(s.rx_ccm, 3);
     CHECK_EQ(run(n, "show erps log"), ERPS_OK);
-    CHECK(says(n, "receive queue full: 2 frames lost, 6 in all"));
+    CHECK(says(n, "receive queue full: 2 R-APS lost, 6 in all"));
     nos_end(n);
 }
 

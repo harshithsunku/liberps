@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* The runtime with real threads and the real clock. "make tsan" runs this under ThreadSanitizer. */
+#include "cc/cc_internal.h"
 #include "nos.h"
 
 #include <poll.h>
@@ -230,9 +231,33 @@ static void *cc_events(void *arg)
     struct shared *s = arg;
     while (!stopped(s)) {
         uint32_t id = 1u + (uint32_t)(s->done % 64u);
-        erps_err_t rc = erps_rt_cc_event(s->n->rt, id, s->done & 1u ? ERPS_CC_LOC : 0u);
+        erps_err_t rc = erps_rt_cc_event(s->n->rt, id, s->done & 1u ? ERPS_CC_LOC : 0u, ERPS_CC_ALL);
         CHECK(rc == ERPS_OK || rc == ERPS_E_NOTFOUND);
         s->refused += rc != ERPS_OK;
+        s->done++;
+    }
+    return NULL;
+}
+
+/* The peers of T1, which comes and goes: each CCM is handled in this thread. */
+static void *send_ccm(void *arg)
+{
+    struct shared *s = arg;
+    erps_ring_config_t c = nos_ring("T1", 10, 11);
+    nos_ring_cc(&c, ERPS_CC_SOFTWARE);
+    erps_cc_session_t peer;
+    memset(&peer, 0, sizeof peer);
+    memcpy(peer.meg_id, c.cc.port[0].meg_id, sizeof peer.meg_id);
+    peer.interval = c.cc.port[0].interval;
+    memcpy(peer.dst_mac, (const uint8_t[6]){ 0x01, 0x80, 0xC2, 0, 0, 0x30 }, 6);
+    uint8_t frame[2][ERPS_CCM_FRAME_MAX];
+    size_t len = 0;
+    for (int p = 0; p < 2; p++) {
+        peer.mep = c.cc.port[p].peer;
+        len = erpsi_ccm_encode(&peer, p != 0, frame[p], sizeof frame[p]);
+    }
+    while (!stopped(s)) {
+        CHECK_EQ(erps_rt_rx(s->n->rt, 10u + (s->done & 1u), frame[s->done >> 1 & 1u], len), ERPS_OK);
         s->done++;
     }
     return NULL;
@@ -253,8 +278,9 @@ static void *cc_configure(void *arg)
 
 TEST(thread_continuity_check_events)
 {
-    enum { THREADS = 4 };
-    void *(*const job[THREADS])(void *) = { cc_events, cc_events, cc_configure, send_frames };
+    enum { THREADS = 6 };
+    void *(*const job[THREADS])(void *) = { cc_events,   cc_events, cc_configure,
+                                            send_frames, send_ccm,  send_ccm };
     erps_platform_t p = nos_platform();
     nos_add_asic(&p);
     p.now = NULL;
@@ -286,8 +312,8 @@ TEST(thread_continuity_check_events)
     }
     /* the last word counts */
     erps_ring_status_t st = status(n, "R1");
-    CHECK_EQ(erps_rt_cc_event(n->rt, st.cc[0].id, 0), ERPS_OK);
-    CHECK_EQ(erps_rt_cc_event(n->rt, st.cc[1].id, ERPS_CC_LOC), ERPS_OK);
+    CHECK_EQ(erps_rt_cc_event(n->rt, st.cc[0].id, 0, ERPS_CC_ALL), ERPS_OK);
+    CHECK_EQ(erps_rt_cc_event(n->rt, st.cc[1].id, ERPS_CC_LOC, ERPS_CC_ALL), ERPS_OK);
     for (int i = 0; i < 1000 && (st.cc[0].state != 0 || st.cc[1].state != ERPS_CC_LOC); i++) {
         sleep_ms(5);
         st = status(n, "R1");

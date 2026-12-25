@@ -41,6 +41,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
     erps_cc_session_t s;
     struct erps_mep m;
+    struct erps_ccm_tx tx;
     memset(&s, 0, sizeof s);
     s.meg_id[0] = 1;
     s.mep = 1;
@@ -50,6 +51,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     s.level = 2;
     erps_time_t now = ERPS_SEC(1), last_good = now;
     erpsi_mep_start(&m, &s, now);
+    erpsi_ccm_tx_start(&tx, &s, now);
     for (size_t i = 0; i + 1 < size; i += 2) {
         uint8_t op = data[i], arg = data[i + 1];
         if (op & 0x80) {
@@ -69,8 +71,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             now += (erps_time_t)op * arg;
         }
         erpsi_mep_check(&m, now);
-        (void)erpsi_mep_tx_due(&m, now);
-        if (erpsi_mep_next(&m) <= now)
+        (void)erpsi_ccm_tx_due(&tx, now);
+        if (erpsi_mep_next(&m) <= now || tx.at <= now)
             abort();
         if (now - last_good < 35000 && (m.state & ERPS_CC_LOC) && m.rx && last_good != ERPS_SEC(1))
             abort();

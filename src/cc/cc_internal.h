@@ -33,22 +33,19 @@ size_t erpsi_ccm_encode(const erps_cc_session_t *s, bool rdi, uint8_t *buf, size
 /* @pdu begins behind the EtherType. False: not a complete CCM. */
 bool erpsi_ccm_decode(const uint8_t *pdu, size_t len, struct erps_ccm *out);
 
-/* ---- MEP ------------------------------------------------------------------------------------- */
+/* ---- receiving: one MEP and its peer ----------------------------------------------------------- */
 
 #define ERPS_CC_WRONG_KINDS 5 /* the bits ERPS_CC_WRONG_LEVEL << 0..4 */
 
 struct erps_mep {
     erps_cc_session_t cfg;
     unsigned state; /* ERPS_CC_*, at first ERPS_CC_PENDING */
-    bool rdi;       /* we send RDI */
     bool second_look;
-    erps_time_t tx_at;
-    erps_time_t loss_at;                       /* loss of continuity unless a CCM comes before */
+    erps_time_t loss_at;                          /* loss of continuity unless a CCM comes before */
     erps_time_t wrong_until[ERPS_CC_WRONG_KINDS]; /* end of the WRONG_* defects that are set */
-    uint64_t rx, rx_wrong, late;
+    uint64_t rx, rx_wrong;
     struct erps_ccm last_wrong;
-    uint8_t frame[ERPS_CCM_FRAME_MAX];
-    size_t frame_len;
+    int8_t last_wrong_pcp; /* negative: no tag */
 };
 
 void erpsi_mep_start(struct erps_mep *m, const erps_cc_session_t *cfg, erps_time_t now);
@@ -56,11 +53,24 @@ void erpsi_mep_start(struct erps_mep *m, const erps_cc_session_t *cfg, erps_time
 void erpsi_mep_rx(struct erps_mep *m, const struct erps_ccm *c, int pcp, erps_time_t when);
 /* Every CCM that arrived until @now has been given to erpsi_mep_rx(): find out what is missing. */
 void erpsi_mep_check(struct erps_mep *m, erps_time_t now);
-/* Is it time to send m->frame? If so, set the time for the next one. */
-bool erpsi_mep_tx_due(struct erps_mep *m, erps_time_t now);
-void erpsi_mep_set_rdi(struct erps_mep *m, bool rdi);
-/* When erpsi_mep_check() or erpsi_mep_tx_due() has something to do. */
+/* When erpsi_mep_check() has something to do, unless a CCM comes before. */
 erps_time_t erpsi_mep_next(const struct erps_mep *m);
+
+/* ---- sending ------------------------------------------------------------------------------------- */
+
+struct erps_ccm_tx {
+    erps_time_t at; /* the next one */
+    uint32_t interval_us;
+    bool rdi;
+    uint64_t late;
+    size_t len;
+    uint8_t frame[ERPS_CCM_FRAME_MAX];
+};
+
+void erpsi_ccm_tx_start(struct erps_ccm_tx *t, const erps_cc_session_t *cfg, erps_time_t now);
+/* Is it time to send t->frame? If so, set the time for the next one. */
+bool erpsi_ccm_tx_due(struct erps_ccm_tx *t, erps_time_t now);
+void erpsi_ccm_tx_set_rdi(struct erps_ccm_tx *t, const erps_cc_session_t *cfg, bool rdi);
 
 /* 3.5 intervals, the time after which a silent peer is lost. */
 static inline erps_time_t erpsi_cc_loss_time(erps_time_t interval_us)

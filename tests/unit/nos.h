@@ -306,7 +306,7 @@ static inline void nos_cc_delete(void *ctx, uint32_t id)
     REQUIRE(c != NULL);
     nos_call(n, "cc-(%u) ", (unsigned)c->s.port);
     /* an event that comes now is too late and does no harm */
-    CHECK_EQ(erps_rt_cc_event(n->rt, id, ERPS_CC_LOC), ERPS_E_NOTFOUND);
+    CHECK_EQ(erps_rt_cc_event(n->rt, id, ERPS_CC_LOC, ERPS_CC_ALL), ERPS_E_NOTFOUND);
     n->cc_deletes++;
     c->active = false;
 }

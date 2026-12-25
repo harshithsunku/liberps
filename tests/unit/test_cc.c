@@ -78,7 +78,9 @@ TEST(cc_decode)
     }
     buf[14 + 3] = 69; /* TLV offset too small */
     CHECK(!erpsi_ccm_decode(pdu, len, &c));
-    buf[14 + 3] = 90; /* a later version with more fields */
+    buf[14 + 3] = 72; /* points behind the end */
+    CHECK(!erpsi_ccm_decode(pdu, len, &c));
+    buf[14 + 3] = 71; /* a later version with more fields */
     buf[14] |= 0x1F;
     buf[14 + 2] |= 0x78; /* reserved bits */
     buf[14 + 8] |= 0xE0;
@@ -227,8 +229,6 @@ TEST(cc_late_check_looks_twice)
     erpsi_mep_rx(&m, &c, -1, T0);
     erpsi_mep_check(&m, T0 + 200000);
     CHECK_EQ(m.state, 0);
-    CHECK_EQ(erpsi_mep_next(&m), m.tx_at); /* since the start */
-    m.tx_at = ERPS_TIME_NEVER;
     CHECK_EQ(erpsi_mep_next(&m), T0 + 210000);
     erpsi_mep_rx(&m, &c, -1, T0 + 201000); /* there it is */
     erpsi_mep_check(&m, T0 + 210000);
@@ -289,6 +289,7 @@ TEST(cc_wrong_priority_is_only_reported)
     struct erps_mep m = new_mep();
     struct erps_ccm c = good();
     erpsi_mep_rx(&m, &c, 5, T0);
+    CHECK_EQ(m.last_wrong_pcp, 5);
     CHECK_EQ(m.state, ERPS_CC_WRONG_PRIORITY);
     CHECK_EQ(m.rx, 1);
     erpsi_mep_rx(&m, &c, 6, T0 + 10000);
@@ -315,22 +316,41 @@ TEST(cc_wrong_defect_keeps_the_longest_time)
 
 TEST(cc_transmission)
 {
-    struct erps_mep m = new_mep();
-    CHECK(erpsi_mep_tx_due(&m, T0)); /* at once */
-    CHECK_EQ(m.tx_at, T0 + 10000);
-    CHECK(!erpsi_mep_tx_due(&m, T0 + 9999));
-    CHECK(erpsi_mep_tx_due(&m, T0 + 10500));
-    CHECK_EQ(m.tx_at, T0 + 20000); /* a delay does not add up */
-    CHECK_EQ(m.late, 0);
-    CHECK(erpsi_mep_tx_due(&m, T0 + 73000)); /* held up: one CCM, not five */
-    CHECK_EQ(m.tx_at, T0 + 80000);
-    CHECK_EQ(m.late, 1);
-    CHECK(!erpsi_mep_tx_due(&m, T0 + 73000));
+    struct erps_ccm_tx t;
+    const erps_cc_session_t s = session();
+    erpsi_ccm_tx_start(&t, &s, T0);
+    CHECK(erpsi_ccm_tx_due(&t, T0)); /* at once */
+    CHECK_EQ(t.at, T0 + 10000);
+    CHECK(!erpsi_ccm_tx_due(&t, T0 + 9999));
+    CHECK(erpsi_ccm_tx_due(&t, T0 + 10500));
+    CHECK_EQ(t.at, T0 + 20000); /* a delay does not add up */
+    CHECK_EQ(t.late, 0);
+    CHECK(erpsi_ccm_tx_due(&t, T0 + 73000)); /* held up: one CCM, not five */
+    CHECK_EQ(t.at, T0 + 80000);
+    CHECK_EQ(t.late, 1);
+    CHECK(!erpsi_ccm_tx_due(&t, T0 + 73000));
 
-    CHECK_EQ(m.frame[16], ERPS_CC_10MS);
-    erpsi_mep_set_rdi(&m, true);
-    CHECK_EQ(m.frame[16], 0x80 | ERPS_CC_10MS);
-    CHECK_EQ(m.frame_len, 89);
-    erpsi_mep_set_rdi(&m, false);
-    CHECK_EQ(m.frame[16], ERPS_CC_10MS);
+    CHECK_EQ(t.frame[16], ERPS_CC_10MS);
+    erpsi_ccm_tx_set_rdi(&t, &s, true);
+    CHECK_EQ(t.frame[16], 0x80 | ERPS_CC_10MS);
+    CHECK_EQ(t.len, 89);
+    erpsi_ccm_tx_set_rdi(&t, &s, false);
+    CHECK_EQ(t.frame[16], ERPS_CC_10MS);
+}
+
+/* At the end of time nothing wraps around: the next time is never in the past. */
+TEST(cc_last_time)
+{
+    const erps_time_t end = ERPS_TIME_NEVER - 2u;
+    erps_cc_session_t s = session();
+    s.interval = ERPS_CC_10MIN;
+    s.interval_us = erps_cc_interval_us(s.interval);
+    struct erps_ccm_tx t;
+    erpsi_ccm_tx_start(&t, &s, end - 100000u);
+    CHECK(erpsi_ccm_tx_due(&t, end - 100000u));
+    CHECK(t.at > end);
+    struct erps_mep m;
+    erpsi_mep_start(&m, &s, end);
+    erpsi_mep_check(&m, end);
+    CHECK(erpsi_mep_next(&m) > end);
 }

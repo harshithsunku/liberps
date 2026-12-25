@@ -50,6 +50,8 @@ typedef struct {
     uint8_t dst[6];
     uint8_t src[6];
     bool tagged;          /**< an 802.1Q (or 802.1ad) tag was present */
+    uint8_t tags;         /**< how many: 0..2 */
+    uint16_t tpid;        /**< of the outermost tag: 0x8100 or 0x88A8 (0 if untagged) */
     uint16_t vid;         /**< VID of the outermost tag (0 if untagged) */
     uint8_t pcp;
     uint16_t ethertype;   /**< EtherType after all tags */

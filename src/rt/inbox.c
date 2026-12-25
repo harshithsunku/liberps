@@ -2,13 +2,14 @@
 /*
  * The inbox: everything other threads hand to the ERPS thread.
  *
- * Frames are copied into two bounded queues. R-APS and CCM have one each, so a flood of one kind cannot
- * push out the other. The states of links and of continuity checks in hardware are not queued but kept
- * as state, so they cannot be lost. A port of a ring has a reserved place among them; if the platform can
- * be asked for link states, only such ports need one.
+ * R-APS are copied into a bounded queue. CCM are not: the thread that brings one updates the state of its
+ * session (cc.c), so no flood can push them out, and as long as they arrive the ERPS thread sleeps on. The
+ * states of links and of continuity checks are not queued but kept as state, so they cannot be lost. A port
+ * of a ring has a reserved place among them; if the platform can be asked for link states, only such ports
+ * need one.
  *
- * The lock is held for a copy of at most one frame. The ERPS thread is signalled after the unlock, and
- * only if it has not been signalled since it last looked.
+ * The lock is held for the copy of one frame or the update of one state. The ERPS thread is signalled after
+ * the unlock, and only if it has not been signalled since it last looked.
  */
 #include "rt_internal.h"
 
@@ -93,45 +94,39 @@ void erpsi_rt_queue_drop_first(erps_rt_t *rt, struct rt_queue *q)
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
 }
 
-static struct rt_queue *queue_for(erps_rt_t *rt, const uint8_t *pdu, size_t len)
+/* Something with the EtherType of R-APS and CCM, or @pdu == NULL if it is something else. @head and @pdu
+ * together are the frame, @eth is what @head says. */
+static erps_err_t receive(erps_rt_t *rt, uint32_t port, const erps_eth_t *eth, const uint8_t *head,
+                          const uint8_t *pdu, size_t len)
 {
-    if (len < ERPS_PDU_HDR_LEN)
-        return NULL;
-    return pdu[1] == ERPS_OPCODE_RAPS ? &rt->in.raps : pdu[1] == OPCODE_CCM ? &rt->in.ccm : NULL;
-}
-
-/* Copy header and body, which together are one frame, into queue @q; NULL: not for us. */
-static erps_err_t put(erps_rt_t *rt, struct rt_queue *q, uint32_t port, const uint8_t *head,
-                      size_t head_len, const uint8_t *body, size_t body_len)
-{
+    if (pdu && len >= ERPS_PDU_HDR_LEN && pdu[1] == OPCODE_CCM) {
+        erpsi_rt_cc_rx(rt, port, eth, pdu, len);
+        return ERPS_OK;
+    }
     erps_err_t rc = ERPS_OK;
     bool signal = false;
     erps_time_t when = erpsi_rt_now(rt);
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
-    if (!q) {
+    struct rt_frame *f = NULL;
+    if (!pdu || len < ERPS_PDU_HDR_LEN || pdu[1] != ERPS_OPCODE_RAPS) {
         rt->in.rx_other++;
         rc = ERPS_E_DROPPED;
-    } else if (body_len > ERPS_PORT_FRAME_MAX - head_len && q == &rt->in.raps) {
+    } else if (len > ERPS_PORT_FRAME_MAX - eth->hdr_len) {
         rt->in.rx_too_long++; /* it may have to be forwarded, so it cannot be cut */
         rc = ERPS_E_DROPPED;
+    } else if ((f = queue_add(&rt->in.raps)) == NULL) {
+        rc = ERPS_E_NOSPACE;
     } else {
-        if (body_len > ERPS_PORT_FRAME_MAX - head_len)
-            body_len = ERPS_PORT_FRAME_MAX - head_len; /* CCM: all that matters is in front */
-        struct rt_frame *f = queue_add(q);
-        if (f) {
-            f->when = when;
-            f->port = port;
-            f->len = (uint16_t)(head_len + body_len);
-            ERPS_PORT_MEMCPY(f->data, head, head_len);
-            ERPS_PORT_MEMCPY(f->data + head_len, body, body_len);
-            if (f->len < ERPS_FRAME_MIN_LEN) { /* it may have to be forwarded */
-                ERPS_PORT_MEMSET(f->data + f->len, 0, ERPS_FRAME_MIN_LEN - (size_t)f->len);
-                f->len = ERPS_FRAME_MIN_LEN;
-            }
-            signal = erpsi_rt_post(rt);
-        } else {
-            rc = ERPS_E_NOSPACE;
+        f->when = when;
+        f->port = port;
+        f->len = (uint16_t)(eth->hdr_len + len);
+        ERPS_PORT_MEMCPY(f->data, head, eth->hdr_len);
+        ERPS_PORT_MEMCPY(f->data + eth->hdr_len, pdu, len);
+        if (f->len < ERPS_FRAME_MIN_LEN) { /* it may have to be forwarded */
+            ERPS_PORT_MEMSET(f->data + f->len, 0, ERPS_FRAME_MIN_LEN - (size_t)f->len);
+            f->len = ERPS_FRAME_MIN_LEN;
         }
+        signal = erpsi_rt_post(rt);
     }
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     if (signal)
@@ -144,13 +139,9 @@ erps_err_t erps_rt_rx(erps_rt_t *rt, uint32_t port, const uint8_t *frame, size_t
     if (!rt || !frame)
         return ERPS_E_INVAL;
     erps_eth_t eth;
-    struct rt_queue *q = NULL;
-    size_t head = 0;
-    if (erps_eth_parse(frame, len, &eth) == ERPS_DROP_NONE && eth.ethertype == ERPS_ETHERTYPE_CFM) {
-        head = eth.hdr_len;
-        q = queue_for(rt, frame + head, len - head);
-    }
-    return put(rt, q, port, frame, head, frame + head, len - head);
+    if (erps_eth_parse(frame, len, &eth) != ERPS_DROP_NONE || eth.ethertype != ERPS_ETHERTYPE_CFM)
+        return receive(rt, port, NULL, NULL, NULL, 0);
+    return receive(rt, port, &eth, frame, frame + eth.hdr_len, len - eth.hdr_len);
 }
 
 erps_err_t erps_rt_rx_pdu(erps_rt_t *rt, uint32_t port, const erps_rx_meta_t *meta, const uint8_t *pdu,
@@ -158,7 +149,7 @@ erps_err_t erps_rt_rx_pdu(erps_rt_t *rt, uint32_t port, const erps_rx_meta_t *me
 {
     if (!rt || !meta || !pdu || meta->vid > 4094u)
         return ERPS_E_INVAL;
-    uint8_t head[18];
+    uint8_t head[ERPS_ETH_HDR_LEN + ERPS_VLAN_TAG_LEN];
     size_t n = 12;
     ERPS_PORT_MEMCPY(head, meta->dst, 6);
     ERPS_PORT_MEMCPY(head + 6, meta->src, 6);
@@ -170,7 +161,9 @@ erps_err_t erps_rt_rx_pdu(erps_rt_t *rt, uint32_t port, const erps_rx_meta_t *me
     }
     head[n++] = 0x89;
     head[n++] = 0x02;
-    return put(rt, queue_for(rt, pdu, len), port, head, n, pdu, len);
+    erps_eth_t eth;
+    (void)erps_eth_parse(head, n, &eth); /* it is long enough */
+    return receive(rt, port, &eth, head, pdu, len);
 }
 
 /* ---- ports ------------------------------------------------------------------------------------ */
@@ -270,10 +263,14 @@ erps_err_t erps_rt_sf(erps_rt_t *rt, uint32_t port, bool failed)
     return rc;
 }
 
-erps_err_t erps_rt_cc_event(erps_rt_t *rt, uint32_t id, unsigned state)
+erps_err_t erps_rt_cc_event(erps_rt_t *rt, uint32_t id, unsigned set, unsigned clear)
 {
-    if (!rt || (state & ~RT_CC_ALL) != 0u)
+    /* Only these tell whether CCM of the peer arrive. */
+    const unsigned decided = ERPS_CC_LOC | ERPS_CC_RDI;
+    if (!rt || ((set | clear) & ~ERPS_CC_ALL) != 0u)
         return ERPS_E_INVAL;
+    if (((set | clear) & decided) != 0u)
+        clear |= ERPS_CC_PENDING;
     erps_time_t when = erpsi_rt_now(rt);
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     struct rt_cc *s = rt->in.cc;
@@ -281,7 +278,8 @@ erps_err_t erps_rt_cc_event(erps_rt_t *rt, uint32_t id, unsigned state)
         s = s->next;
     erps_err_t rc = s ? ERPS_OK : ERPS_E_NOTFOUND;
     rt->in.stale_cc_events += !s;
-    bool signal = s && erpsi_rt_latch_set(rt, &s->in, state, ERPS_CC_SF_MASK, when) && erpsi_rt_post(rt);
+    bool signal = s && erpsi_rt_latch_set(rt, &s->in, (s->in.state & ~clear) | set, ERPS_CC_SF_MASK, when) &&
+                  erpsi_rt_post(rt);
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     if (signal)
         erpsi_rt_signal(rt);
@@ -435,8 +433,7 @@ erps_err_t erpsi_rt_inbox_open(erps_rt_t *rt, uint32_t frames, uint32_t max_port
     rt->in.woken = true; /* no wakeup() before the first round, which looks at everything */
     rt->in.max_ports = max_ports;
     rt->in.ports = (struct rt_port *)ERPS_PORT_MALLOC(max_ports * sizeof *rt->in.ports);
-    if (!rt->in.ports || queue_open(&rt->in.raps, frames) != ERPS_OK ||
-        queue_open(&rt->in.ccm, frames) != ERPS_OK) {
+    if (!rt->in.ports || queue_open(&rt->in.raps, frames) != ERPS_OK) {
         erpsi_rt_inbox_close(rt);
         return ERPS_E_NOMEM;
     }
@@ -446,7 +443,6 @@ erps_err_t erpsi_rt_inbox_open(erps_rt_t *rt, uint32_t frames, uint32_t max_port
 void erpsi_rt_inbox_close(erps_rt_t *rt)
 {
     ERPS_PORT_FREE(rt->in.raps.slot);
-    ERPS_PORT_FREE(rt->in.ccm.slot);
     ERPS_PORT_FREE(rt->in.ports);
     ERPS_PORT_MUTEX_DESTROY(&rt->lock);
 }

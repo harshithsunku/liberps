@@ -162,63 +162,46 @@ static erps_err_t set_text(struct cli *c, erps_ring_config_t *r, const struct ke
 
 /* ---- continuity-check ... ------------------------------------------------------------------------------ */
 
-/* One setting, t[0], of the port @p. Returns the number of words used, or 0 after a message. */
-static int set_cc_port(struct cli *c, erps_cc_port_config_t *p, char **t, int n)
+enum cc_key { CC_INTERVAL, CC_LEVEL, CC_VLAN, CC_PRIORITY, CC_MEP, CC_PEER, CC_MEG_ID, CC_KEYS };
+
+static const struct {
+    const char *word, *values;
+} cc_words[CC_KEYS] = { { "interval", "3.33ms, 10ms, 100ms, 1s, 10s, 1min or 10min" },
+                        { "level", "0..7" },
+                        { "vlan", "1..4094 or untagged" },
+                        { "priority", "0..7" },
+                        { "mep", "1..8191" },
+                        { "peer", "1..8191" },
+                        { "meg-id",
+                          "icc <1-13 letters or digits>, ieee [<domain>/]<name>, or hex <digits>" } };
+
+/* The value t[0] of @key; a MEG ID has two words. */
+static bool set_cc_value(erps_cc_port_config_t *p, enum cc_key key, char **t, int n)
 {
-    static const struct {
-        const char *word, *values;
-    } words[] = { { "interval", "3.33ms, 10ms, 100ms, 1s, 10s, 1min or 10min" },
-                  { "level", "0..7" },
-                  { "vlan", "1..4094 or untagged" },
-                  { "priority", "0..7" },
-                  { "mep", "1..8191" },
-                  { "peer", "1..8191" },
-                  { "meg-id", "icc <1-13 letters or digits>, ieee [<domain>/]<name>, or hex <digits>" } };
-    enum { INTERVAL, LEVEL, VLAN, PRIORITY, MEP, PEER, MEG_ID, COUNT };
-    int k = 0;
-    while (k < COUNT && !erpsi_cli_is(t[0], words[k].word))
-        k++;
-    if (k == COUNT) {
-        (void)erpsi_cli_fail(c, ERPS_E_INVAL, "continuity-check: unknown keyword '%s' (try 'help')", t[0]);
-        return 0;
-    }
+    const char *text = n > 0 ? t[0] : NULL;
     uint32_t v = 0;
-    const char *text = n > 1 ? t[1] : NULL;
-    bool ok = false;
-    switch (k) {
-    case INTERVAL:
-        ok = erpsi_cli_parse_cc_interval(text, &p->interval);
-        break;
-    case LEVEL:
-        ok = erpsi_cli_parse_uint(text, 0, 7, &v);
-        break;
-    case VLAN:
-        ok = erpsi_cli_is(text, "untagged") || erpsi_cli_parse_uint(text, 1, 4094, &v);
-        break;
-    case PRIORITY:
-        ok = erpsi_cli_parse_uint(text, 0, 7, &v);
-        break;
-    case MEG_ID:
-        ok = n > 2 && erpsi_cli_parse_meg_id(text, t[2], p->meg_id);
-        break;
+    switch (key) {
+    case CC_INTERVAL:
+        return erpsi_cli_parse_cc_interval(text, &p->interval);
+    case CC_MEG_ID:
+        return n > 1 && erpsi_cli_parse_meg_id(text, t[1], p->meg_id);
+    case CC_VLAN:
+        if (!erpsi_cli_is(text, "untagged") && !erpsi_cli_parse_uint(text, 1, 4094, &v))
+            return false;
+        p->vid = (uint16_t)v;
+        return true;
+    case CC_LEVEL:
+    case CC_PRIORITY:
+        if (!erpsi_cli_parse_uint(text, 0, 7, &v))
+            return false;
+        *(key == CC_LEVEL ? &p->level : &p->pcp) = (uint8_t)v;
+        return true;
     default:
-        ok = erpsi_cli_parse_uint(text, 1, 8191, &v);
-        break;
+        if (!erpsi_cli_parse_uint(text, 1, 8191, &v))
+            return false;
+        *(key == CC_MEP ? &p->mep : &p->peer) = (uint16_t)v;
+        return true;
     }
-    if (!ok) {
-        (void)erpsi_cli_fail(c, ERPS_E_INVAL, "continuity-check %s: expected %s", words[k].word,
-                             words[k].values);
-        return 0;
-    }
-    switch (k) {
-    case LEVEL: p->level = (uint8_t)v; break;
-    case VLAN: p->vid = (uint16_t)v; break;
-    case PRIORITY: p->pcp = (uint8_t)v; break;
-    case MEP: p->mep = (uint16_t)v; break;
-    case PEER: p->peer = (uint16_t)v; break;
-    default: break; /* done above */
-    }
-    return k == MEG_ID ? 3 : 2;
 }
 
 /* The words behind "continuity-check", up to the end of the line. Without "port <0|1>" a setting is for both
@@ -226,30 +209,44 @@ static int set_cc_port(struct cli *c, erps_cc_port_config_t *p, char **t, int n)
 static erps_err_t set_cc(struct cli *c, erps_cc_config_t *cc, char **t, int n)
 {
     int first = 0, last = 1;
-    if (n == 0)
-        return erpsi_cli_fail(c, ERPS_E_INVAL, "continuity-check: missing keyword (try 'help')");
+    bool wanted = true; /* a setting must follow */
     for (int i = 0; i < n;) {
         const char *v = i + 1 < n ? t[i + 1] : NULL;
+        bool after_port = wanted && i != 0;
         erps_port_t port;
+        wanted = false;
         if (erpsi_cli_is(t[i], "mode")) {
+            if (after_port)
+                return erpsi_cli_fail(c, ERPS_E_INVAL,
+                                      "continuity-check mode: it is the same for both ports");
             if (!erpsi_cli_parse_cc_mode(v, &cc->mode))
                 return erpsi_cli_fail(c, ERPS_E_INVAL,
                                       "continuity-check mode: expected off, software, hardware or auto");
             i += 2;
-        } else if (erpsi_cli_is(t[i], "port")) {
+            continue;
+        }
+        if (erpsi_cli_is(t[i], "port")) {
             if (!erpsi_cli_parse_port(v, &port))
                 return erpsi_cli_fail(c, ERPS_E_INVAL, "continuity-check port: expected 0 or 1");
             first = last = port == ERPS_PORT1;
+            wanted = true;
             i += 2;
-        } else {
-            int used = 0;
-            for (int p = first; p <= last; p++)
-                if ((used = set_cc_port(c, &cc->port[p], t + i, n - i)) == 0)
-                    return ERPS_E_INVAL;
-            i += used;
+            continue;
         }
+        unsigned key = 0;
+        while (key < CC_KEYS && !erpsi_cli_is(t[i], cc_words[key].word))
+            key++;
+        if (key == CC_KEYS)
+            return erpsi_cli_fail(c, ERPS_E_INVAL, "continuity-check: unknown keyword '%s' (try 'help')",
+                                  t[i]);
+        for (int p = first; p <= last; p++)
+            if (!set_cc_value(&cc->port[p], (enum cc_key)key, t + i + 1, n - i - 1))
+                return erpsi_cli_fail(c, ERPS_E_INVAL, "continuity-check %s: expected %s", cc_words[key].word,
+                                      cc_words[key].values);
+        i += key == CC_MEG_ID ? 3 : 2;
     }
-    return ERPS_OK;
+    return wanted ? erpsi_cli_fail(c, ERPS_E_INVAL, "continuity-check: missing keyword (try 'help')")
+                  : ERPS_OK;
 }
 
 /* ---- keywords whose value is a number ------------------------------------------------------------------ */

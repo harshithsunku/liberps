@@ -123,18 +123,19 @@ static void cc_port_json(struct cli *c, const struct rt_ring *r, int p, bool fir
     const erps_cc_port_config_t *cfg = &r->run.cc.port[p];
     erps_cc_status_t s;
     char state[96], meg[112];
-    erpsi_rt_cc_get_status(r->cc[p], &s);
+    erpsi_rt_cc_get_status(r->rt, r->cc[p], &s);
     (void)erps_cc_state_format(s.state, state, sizeof state);
     (void)erps_meg_id_format(cfg->meg_id, meg, sizeof meg);
     erpsi_cli_out(
         c,
         "%s{\"ring\":\"%s\",\"port\":%d,\"name\":\"%s\",\"mode\":\"%s\",\"runs_in\":\"%s\",\"session\":%lu,"
-        "\"state\":\"%s\",\"signal_fail\":%s,\"tx_rdi\":%s,\"since_us\":%llu,\"mep\":%u,\"peer\":%u,"
+        "\"state\":\"%s\",\"stale\":%s,\"signal_fail\":%s,\"tx_rdi\":%s,\"since_us\":%llu,\"mep\":%u,"
+        "\"peer\":%u,"
         "\"interval\":\"%s\",\"level\":%u,\"vlan\":%u,\"priority\":%u,\"meg_id\":\"%s\",",
         first ? "" : ",", r->run.cfg.name, p, r->run.cfg.port[p].name, erps_cc_mode_str(r->run.cc.mode),
-        erps_cc_mode_str(s.runs_in), (unsigned long)s.id, state, s.signal_fail ? "true" : "false",
-        s.tx_rdi ? "true" : "false", (unsigned long long)s.since, cfg->mep, cfg->peer,
-        erps_cc_interval_str(cfg->interval), cfg->level, cfg->vid, cfg->pcp, meg);
+        erps_cc_mode_str(s.runs_in), (unsigned long)s.id, state, s.stale ? "true" : "false",
+        s.signal_fail ? "true" : "false", s.tx_rdi ? "true" : "false", (unsigned long long)s.since, cfg->mep,
+        cfg->peer, erps_cc_interval_str(cfg->interval), cfg->level, cfg->vid, cfg->pcp, meg);
     erpsi_cli_out(c,
                   "\"failures\":%llu,\"tx\":%llu,\"tx_errors\":%llu,\"tx_late\":%llu,\"rx\":%llu,"
                   "\"rx_wrong\":%llu}",
@@ -146,13 +147,14 @@ static void cc_port_text(struct cli *c, const struct rt_ring *r, int p)
 {
     const erps_cc_port_config_t *cfg = &r->run.cc.port[p];
     erps_cc_status_t s;
-    char text[112];
-    erpsi_rt_cc_get_status(r->cc[p], &s);
+    char text[112], priority[24] = "";
+    erpsi_rt_cc_get_status(r->rt, r->cc[p], &s);
     (void)erps_cc_state_format(s.state, text, sizeof text);
     uint64_t age = c->rt->now > s.since ? (c->rt->now - s.since) / 1000u : 0u;
-    erpsi_cli_out(c, "Ring %s port %d (%s): %s%s for %llu.%03u s, in %s%s\n", r->run.cfg.name, p,
+    erpsi_cli_out(c, "Ring %s port %d (%s): %s%s%s for %llu.%03u s, in %s%s\n", r->run.cfg.name, p,
                   r->run.cfg.port[p].name, text, s.signal_fail ? " (signal fail)" : "",
-                  (unsigned long long)(age / 1000u), (unsigned)(age % 1000u), erps_cc_mode_str(s.runs_in),
+                  s.stale ? " (the hardware has stopped answering)" : "", (unsigned long long)(age / 1000u),
+                  (unsigned)(age % 1000u), erps_cc_mode_str(s.runs_in),
                   r->run.cc.mode == ERPS_CC_AUTO ? " (auto)" : "");
     (void)erps_meg_id_format(cfg->meg_id, text, sizeof text);
     erpsi_cli_out(c, "  MEP %u, peer %u, interval %s, level %u, ", cfg->mep, cfg->peer,
@@ -172,8 +174,10 @@ static void cc_port_text(struct cli *c, const struct rt_ring *r, int p)
     if (!s.rx_wrong)
         return;
     (void)erps_meg_id_format(s.wrong_meg_id, text, sizeof text);
-    erpsi_cli_out(c, "  last wrong CCM: MEP %u, level %u, interval %s, MEG ID %s\n", s.wrong_mep,
-                  s.wrong_level, erps_cc_interval_str((erps_cc_interval_t)s.wrong_interval), text);
+    if (s.wrong_priority >= 0)
+        (void)ERPS_PORT_SNPRINTF(priority, sizeof priority, ", priority %d", s.wrong_priority);
+    erpsi_cli_out(c, "  last wrong CCM: MEP %u, level %u, interval %s%s, MEG ID %s\n", s.wrong_mep,
+                  s.wrong_level, erps_cc_interval_str((erps_cc_interval_t)s.wrong_interval), priority, text);
 }
 
 /* @only: one ring, or NULL for all. */
@@ -253,9 +257,7 @@ static void show_runtime(struct cli *c, bool json)
         { "rx_other", "other frames received, ignored", s.rx_other },
         { "rx_too_long", "R-APS lost: too long", s.rx_too_long },
         { "rx_raps_full", "R-APS lost: queue full", s.rx_raps_full },
-        { "rx_ccm_full", "CCM lost: queue full", s.rx_ccm_full },
         { "rx_raps_peak", "most R-APS waiting", s.rx_raps_peak },
-        { "rx_ccm_peak", "most CCM waiting", s.rx_ccm_peak },
         { "raps_unmatched", "R-APS that belong to no ring", s.raps_unmatched },
         { "ccm_unmatched", "CCM that belong to no session", s.ccm_unmatched },
         { "stale_cc_events", "events of deleted CC sessions", s.stale_cc_events },
