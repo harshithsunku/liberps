@@ -48,8 +48,10 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# The links are a circle. So no VLAN may be on the ring ports before erpsd runs, neither VLAN 1, which a bridge
+# gives to each port by default, nor the protected one: that would be a loop, and frames in it take all CPU time.
 for node in A B C D; do
-    ip link add name "br$node" type bridge vlan_filtering 1
+    ip link add name "br$node" type bridge vlan_filtering 1 vlan_default_pvid 0
     ip link set "br$node" up
 done
 
@@ -62,8 +64,6 @@ for spec in 'a0 brA' 'a1 brA' 'b0 brB' 'b1 brB' \
             'c0 brC' 'c1 brC' 'd0 brD' 'd1 brD'; do
     read -r port master <<<"$spec"
     ip link set "$port" master "$master"
-    bridge vlan del dev "$port" vid 1 2>/dev/null || true
-    bridge vlan add dev "$port" vid 10
     ip link set "$port" up
 done
 
@@ -71,7 +71,6 @@ for spec in 'a A 1' 'b B 2' 'c C 3' 'd D 4'; do
     read -r lower upper last <<<"$spec"
     ip link add "h$lower" type veth peer name "h${lower}0"
     ip link set "h${lower}0" master "br$upper"
-    bridge vlan del dev "h${lower}0" vid 1 2>/dev/null || true
     bridge vlan add dev "h${lower}0" vid 10 pvid untagged
     ip link set "h${lower}0" up
     ip address add "10.10.10.$last/24" dev "h$lower"

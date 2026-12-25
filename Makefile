@@ -229,11 +229,14 @@ test: all tests check-names
 
 # ---- Linux end-to-end (no root: user + network + mount namespace) ----------------------------
 # "make -j e2e" runs them side by side: each has namespaces of its own
+# The longest one needs half a minute. A frame loop in a test takes all CPU time, so it must not last.
+E2E_SECONDS ?= 180
 E2E_JOBS := $(patsubst tests/linux/%.sh,e2e-%,$(wildcard tests/linux/*.sh))
 .PHONY: e2e $(E2E_JOBS)
 e2e: $(E2E_JOBS)
 $(E2E_JOBS): e2e-%: all
-	ERPSD=$(CURDIR)/$(BUILD)/erpsd ERPSCTL=$(CURDIR)/$(BUILD)/erpsctl bash tests/linux/$*.sh
+	ERPSD=$(CURDIR)/$(BUILD)/erpsd ERPSCTL=$(CURDIR)/$(BUILD)/erpsctl \
+		timeout -k 10 $(E2E_SECONDS) bash tests/linux/$*.sh
 
 # Rings of real processes (erps-node) with a simulated switch chip: tools/erps-lab
 .PHONY: check-examples

@@ -26,11 +26,10 @@ run() { # <arguments>: sets out and rc
     echo "    ${out//$'\n'/$'\n'    }"
 }
 
-ip link add br0 type bridge vlan_filtering 1
+ip link add br0 type bridge vlan_filtering 1 vlan_default_pvid 0 # the cable joins two ports of it
 ip link add p0 type veth peer name p1
 for p in p0 p1; do
     ip link set "$p" master br0
-    bridge vlan del dev "$p" vid 1
     ip link set "$p" up
 done
 ip link set br0 up

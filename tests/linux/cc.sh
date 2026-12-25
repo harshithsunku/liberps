@@ -72,7 +72,8 @@ stop() { # <node> <signal>
 }
 
 # --- two nodes; link <n> is a<n> - x<n> [mid<n>] y<n> - b<n> ------------------------------------
-for br in brA brB; do ip link add "$br" type bridge vlan_filtering 1; done
+# Both links together are a loop for each VLAN that is on all four ports, so there is none before erpsd runs.
+for br in brA brB; do ip link add "$br" type bridge vlan_filtering 1 vlan_default_pvid 0; done
 for n in 0 1; do
     ip link add "mid$n" type bridge
     ip link add "a$n" type veth peer name "x$n"
@@ -85,6 +86,7 @@ for n in 0 1; do
 done
 ip link set brA up
 ip link set brB up
+for dev in a0 b0; do bridge vlan add dev "$dev" vid 1 pvid untagged; done # for two checks. Not on a1 and b1
 # CCM and R-APS are multicast: do not send them to one side
 breaks() { bridge link set dev "$1" mcast_flood off; }
 heals() { bridge link set dev "$1" mcast_flood on; }
@@ -111,7 +113,6 @@ ctl B erps ring R1 enable >"$tmp/out" 2>&1 && rc=0 || rc=$?
 check "CCM without a tag need ports without a PVID" test "$rc" != 0
 check "and the message says what to do" grep -q 'bridge vlan del dev b0 vid 1' "$tmp/out"
 bridge vlan del dev b0 vid 1
-bridge vlan del dev b1 vid 1
 bridge vlan add dev b1 vid 7
 ctl B erps ring R1 continuity-check port 1 vlan 7 >/dev/null
 check "a CCM VLAN that the bridge forwards is refused" not quiet ctl B erps ring R1 enable
