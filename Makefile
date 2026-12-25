@@ -98,6 +98,10 @@ CHAOS_SRC := $(wildcard tests/chaos/*.c)
 HARN_SRC  := tests/harness.c
 
 STATIC    := $(BUILD)/liberps.a
+VERSION   := $(shell sed -n 's/^\#define ERPS_VERSION_M[A-Z]* *//p; s/^\#define ERPS_VERSION_PATCH *//p' \
+            include/erps/erps.h | paste -sd.)
+# before 1.0 a minor version may change the ABI
+SOVERSION := $(basename $(VERSION))
 SHARED    := $(BUILD)/liberps.so
 SIMLIB    := $(BUILD)/liberps-sim.a
 
@@ -164,7 +168,7 @@ $(STATIC): $(LIB_OBJ)
 	$(Q)$(AR) rcs $@ $^
 
 $(SHARED): $(LIB_OBJ)
-	$(Q)$(LINK) -shared $(LDFLAGS) -Wl,-soname,liberps.so.0 -o $@ $^
+	$(Q)$(LINK) -shared $(LDFLAGS) -Wl,-soname,liberps.so.$(SOVERSION) -o $@ $^
 
 $(SIMLIB): $(SIM_OBJ)
 	$(Q)$(AR) rcs $@ $^
@@ -346,15 +350,13 @@ $(addprefix run-,$(FUZZ_NAMES)): run-%: $(FUZZ_BUILD)/%
 fuzz: $(addprefix run-,$(FUZZ_NAMES))
 
 # ---- install ----------------------------------------------------------------------------------
-VERSION = $(shell sed -n 's/^\#define ERPS_VERSION_M[A-Z]* *//p; s/^\#define ERPS_VERSION_PATCH *//p' \
-            include/erps/erps.h | paste -sd.)
 # On Linux also the daemon with its systemd unit and a sample configuration
 install: lib $(SIMLIB) $(if $(filter Linux,$(UNAME_S)),install-daemon)
 	install -d $(DESTDIR)$(PREFIX)/include/erps $(DESTDIR)$(PREFIX)/lib $(DESTDIR)$(PREFIX)/lib/pkgconfig
 	install -m 644 include/erps/*.h $(DESTDIR)$(PREFIX)/include/erps/
 	install -m 644 $(STATIC) $(SIMLIB) $(DESTDIR)$(PREFIX)/lib/
-	install -m 755 $(SHARED) $(DESTDIR)$(PREFIX)/lib/liberps.so.0
-	ln -sf liberps.so.0 $(DESTDIR)$(PREFIX)/lib/liberps.so
+	install -m 755 $(SHARED) $(DESTDIR)$(PREFIX)/lib/liberps.so.$(SOVERSION)
+	ln -sf liberps.so.$(SOVERSION) $(DESTDIR)$(PREFIX)/lib/liberps.so
 	sed -e 's|@PREFIX@|$(PREFIX)|g' -e 's|@VERSION@|$(VERSION)|g' erps.pc.in > $(DESTDIR)$(PREFIX)/lib/pkgconfig/erps.pc
 
 .PHONY: install-daemon

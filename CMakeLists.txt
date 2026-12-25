@@ -36,7 +36,7 @@ set_target_properties(erps PROPERTIES
   C_VISIBILITY_PRESET hidden
   POSITION_INDEPENDENT_CODE ON
   VERSION ${PROJECT_VERSION}
-  SOVERSION ${PROJECT_VERSION_MAJOR})
+  SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}) # before 1.0 a minor version may change the ABI
 if(ERPS_PORT_HEADER)
   # Your code needs it too: it may change sizes of types in the public headers.
   get_filename_component(port_header "${ERPS_PORT_HEADER}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")

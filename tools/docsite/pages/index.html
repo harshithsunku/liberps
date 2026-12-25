@@ -1,22 +1,22 @@
 <section class="hero" aria-label="Introduction">
   <div class="hero-text">
-    <p class="eyebrow">ITU-T G.8032/Y.1344 (03/2020) · single ring · C11 · Apache-2.0</p>
+    <p class="eyebrow">ITU-T G.8032/Y.1344 (03/2020) · single ring · C11 and C++17 · Apache-2.0</p>
     <h1>liberps</h1>
-    <p class="lead">Ethernet Ring Protection Switching for one ring, as a small, deterministic C library. Received R-APS frames, link state and operator commands go in. Port blocks, R-APS transmissions and FDB flushes come out through callbacks you implement for your dataplane.</p>
+    <p class="lead">Ethernet ring protection for any network operating system. Write three functions for your switch, choose a thread, an event loop or a process, and the ring runs: protocol, timers, link supervision in software or in the ASIC, commands, debug output.</p>
     <div class="actions">
-      <a class="btn primary" href="getting-started.html">Get started</a>
-      <a class="btn ghost" href="https://github.com/harshithsunku/liberps">View on GitHub</a>
+      <a class="btn primary" href="integration.html">Connect it to your NOS</a>
+      <a class="btn ghost" href="getting-started.html">Try it on a PC</a>
+      <a class="btn ghost" href="https://github.com/harshithsunku/liberps">GitHub</a>
     </div>
     <ul class="facts">
-      <li><b>71 / 71</b> Table 10-2 rows</li>
-      <li><b>86</b> unit and <b>24</b> scenario tests</li>
-      <li><b>300,000</b> random ring histories, no loop</li>
-      <li><b>~403 M</b> fuzz executions</li>
+      <li><b>71 / 71</b> rows of Table 10-2</li>
+      <li><b>300,000</b> random rings, no loop</li>
+      <li><b>0</b> dependencies</li>
+      <li><b>little and big</b> endian</li>
     </ul>
     <div class="badges">
       <img alt="CI status" src="https://github.com/harshithsunku/liberps/actions/workflows/ci.yml/badge.svg">
       <img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2d5f88?style=flat-square">
-      <img alt="Language C11" src="https://img.shields.io/badge/C11-no%20dependencies-b86e00?style=flat-square">
     </div>
   </div>
   <div class="ring" aria-label="Interactive ring: Appendix III scenario A">
@@ -42,45 +42,43 @@
 <section>
   <header>
     <p class="eyebrow">What you get</p>
-    <h2>The whole protocol, and the tools around it</h2>
+    <h2>The whole protocol, and everything a NOS needs around it</h2>
   </header>
   <div class="cols3">
     <div>
-      <h3>The state machine, row by row</h3>
-      <p class="muted">All 71 rows of Table 10-2 are transcribed with the Recommendation's row numbers, so every transition in a trace can be checked against the standard. Priority logic, WTR, WTB, guard and hold-off timers, flush logic with DNF, FOP alarms and compatible-version 1 are all included.</p>
+      <h3>Runs the way your NOS works</h3>
+      <p class="muted">A thread in your process, your own task, your event loop without any thread, or a separate process from one line of <code>main()</code>. The table of functions for your switch is the same in all of them.</p>
     </div>
     <div>
-      <h3>Pure and pluggable</h3>
-      <p class="muted">The core does no I/O, reads no clock and starts no threads. You pass the time with each call and implement three callbacks. The same library runs on a switch NOS, a Linux bridge or a simulator, with no allocation after creation.</p>
+      <h3>CCM in software or in the ASIC</h3>
+      <p class="muted">The continuity check finds links that are up but dead. One setting for each ring says who sends and checks the CCM: the library, or the switch chip, which then only reports changes. The ring reacts in the same way.</p>
     </div>
     <div>
-      <h3>Built to be debugged</h3>
-      <p class="muted">Every executed row is recorded with its trigger, actions and port states. Counters cover each message kind and every drop reason. Status, counters and history are available as text or JSON, and the simulator writes pcap.</p>
+      <h3>One header to adapt</h3>
+      <p class="muted">Threads, locks, clock, memory, log and assertions are macros in <code>erps_port.h</code>. Replace them with those of your system, in C or in C++, in a file outside of this repository.</p>
     </div>
     <div>
-      <h3>A command layer for any CLI</h3>
-      <p class="muted"><code>erps_cli_exec()</code> runs configuration, operator commands and <code>show</code> views from a text line, and exports its grammar for host CLI frameworks. A configuration file is a command script.</p>
+      <h3>Commands and debugging</h3>
+      <p class="muted">Configuration, show, clear and debug commands as text lines for any CLI, with JSON. Every step of the state machine is kept with its reason, row number and port states. <code>show erps tech-support</code> prints everything at once.</p>
     </div>
     <div>
-      <h3>A ring simulator</h3>
-      <p class="muted"><code>erps-sim</code> runs rings of any size on a virtual clock with link delay, loss, one-way failures and node failures, checking for forwarding loops after every event.</p>
+      <h3>Safe when hardware is not</h3>
+      <p class="muted">No port opens before the switch has confirmed that the other one is blocked. What it refuses is tried again. Lost events are noticed. A busy CPU does not look like a broken link.</p>
     </div>
     <div>
-      <h3>A Linux daemon</h3>
-      <p class="muted"><code>erpsd</code> runs the protocol on kernel bridges, blocking by VLAN membership and flushing the FDB over netlink; <code>erpsctl</code> controls it.</p>
+      <h3>Rings without switches</h3>
+      <p class="muted"><code>erps-lab</code> starts a ring of processes on a PC and measures interruptions. The same virtual node connects to real switches, and <code>erps-hwtest</code> tests a switch of any make.</p>
     </div>
   </div>
 </section>
 
 <section>
   <header>
-    <p class="eyebrow">Quick start</p>
-    <h2>Build it and watch a ring protect itself</h2>
+    <p class="eyebrow">Integration</p>
+    <h2>This is all it needs</h2>
   </header>
-  <pre class="code">git clone https://github.com/harshithsunku/liberps && cd liberps
-make                                           <span class="c"># library, erps-sim, erpsd, erpsctl, examples</span>
-make test                                      <span class="c"># unit, scenario and chaos tests</span>
-build/cc/erps-sim -f examples/appendix3.erps   <span class="c"># the scenario shown above, with every row</span></pre>
+{{README_PROGRAM}}
+  <p class="read">Then pass received frames, link changes and command lines to it, from any thread. The <a href="integration.html">integration guide</a> goes from the build to the first ring, with a self-test that needs one cable.</p>
 </section>
 
 <section>
@@ -89,9 +87,13 @@ build/cc/erps-sim -f examples/appendix3.erps   <span class="c"># the scenario sh
     <h2>Where to go from here</h2>
   </header>
   <div class="next">
-    <a href="getting-started.html"><h4>Get started</h4><span>Build, test, simulate, embed.</span></a>
-    <a href="api.html"><h4>C API</h4><span>Config, callbacks, inputs, introspection.</span></a>
-    <a href="architecture.html"><h4>Architecture</h4><span>How the control process is put together.</span></a>
+    <a href="integration.html"><h4>Integration</h4><span>Build, platform table, run modes, tests.</span></a>
+    <a href="offload.html"><h4>CCM offload</h4><span>Functions, events, your SDK.</span></a>
+    <a href="hardware-lab.html"><h4>Lab</h4><span>Virtual rings, real switches.</span></a>
+    <a href="cli.html"><h4>Commands</h4><span>Configure, show, debug.</span></a>
+    <a href="linux.html"><h4>Linux</h4><span>erpsd on kernel bridges.</span></a>
+    <a href="architecture.html"><h4>Design</h4><span>How it is built, and why.</span></a>
     <a href="conformance.html"><h4>Conformance</h4><span>Every clause, test and interpretation.</span></a>
+    <a href="quality.html"><h4>Testing</h4><span>What is proved, and what is not.</span></a>
   </div>
 </section>

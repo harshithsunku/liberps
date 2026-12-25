@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Continuity check in software or in the ASIC — liberps</title>
+<meta name="description" content="How liberps lets a switch chip send and check CCM: functions, events, rules, and how to map them to your SDK.">
+<meta property="og:title" content="Continuity check in software or in the ASIC — liberps">
+<meta property="og:description" content="How liberps lets a switch chip send and check CCM: functions, events, rules, and how to map them to your SDK.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://harshithsunku.github.io/liberps/offload.html">
+<meta name="theme-color" content="#0f161d">
+<script>try{var t=localStorage.getItem("liberps-theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="frame">
+    <a class="brand" href="./"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="44 13" transform="rotate(-62 13 13)" style="color:var(--link)"/><path d="M8.6 4.6 L11.4 6.9" stroke="var(--block)" stroke-width="3" stroke-linecap="round"/></svg><span>liberps</span></a>
+    <nav class="nav" aria-label="Documentation">
+      <a href="getting-started.html">Get started</a>
+      <a href="integration.html">Integration</a>
+      <a href="offload.html" aria-current="page">CCM offload</a>
+      <a href="hardware-lab.html">Lab</a>
+      <a href="cli.html">Commands</a>
+      <a href="linux.html">Linux</a>
+      <a href="api.html">C API</a>
+      <a href="architecture.html">Design</a>
+      <a href="conformance.html">Conformance</a>
+      <a href="quality.html">Testing</a>
+    </nav>
+    <div class="bar-right">
+      <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
+      <button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle light or dark theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+<main class="frame">
+<div class="page-head">
+  <p class="eyebrow">CCM offload</p>
+  <h1>Continuity check: in software or in the ASIC</h1>
+  <p class="lead">A ring switches when a link fails. The link state shows most failures, but not all: a fibre broken in one direction, a broken path through a transmission system, a port that is up and forwards nothing. The <strong>continuity check</strong> finds these. Both ends of a link send each other a CCM (ITU-T G.8013/Y.1731, IEEE 802.1ag) at a fixed interval; when they stop, the link has failed.</p>
+</div>
+
+<section>
+<nav class="toc" aria-label="On this page"><a href="#what-runs-where">What runs where</a><a href="#the-functions-you-write">The functions you write</a><a href="#six-things-that-go-wrong">Six things that go wrong</a><a href="#map-it-to-your-sdk">Map it to your SDK</a><a href="#what-to-ask-your-chip-vendor">What to ask your chip vendor</a><a href="#lag-as-a-ring-port">LAG as a ring port</a><a href="#r-aps-in-hardware">R-APS in hardware</a><a href="#test-it">Test it</a></nav>
+<p class="read">This guide is for those who connect liberps to a switch chip that can send and check CCM by itself. The reference is <a href="https://github.com/harshithsunku/liberps/blob/main/include/erps/erps_cc.h">erps_cc.h</a> and the part "continuity check in hardware" of <a href="https://github.com/harshithsunku/liberps/blob/main/include/erps/erps_rt.h">erps_rt.h</a>.</p>
+</section>
+
+<section id="what-runs-where">
+<header><h2>What runs where</h2></header>
+<div class="tw"><table>
+<thead><tr><th>Message</th><th>Mode <code>software</code></th><th>Mode <code>hardware</code></th></tr></thead>
+<tbody>
+<tr><td><strong>CCM</strong>: send, watch for loss</td><td>the library</td><td class="wrap"><strong>the ASIC</strong>. The CPU hears only about changes</td></tr>
+<tr><td><strong>R-APS</strong>: tell the other nodes</td><td>the library</td><td class="wrap">the library: what it says comes from the state machine</td></tr>
+</tbody></table></div>
+<p class="read">The mode is a setting of each ring. The state machine gets the same signal fail in all modes, and the tests run the same failures in both to prove that the ring does the same.</p>
+<div class="tw"><table>
+<thead><tr><th><code>continuity-check mode</code></th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>off</code> (default)</td><td class="wrap">link state only, and what your own CFM process reports with <code>erps_rt_sf()</code></td></tr>
+<tr><td><code>software</code></td><td>the library sends and checks</td></tr>
+<tr><td><code>hardware</code></td><td class="wrap">the ASIC does. If it refuses, the ring does not start, and the reason is shown. Nothing changes silently</td></tr>
+<tr><td><code>auto</code></td><td class="wrap">the ASIC if it can, otherwise the library; decided for each port. <code>show erps continuity-check</code> says which</td></tr>
+</tbody></table></div>
+<p class="read"><strong>Which interval?</strong> A loss is noticed after 3.5 intervals, so 35 ms with the default of 10 ms and 12 ms with 3.33 ms. In software use 100 ms or more, unless the ERPS thread has real-time priority: if it does not get the CPU for 25 ms or more, the <em>neighbour</em> may see a loss. Both ends must use the same interval.</p>
+<pre class="code">erps ring R1 continuity-check port 0 meg-id icc LINK12 mep 1 peer 2
+erps ring R1 continuity-check port 1 meg-id icc LINK41 mep 2 peer 1
+erps ring R1 continuity-check interval 10ms mode auto</pre>
+<p class="read">Each link has a name of its own (the MEG ID), the same at both ends, and two MEP IDs, exchanged at the other end. A cable in the wrong port is then found at once.</p>
+</section>
+
+<section id="the-functions-you-write">
+<header><h2>The functions you write</h2></header>
+<div class="tw"><table>
+<thead><tr><th>Function</th><th>Task</th></tr></thead>
+<tbody>
+<tr><td><code>cc_create(ctx, session)</code></td><td class="wrap">start a session: send CCM, watch the peer. An error means "this chip cannot"; undo everything first</td></tr>
+<tr><td><code>cc_delete(ctx, id)</code></td><td class="wrap">end it: no more CCM when this returns</td></tr>
+<tr><td><code>cc_set_rdi(ctx, id, on)</code></td><td class="wrap">set or clear the RDI flag in the CCM that are sent: "I have a problem with this link"</td></tr>
+<tr><td><code>cc_get(ctx, id, &amp;state)</code></td><td class="wrap">read the state now. Asked once a second and after lost events</td></tr>
+<tr><td><code>cc_check(ctx, session)</code></td><td class="wrap">optional: could this session run? For chips on which a failed attempt disturbs others</td></tr>
+</tbody></table></div>
+<p class="read"><code>cc_create</code> and <code>cc_delete</code> are required for offload, the others are strongly recommended: without <code>cc_set_rdi</code> the peer does not hear about a port that failed for another reason, and without <code>cc_get</code> an event that the SDK loses is lost for good.</p>
+<p class="read"><code>erps_cc_session_t</code> has everything the hardware needs: the port, the 48 octets of the MEG ID as they are in the frame, level, both MEP IDs, interval (also in microseconds), VLAN and priority, both MAC addresses, and the <strong>session ID</strong> that you give back with each event.</p>
+<p class="read">Your SDK callback passes changes on, from any thread:</p>
+<pre class="code">erps_rt_cc_event(rt, id, ERPS_CC_LOC, 0);            <span class="c">/* CCM stopped */</span>
+erps_rt_cc_event(rt, id, 0, ERPS_CC_LOC);            <span class="c">/* CCM are back */</span>
+erps_rt_cc_event(rt, id, state, ERPS_CC_ALL);        <span class="c">/* or: the complete state */</span></pre>
+<div class="tw"><table>
+<thead><tr><th>Bit</th><th>Meaning</th><th>Signal fail</th></tr></thead>
+<tbody>
+<tr><td><code>ERPS_CC_LOC</code></td><td class="wrap">loss of continuity: no valid CCM for 3.5 intervals</td><td>yes</td></tr>
+<tr><td class="wrap"><code>ERPS_CC_WRONG_LEVEL</code>, <code>_WRONG_MEG</code>, <code>_WRONG_MEP</code></td><td class="wrap">CCM of somebody else: wrong cable or configuration</td><td>yes</td></tr>
+<tr><td class="wrap"><code>ERPS_CC_WRONG_INTERVAL</code>, <code>_WRONG_PRIORITY</code></td><td>the peer is configured differently</td><td class="wrap">no, only shown. But CCM with a wrong interval are not valid, so <code>LOC</code> follows</td></tr>
+<tr><td><code>ERPS_CC_RDI</code></td><td>the peer has a problem</td><td>no: the peer sends R-APS itself</td></tr>
+<tr><td><code>ERPS_CC_PENDING</code></td><td>the hardware does not know yet</td><td>keeps what was before</td></tr>
+</tbody></table></div>
+<p class="read">If the chip cannot tell the <code>WRONG_</code> bits apart, or does not report them at all, that is good enough, as long as wrong CCM do not count as received.</p>
+</section>
+
+<section id="six-things-that-go-wrong">
+<header><h2>Six things that go wrong</h2></header>
+<p class="read"><strong>1. "No defect" is not "ok".</strong> After a session is created, most chips report no defect until the first CCM has arrived, or until the first timeout. Report <code>ERPS_CC_PENDING</code>, or nothing, until a CCM has really come. If your chip has no event for the first CCM, let <code>cc_get</code> find out: a counter of received CCM, or a flag "peer seen". A session that is pending for 3.5 intervals, and at least 1 s, counts as failed. The library does not believe an early "no defect" from <code>cc_get</code> before that.</p>
+<p class="read"><strong>2. Session ID and SDK handle are different numbers.</strong> Keep a table with both. The library never uses an ID twice, so an event that comes too late, for a session that is gone, is recognised and ignored. That only works if you do not give a new session the entry of an old one before the old callbacks have ended. Fill in the entry <em>before</em> you create the endpoint: the first event may come before <code>cc_create</code> returns, and the library accepts it.</p>
+<p class="read"><strong>3. States that stay set.</strong> Some SDKs keep a defect until it is read, or have an event for its begin but none for its end. Then clear it in <code>cc_get</code>: read, clear, read again after an interval, and report what is there now.</p>
+<p class="read"><strong>4. Blocked ports.</strong> The CCM belong to the link, not to the traffic. They must pass a blocked port in both directions, or a ring cannot recover. The self-test shows this: one of its ports is always blocked.</p>
+<p class="read"><strong>5. CCM without a VLAN tag</strong> are the usual ones on a link, and the default. Many chips look for the MEP after the frame has got the VLAN of the port, so the MEP must be created in the port VLAN (PVID). And the switch must not forward them to other ports: a CCM that travels around the ring reaches a MEP that does not expect it.</p>
+<p class="read"><strong>6. The chip or the port starts again.</strong> After a restart of the ASIC, sessions and blocking are gone: restart each ring with <code>erps_rt_ring_apply(..., ERPS_APPLY_RESTART_ALWAYS, ...)</code>. If your own code creates a session again, for example because the port was reconfigured, report <code>ERPS_CC_PENDING</code> and set the last RDI again.</p>
+</section>
+
+<section id="map-it-to-your-sdk">
+<header><h2>Map it to your SDK</h2></header>
+<p class="read">Most chips with OAM functions have the same model: one session is a <strong>group</strong> (the maintenance association) with two <strong>endpoints</strong>, a local one that sends and a remote one that is watched. The names below belong to an imaginary SDK. Find their counterparts in yours. What a chip supports differs: check it with the documentation of your SDK, and run the <a href="integration.html#5-test-it-with-one-cable">self-test</a>.</p>
+<div class="tw"><table>
+<thead><tr><th>liberps</th><th>Group</th><th>Local endpoint</th><th>Remote endpoint</th></tr></thead>
+<tbody>
+<tr><td><code>meg_id</code></td><td>its name, 48 octets</td><td></td><td></td></tr>
+<tr><td><code>mep</code>, <code>peer</code></td><td></td><td>its MEP ID is <code>mep</code></td><td class="wrap">its MEP ID is <code>peer</code>; belongs to the local one</td></tr>
+<tr><td>direction</td><td></td><td>towards the cable: a <em>down</em> MEP</td><td></td></tr>
+<tr><td><code>level</code>, <code>port</code></td><td></td><td>both</td><td>the same</td></tr>
+<tr><td><code>vid</code>, <code>pcp</code></td><td></td><td class="wrap">VLAN and priority. No tag (<code>vid</code> 0): see point 5 above</td><td>the VLAN</td></tr>
+<tr><td><code>interval</code></td><td></td><td class="wrap">CCM period, often in ms: 3, 10, 100, 1000, ...</td><td class="wrap">the same: the timeout is based on it</td></tr>
+<tr><td><code>src_mac</code>, <code>dst_mac</code></td><td></td><td>both</td><td></td></tr>
+</tbody></table></div>
+<pre class="code">static int nos_cc_create(void *ctx, const erps_cc_session_t *s)
+{
+    struct my_session *m = my_session_add(ctx, s-&gt;id);   <span class="c">/* your table: id, group, local, remote */</span>
+    sdk_oam_endpoint_t local = { 0 }, remote;
+    if (m == NULL)
+        return -1;
+    if (sdk_oam_group_create(s-&gt;meg_id, sizeof s-&gt;meg_id, &amp;m-&gt;group) != 0)
+        goto fail;
+
+    local.group = m-&gt;group;
+    local.mep_id = s-&gt;mep;
+    local.level = s-&gt;level;
+    local.port = s-&gt;port;
+    local.vlan = s-&gt;vid != 0 ? s-&gt;vid : my_port_vlan(s-&gt;port);
+    local.priority = s-&gt;pcp;
+    local.ccm_period_ms = s-&gt;interval_us / 1000;         <span class="c">/* 3 stands for 3.33 ms in most SDKs */</span>
+    memcpy(local.src_mac, s-&gt;src_mac, 6);
+    memcpy(local.dst_mac, s-&gt;dst_mac, 6);
+    if (sdk_oam_endpoint_create(&amp;local, &amp;m-&gt;local) != 0)
+        goto fail;
+
+    remote = local;
+    remote.mep_id = s-&gt;peer;
+    remote.is_remote = true;
+    remote.local = m-&gt;local;
+    if (sdk_oam_endpoint_create(&amp;remote, &amp;m-&gt;remote) != 0)
+        goto fail;
+    return 0;
+fail:
+    my_session_remove(ctx, s-&gt;id);                       <span class="c">/* destroys the group, and with it its endpoints */</span>
+    return -1;
+}</pre>
+<p class="read">Register for the events of your SDK once, in <code>open()</code>:</p>
+<div class="tw"><table>
+<thead><tr><th>The SDK reports</th><th>Pass on</th></tr></thead>
+<tbody>
+<tr><td>the remote endpoint has timed out</td><td>set <code>ERPS_CC_LOC</code></td></tr>
+<tr><td>its CCM are back</td><td>clear <code>ERPS_CC_LOC</code></td></tr>
+<tr><td>RDI received, RDI gone</td><td>set, clear <code>ERPS_CC_RDI</code></td></tr>
+<tr><td class="wrap">cross-connect ("xcon") begins, ends</td><td class="wrap">set, clear <code>ERPS_CC_WRONG_MEG</code>. In 802.1ag this defect is "wrong MEG ID or lower level"</td></tr>
+<tr><td>CCM error begins, ends</td><td class="wrap">set, clear <code>ERPS_CC_WRONG_MEP</code>. In 802.1ag this is "unknown MEP or wrong interval"; both end in a signal fail</td></tr>
+</tbody></table></div>
+<ul class="plain read">
+<li>The callback has the <em>group</em> and the <em>endpoint</em> of the SDK: find the session ID in your table.</li>
+<li><strong><code>cc_get</code>:</strong> ask the remote endpoint for "timed out" and "RDI", and the group for the rest. Some SDKs have the present faults and, next to them, faults that stay set until you clear them. Use the present ones.</li>
+<li><strong>First CCM:</strong> find out whether your chip has an event for it. If not, many can copy the first CCM to the CPU: when it comes, report <code>erps_rt_cc_event(rt, id, 0, ERPS_CC_LOC)</code>.</li>
+<li><strong><code>cc_set_rdi</code>:</strong> a flag of the local endpoint, or of the group. Some chips can set RDI themselves after a timeout, but they do not know about the other reasons for a failure, so you need <code>cc_set_rdi</code> as well.</li>
+</ul>
+</section>
+
+<section id="what-to-ask-your-chip-vendor">
+<header><h2>What to ask your chip vendor</h2></header>
+<div class="tw"><table>
+<thead><tr><th>liberps</th><th>Usually called</th><th>Ask</th></tr></thead>
+<tbody>
+<tr><td>a session</td><td class="wrap">MEP and remote MEP; OAM entry; "keepalive" with its aging table</td><td class="wrap">one per port, per port and VLAN, or per port, VLAN and level? How many?</td></tr>
+<tr><td><code>meg_id</code></td><td class="wrap">MAID, MEG ID, sometimes a hash of it</td><td class="wrap">all 48 octets? If only a hash or a short form is checked, find out which formats work</td></tr>
+<tr><td><code>interval</code></td><td>CCM period, transmission rate</td><td class="wrap">is 3.33 ms possible, or only 10 ms and more? If not, refuse in <code>cc_create</code></td></tr>
+<tr><td><code>ERPS_CC_LOC</code></td><td>aging, keepalive loss, dLOC</td><td class="wrap">after 3.5 intervals, or a multiple that you set? Does it need a second threshold?</td></tr>
+<tr><td>CCM are back</td><td>keepalive recovered, timein</td><td class="wrap">after how many CCM? One is right; more only makes the recovery slower</td></tr>
+<tr><td><code>ERPS_CC_RDI</code></td><td>RDI changed</td><td>one event for each change?</td></tr>
+<tr><td><code>ERPS_CC_WRONG_*</code></td><td>exception, mismatch, trap to CPU</td><td class="wrap">if such CCM go to the CPU: do they stop to count as received?</td></tr>
+<tr><td>sending</td><td>packet generator, "TX queue loop"</td><td class="wrap">who writes the RDI bit into the frame, and can it change while it is sent?</td></tr>
+</tbody></table></div>
+<p class="read"><strong>No CCM in the chip, but a coprocessor?</strong> Then write the same five functions as messages to it. Return from <code>cc_create</code> when it has accepted the session.</p>
+<p class="read"><strong>An SDK or an abstraction layer without CCM?</strong> Then <code>software</code> is the mode, unless you may call the SDK of the chip below it. If its port handles have more than 32 bits, use the index in a table of your ports.</p>
+<p class="read"><strong>A CFM process that you already have</strong> can keep its job: leave the mode <code>off</code> and report its result with <code>erps_rt_sf(rt, port, failed)</code>.</p>
+<p class="read"><strong>Linux.</strong> The kernel can do it for bridge ports since 5.11, and <code>erpsd</code> uses it through the same functions: see <a href="linux.html#continuity-check">Linux</a>. <a href="https://github.com/harshithsunku/liberps/blob/main/src/platform/linux/lnx_cfm.c">lnx_cfm.c</a> is therefore a complete example of an offload that is not a simulation.</p>
+</section>
+
+<section id="lag-as-a-ring-port">
+<header><h2>LAG as a ring port</h2></header>
+<p class="read">A handle may stand for a LAG. Decide where the CCM run:</p>
+<ul class="plain read">
+<li><strong>On the LAG</strong>, if the chip can: it sends on one member, and accepts them from all.</li>
+<li><strong>In software</strong> they leave through your <code>tx()</code>, which chooses a member.</li>
+<li>In both cases a check of the LAG does not find the failure of a single member: that is the task of LACP or of a check for each member. Report the LAG with <code>erps_rt_link()</code> as down when it has no member left.</li>
+</ul>
+</section>
+
+<section id="r-aps-in-hardware">
+<header><h2>R-APS in hardware</h2></header>
+<p class="read">R-APS always come from the library. The ASIC can <em>forward</em> those of other nodes between the ring ports, without the flag <code>ERPS_PLATFORM_SW_RAPS_FORWARDING</code> (see <a href="integration.html#who-forwards-r-aps">Integration</a>).</p>
+<div class="tw"><table>
+<thead><tr><th></th><th>The library forwards</th><th>The ASIC forwards</th></tr></thead>
+<tbody>
+<tr><td>Time per node</td><td class="wrap">a trap to the CPU and a transmission from there</td><td>that of any other frame</td></tr>
+<tr><td>Works while the process restarts</td><td>no</td><td>yes</td></tr>
+<tr><td>Several failures repaired at once</td><td class="wrap">the message that opens a port is passed on</td><td class="wrap">a blocked port stops the message that opens it, so the next node waits for the next one, up to 5 s for each blocked node</td></tr>
+</tbody></table></div>
+<p class="read">For one failure at a time, the normal case, both are equal except for the time per node.</p>
+</section>
+
+<section id="test-it">
+<header><h2>Test it</h2></header>
+<ol class="plain read">
+<li><strong>One cable:</strong> <code>--self-test eth1,eth2,100,10,10ms</code> tests your five functions: reception, RDI, how long until a loss is noticed, and recovery.</li>
+<li><strong>Simulated chip:</strong> <code>erps-node --asic</code> has the same interface and can be told to refuse sessions, to lose, repeat or delay events: <code>node asic lose 3</code>. Your NOS can be the other end of its link. See <a href="hardware-lab.html">Lab</a>.</li>
+<li><strong>Real switch from outside:</strong> <code>erps-hwtest</code> stops its CCM, sends wrong ones, sends RDI, and measures how the switch reacts.</li>
+<li><strong>Lost event:</strong> drop one <code>ERPS_CC_LOC</code> in your callback on purpose. The port must fail within a second, because <code>cc_get</code> finds out.</li>
+</ol>
+<p class="read"><code>show erps continuity-check</code> shows each session: state, where it runs, MEG ID, number of failures. For software sessions it also shows what the last wrong CCM contained, and how many of our CCM left too late.</p>
+</section>
+</main>
+<footer class="site">
+  <div class="frame">
+    <span>liberps · Apache-2.0 · <a href="https://github.com/harshithsunku/liberps">source on GitHub</a></span>
+    <span>G.8032/Y.1344 is © ITU. These pages are original documentation of this implementation.</span>
+  </div>
+</footer>
+<script src="assets/docs.js"></script>
+</body>
+</html>

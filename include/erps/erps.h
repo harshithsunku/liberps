@@ -35,7 +35,7 @@ extern "C" {
 #endif
 
 #define ERPS_VERSION_MAJOR 0
-#define ERPS_VERSION_MINOR 1
+#define ERPS_VERSION_MINOR 2
 #define ERPS_VERSION_PATCH 0
 
 /** Library version string, e.g. "0.1.0". */

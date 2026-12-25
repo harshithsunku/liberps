@@ -730,7 +730,7 @@ TEST(api_names_cover_all_values)
         CHECK(strcmp(erps_event_str((erps_event_type_t)ev), "?") != 0);
     for (int err = -12; err <= 0; err++)
         CHECK(strcmp(erps_strerror((erps_err_t)err), "unknown error") != 0);
-    CHECK_STREQ(erps_version(), "0.1.0");
+    CHECK_STREQ(erps_version(), "0.2.0");
 }
 
 /* Chaos-test finding: an owner in Forced-switch state because of a remote FS must not accept

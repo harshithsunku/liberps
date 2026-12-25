@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Connect liberps to your NOS</title>
+<meta name="description" content="From the source to a ring on your switch: build, platform table, run modes, events, commands, tests.">
+<meta property="og:title" content="Connect liberps to your NOS">
+<meta property="og:description" content="From the source to a ring on your switch: build, platform table, run modes, events, commands, tests.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://harshithsunku.github.io/liberps/integration.html">
+<meta name="theme-color" content="#0f161d">
+<script>try{var t=localStorage.getItem("liberps-theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="frame">
+    <a class="brand" href="./"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="44 13" transform="rotate(-62 13 13)" style="color:var(--link)"/><path d="M8.6 4.6 L11.4 6.9" stroke="var(--block)" stroke-width="3" stroke-linecap="round"/></svg><span>liberps</span></a>
+    <nav class="nav" aria-label="Documentation">
+      <a href="getting-started.html">Get started</a>
+      <a href="integration.html" aria-current="page">Integration</a>
+      <a href="offload.html">CCM offload</a>
+      <a href="hardware-lab.html">Lab</a>
+      <a href="cli.html">Commands</a>
+      <a href="linux.html">Linux</a>
+      <a href="api.html">C API</a>
+      <a href="architecture.html">Design</a>
+      <a href="conformance.html">Conformance</a>
+      <a href="quality.html">Testing</a>
+    </nav>
+    <div class="bar-right">
+      <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
+      <button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle light or dark theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+<main class="frame">
+<div class="page-head">
+  <p class="eyebrow">Integration</p>
+  <h1>Connect liberps to your NOS</h1>
+  <p class="lead">This guide takes you from the source to a ring on your switch: get the library into your build, write one table of functions for your switch SDK, choose who runs it, test it with one cable, configure a ring.</p>
+</div>
+
+<section>
+<nav class="toc" aria-label="On this page"><a href="#the-pieces">The pieces</a><a href="#1-get-it-into-your-build">1. Get it into your build</a><a href="#2-fill-in-the-platform-table">2. Fill in the platform table</a><a href="#3-choose-who-runs-it">3. Choose who runs it</a><a href="#4-pass-events-in">4. Pass events in</a><a href="#5-test-it-with-one-cable">5. Test it with one cable</a><a href="#6-configure-a-ring">6. Configure a ring</a><a href="#7-show-debug-alarms">7. Show, debug, alarms</a><a href="#8-the-porting-header">8. The porting header</a><a href="#9-rules-for-threads-and-locks">9. Rules for threads and locks</a><a href="#10-when-things-fail">10. When things fail</a><a href="#11-size-and-speed">11. Size and speed</a><a href="#12-checklist">12. Checklist</a></nav>
+<p class="read">The reference for every function is the comment next to it in <a href="https://github.com/harshithsunku/liberps/blob/main/include/erps/erps_rt.h">erps_rt.h</a>. The programs in <a href="https://github.com/harshithsunku/liberps/tree/main/examples/nos">examples/nos/</a> do everything described here with a small imaginary SDK. They run on any PC (<code>make examples</code>), and <a href="https://github.com/harshithsunku/liberps/blob/main/examples/nos/nos_platform.c">nos_platform.c</a> is written to be copied.</p>
+<div class="tw"><table>
+<thead><tr><th>You want to</th><th>Read</th></tr></thead>
+<tbody>
+<tr><td>connect the library, first time</td><td>sections 1 to 6, in this order</td></tr>
+<tr><td>let the ASIC send and check CCM</td><td><a href="offload.html">CCM offload</a></td></tr>
+<tr><td class="wrap">test with a real switch and a Linux PC</td><td><a href="hardware-lab.html">Lab</a></td></tr>
+<tr><td class="wrap">run it on Linux bridges, no code to write</td><td><a href="linux.html">Linux</a></td></tr>
+<tr><td class="wrap">use the protocol core alone, without the runtime</td><td><a href="api.html">C API</a></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="the-pieces">
+<header><h2>The pieces</h2></header>
+<pre class="code">  your CLI, config database          packet Rx, link events, OAM events of your SDK
+            │ any thread                            │ any thread
+            ▼                                       ▼
+  erps_rt_exec, erps_rt_ring_apply       erps_rt_rx, erps_rt_link, erps_rt_cc_event
+            └──────────────────┬────────────────────┘
+                     ERPS thread: rings, timers, state machines, R-APS, CCM in software
+                               │ one call at a time, no lock held
+                               ▼
+        erps_platform_t: tx, set_port_state, flush_fdb, and optional functions
+                               │
+                           your switch SDK</pre>
+<p class="read">You write the lowest part: a table with <strong>three functions that are required</strong> and about a dozen that are optional. Everything between the lines is the library: queues, timers, several rings, commands, log, debug output.</p>
+</section>
+
+<section id="1-get-it-into-your-build">
+<header><h2>1. Get it into your build</h2></header>
+<p class="read">There is nothing to configure and nothing else to install: C11 (or C++17), and on Linux <code>-pthread</code>. Choose one way:</p>
+<div class="tw"><table>
+<thead><tr><th>Your build</th><th>Do this</th></tr></thead>
+<tbody>
+<tr><td>Anything</td><td class="wrap"><code>make amalgamation</code>, then add <code>liberps.c</code>, <code>liberps.h</code> and <code>erps_port.h</code> from <code>build/amalgamation/</code> to your sources. No compiler flags are needed. Include <code>"liberps.h"</code></td></tr>
+<tr><td>CMake</td><td class="wrap"><code>add_subdirectory(liberps)</code>, or install it and use <code>find_package(erps)</code>. Then <code>target_link_libraries(my_nos PRIVATE erps::erps)</code></td></tr>
+<tr><td>pkg-config</td><td class="wrap"><code>make install PREFIX=/usr/local</code>, then <code>pkg-config --cflags --libs erps</code></td></tr>
+<tr><td>Your own rules</td><td class="wrap">compile <code>src/core</code>, <code>src/cc</code>, <code>src/rt</code>, <code>src/cli</code> and, on Linux, <code>src/rt/linux</code>, with <code>-Iinclude -Isrc -DERPS_BUILDING -D_DEFAULT_SOURCE</code></td></tr>
+</tbody></table></div>
+<p class="read">With the last three, include <code>&lt;erps/erps_rt.h&gt;</code>. It brings the other headers with it.</p>
+<p class="read"><strong>Not Linux?</strong> Threads, mutexes, clock, memory and output are macros in one header; see <a href="#8-the-porting-header">section 8</a>.</p>
+</section>
+
+<section id="2-fill-in-the-platform-table">
+<header><h2>2. Fill in the platform table</h2></header>
+<pre class="code">#include &lt;erps/erps_rt.h&gt;
+
+static int nos_tx(void *ctx, uint32_t port, const uint8_t *frame, size_t len)
+{
+    return sdk_packet_tx(port, frame, len);        <span class="c">/* 0 = sent */</span>
+}
+
+static int nos_set_port_state(void *ctx, const erps_ring_t *ring, uint32_t port, unsigned block)
+{
+    for (unsigned vlan = 1; vlan &lt;= 4094; vlan++)
+        if (erps_vlans_has(&amp;ring-&gt;config-&gt;vlans, vlan))
+            if (sdk_vlan_port_forward(vlan, port, !(block &amp; ERPS_BLOCK_TRAFFIC)) != 0)
+                return -1;                         <span class="c">/* the library repeats the call */</span>
+    return 0;
+}
+
+static int nos_flush_fdb(void *ctx, const erps_ring_t *ring)
+{
+    return sdk_fdb_flush(ring-&gt;config-&gt;cfg.port[0].handle, ring-&gt;config-&gt;cfg.port[1].handle, &amp;ring-&gt;config-&gt;vlans);
+}
+
+<span class="c">/* Not required, but you want these: with them, configurations say "eth1" and need no node ID. */</span>
+
+static int nos_port_lookup(void *ctx, const char *name, uint32_t *port, uint8_t mac[6])
+{
+    return sdk_port_by_name(name, port) == 0 ? sdk_port_mac(*port, mac) : -1;
+}
+
+static int nos_port_link(void *ctx, uint32_t port)
+{
+    return sdk_port_is_up(port);                   <span class="c">/* 1 up, 0 down, negative: unknown */</span>
+}
+
+static int nos_system_mac(void *ctx, uint8_t mac[6])
+{
+    return sdk_base_mac(mac);
+}
+
+static const erps_platform_t nos = {
+    .abi = ERPS_PLATFORM_ABI,
+    .flags = ERPS_PLATFORM_SW_RAPS_FORWARDING,     <span class="c">/* see "Who forwards R-APS" below */</span>
+    .tx = nos_tx,
+    .set_port_state = nos_set_port_state,
+    .flush_fdb = nos_flush_fdb,
+    .port_lookup = nos_port_lookup,
+    .port_link = nos_port_link,
+    .system_mac = nos_system_mac,
+};</pre>
+<p class="read"><code>ctx</code> is a pointer of yours, given to <code>erps_rt_create()</code>. Functions that return <code>int</code> return 0 when the work is done; only <code>port_link</code> is different. A port is always the number that <code>port_lookup</code> returned: your own port number, an index, a handle, whatever your SDK uses, in 32 bits.</p>
+<h3 id="the-three-required-functions">The three required functions</h3>
+<p class="read"><strong><code>tx</code></strong> sends one complete Ethernet frame out of one port. It has its VLAN tag and its padding; the FCS is yours. Send it also when the port is blocked. If the link is down the frame is lost, and that is not an error: return 0.</p>
+<p class="read"><strong><code>set_port_state</code></strong> is the function that keeps the network free of loops. Three rules:</p>
+<ol class="plain read">
+<li><strong>Return after the hardware has done it.</strong> The next steps of the protocol rely on it. If your SDK only queues the change, wait for the result.</li>
+<li><strong>Return an error if it did not work.</strong> The library then opens no other port, tells the neighbours nothing new, and repeats the call every 100 ms. Returning 0 for a block that failed can cause a loop.</li>
+<li><strong>Block forwarding between ports, not the port.</strong> The CPU must still send and receive R-APS on a blocked port, and an ASIC must still send and check its CCM there. A spanning tree state "blocking" for the VLANs of the ring does this on most chips.</li>
+</ol>
+<p class="read"><code>block</code> is 0, or both of these bits: <code>ERPS_BLOCK_TRAFFIC</code> for the protected VLANs of the ring, <code>ERPS_BLOCK_RAPS</code> for the forwarding of the R-APS VLAN between the ring ports. The second one matters only if the switch forwards R-APS itself.</p>
+<p class="read"><strong><code>flush_fdb</code></strong> forgets the MAC addresses learned on the two ring ports in the protected VLANs.</p>
+<h3 id="who-forwards-r-aps">Who forwards R-APS</h3>
+<p class="read">R-APS must also travel through a node, from one ring port to the other.</p>
+<ul class="plain read">
+<li><strong>The library does it:</strong> set the flag <code>ERPS_PLATFORM_SW_RAPS_FORWARDING</code>. Trap the R-APS VLAN to the CPU and do not forward it. Easiest, and right for most switches.</li>
+<li><strong>The switch does it:</strong> leave the flag out. The switch forwards the R-APS VLAN between the ring ports and copies the frames to the CPU; <code>set_port_state</code> must stop this forwarding when <code>ERPS_BLOCK_RAPS</code> is set. Other nodes hear about a failure without waiting for the CPUs in between. After several failures at once, recovery can take up to 5 s longer for each node with a blocked port (see <a href="offload.html#r-aps-in-hardware">CCM offload</a>).</li>
+</ul>
+<h3 id="the-optional-functions">The optional functions</h3>
+<div class="tw"><table>
+<thead><tr><th>Function</th><th>Without it</th></tr></thead>
+<tbody>
+<tr><td class="wrap"><code>port_lookup</code>: port name to number and MAC address</td><td class="wrap">ports are configured by number: <code>port0 1</code></td></tr>
+<tr><td><code>port_link</code>: is the link up now?</td><td class="wrap">the library knows only what you reported with <code>erps_rt_link()</code></td></tr>
+<tr><td class="wrap"><code>system_mac</code>: MAC address of the switch</td><td class="wrap">each ring needs a configured <code>node-id</code></td></tr>
+<tr><td class="wrap"><code>ring_up</code>, <code>ring_down</code>: reserve and release something for a ring</td><td><code>set_port_state</code> works VLAN by VLAN</td></tr>
+<tr><td class="wrap"><code>open</code>, <code>close</code>: register and remove the callbacks of your SDK</td><td class="wrap">do it yourself, after <code>erps_rt_create()</code> and before <code>erps_rt_destroy()</code></td></tr>
+<tr><td class="wrap"><code>notify</code>: state changes and alarms, for SNMP traps or a state database</td><td>poll <code>erps_rt_ring_status()</code></td></tr>
+<tr><td class="wrap"><code>command</code>: your own commands next to <code>show erps</code></td><td>only those of the library</td></tr>
+<tr><td class="wrap"><code>cc_create</code>, <code>cc_delete</code>, <code>cc_set_rdi</code>, <code>cc_get</code>: CCM in the ASIC</td><td>CCM in software. See <a href="offload.html">CCM offload</a></td></tr>
+</tbody></table></div>
+<p class="read"><strong>Many VLANs?</strong> Reserve a spanning tree group (STG) in <code>ring_up()</code>, move the VLANs of the ring into it with both ring ports blocked, and keep its number in <code>ring-&gt;user</code>. Then <code>set_port_state()</code> is one SDK call whatever the number of VLANs, and switching takes the same time for 1 and for 4000.</p>
+</section>
+
+<section id="3-choose-who-runs-it">
+<header><h2>3. Choose who runs it</h2></header>
+<p class="read">One thread at a time runs the rings, the <em>ERPS thread</em>. The table above and the commands are the same in all four cases, so you can change your mind later.</p>
+<p class="read"><strong>A thread of its own, inside your process.</strong> The usual choice.</p>
+<pre class="code">erps_rt_t *rt;
+if (erps_rt_create(&amp;nos, my_ctx, NULL, &amp;rt) != ERPS_OK || erps_rt_start(rt) != ERPS_OK)
+    return -1;
+...
+erps_rt_destroy(rt);                     <span class="c">/* ends its thread too */</span></pre>
+<p class="read"><strong>A thread or task of yours</strong>, with your own priority, stack and name. 16 KB of stack are enough for the library; add what your SDK needs.</p>
+<pre class="code">void *erps_task(void *rt) { erps_rt_run(rt); return NULL; }      <span class="c">/* until erps_rt_quit(rt) */</span></pre>
+<p class="read"><strong>Your event loop, no extra thread.</strong> On Linux the runtime is one file descriptor, timers included:</p>
+<pre class="code">struct pollfd p = { .fd = erps_rt_fd(rt), .events = POLLIN };    <span class="c">/* or epoll, libevent, select */</span>
+if (poll(&amp;p, 1, -1) &gt; 0)
+    erps_rt_process(rt);</pre>
+<p class="read">On other systems set <code>wakeup</code> in the table. Call <code>erps_rt_process()</code> when it was called, and at the latest at <code>erps_rt_next_deadline()</code>.</p>
+<p class="read"><strong>A process of its own.</strong> <code>erps_main()</code> is a complete daemon: options, configuration file, control socket for <code>erpsctl</code>, signals, clean end, readiness for systemd. Your program is its platform table and one line:</p>
+<pre class="code">int main(int argc, char **argv) { return erps_main(argc, argv, &amp;nos, my_ctx); }</pre>
+<p class="read">It may have threads already, for example those of your SDK. <code>erps_main()</code> exists on Linux only.</p>
+<div class="tw"><table>
+<thead><tr><th>Example</th><th>Shows</th></tr></thead>
+<tbody>
+<tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/examples/nos/nos_thread.c">nos_thread.c</a></td><td>a thread of its own</td></tr>
+<tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/examples/nos/nos_eventloop.c">nos_eventloop.c</a></td><td>your event loop</td></tr>
+<tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/examples/nos/nos_process.c">nos_process.c</a></td><td class="wrap">a process, with <code>erpsctl</code> and a configuration file</td></tr>
+<tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/examples/nos/nos_cpp.cpp">nos_cpp.cpp</a></td><td>a C++ class that owns the runtime</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="4-pass-events-in">
+<header><h2>4. Pass events in</h2></header>
+<p class="read">These functions may be called from any thread, also from a callback of your SDK. They never wait.</p>
+<pre class="code">erps_rt_rx(rt, port, frame, len);        <span class="c">/* every frame with EtherType 0x8902, with its VLAN tag if it had one */</span>
+erps_rt_link(rt, port, up);              <span class="c">/* every change of the link state */</span>
+erps_rt_cc_event(rt, id, set, clear);    <span class="c">/* CCM in hardware only: see OFFLOAD.md */</span>
+erps_rt_sf(rt, port, failed);            <span class="c">/* only if something else of yours finds failures, e.g. your own CFM */</span>
+erps_rt_resync(rt);                      <span class="c">/* your SDK says that events were lost */</span></pre>
+<p class="read"><strong>Trap to the CPU:</strong> destination <code>01-19-A7-00-00-xx</code> (R-APS), and for CCM in software also <code>01-80-C2-00-00-3x</code>, both with EtherType <code>0x8902</code>. Give them a CPU queue of high priority: a lost R-APS costs time when the ring switches.</p>
+<p class="read">If your SDK has removed the Ethernet header, use <code>erps_rt_rx_pdu()</code> and give it the VLAN and the addresses separately.</p>
+<p class="read"><strong>Do not call these from a signal handler:</strong> they take a short mutex. Call <code>erps_rt_quit()</code> from a normal thread.</p>
+</section>
+
+<section id="5-test-it-with-one-cable">
+<header><h2>5. Test it with one cable</h2></header>
+<p class="read">Before you configure a ring, let the library test your functions. Connect two ports of the switch with one cable. A second switch is not needed.</p>
+<pre class="code">const erps_self_test_t t = { "eth1", "eth2", 100, 10, ERPS_CC_10MS };  <span class="c">/* ports, R-APS VLAN, a VLAN, CCM interval */</span>
+int failures = erps_rt_self_test(rt, &amp;t, print, NULL);                  <span class="c">/* instead of erps_rt_start() */</span></pre>
+<p class="read">As a process: <code>my_erpsd --self-test eth1,eth2</code>. The test checks clock, link state, R-APS on both ports (also the blocked one), blocking and flushing with their times, and the continuity check in hardware and in software: reception, RDI, how fast a loss is noticed. One of the two ports is always blocked, so the cable does not make a loop.</p>
+<pre class="code">ok    clock        a wait of 20000 us takes 20057 us
+ok    link         port0 eth1: handle 1, up; port1 eth2: handle 2, up
+ok    r-aps        sent and received on both ports, also on the blocked one, after 0 ms
+ok    blocking     set_port_state() takes up to 0.002 ms
+ok    flush        flush_fdb() takes 0.002 ms
+ok    ccm hardware both ends hear each other after 0 ms
+ok    ccm hardware RDI of port0 is seen at port1 after 100 ms
+ok    ccm hardware loss is noticed after 350 ms; 3.5 intervals are 350 ms
+...
+passed</pre>
+<p class="read">A line <code>note  time  the test itself was held up for up to 60 ms</code> at the end means: one of your functions, or another program on the CPU, took that long. The measured times contain it. In a ring, R-APS and CCM would wait as long.</p>
+<p class="read"><strong>What it cannot see:</strong> whether frames of a protected VLAN really stop at a blocked port. Check that once with a traffic generator, or with <code>erps-hwtest</code> from <a href="hardware-lab.html">Lab</a>.</p>
+</section>
+
+<section id="6-configure-a-ring">
+<header><h2>6. Configure a ring</h2></header>
+<p class="read">There are two ways with the same effect. Mix them as you like.</p>
+<p class="read"><strong>Commands</strong>, for a CLI, a configuration file or a test:</p>
+<pre class="code">erps_rt_exec(rt, "erps ring R1 ring-id 1 raps-vid 100 port0 eth1 port1 eth2", print, NULL);
+erps_rt_exec(rt, "erps ring R1 protected-vlans 10-20", print, NULL);
+erps_rt_exec(rt, "erps ring R1 enable", print, NULL);</pre>
+<p class="read"><strong>A structure</strong>, for a configuration database. <code>erps_rt_ring_apply()</code> makes the ring exactly like it: it creates the ring, changes it, enables it or disables it.</p>
+<pre class="code">erps_ring_config_t c;
+char why[160];
+erps_ring_config_init(&amp;c);                                   <span class="c">/* the defaults of G.8032 */</span>
+snprintf(c.cfg.name, sizeof c.cfg.name, "R1");
+snprintf(c.cfg.port[0].name, sizeof c.cfg.port[0].name, "eth1");
+snprintf(c.cfg.port[1].name, sizeof c.cfg.port[1].name, "eth2");
+c.cfg.ring_id = 1;
+c.cfg.raps_vid = 100;
+c.cfg.role = ERPS_ROLE_RPL_OWNER;                            <span class="c">/* on one node of the ring */</span>
+c.cfg.rpl_port = ERPS_PORT0;
+for (unsigned v = 10; v &lt;= 20; v++)
+    erps_vlans_add(&amp;c.vlans, v);
+c.enabled = true;
+if (erps_rt_ring_apply(rt, &amp;c, ERPS_APPLY_RESTART, why, sizeof why) != ERPS_OK)
+    log_error("%s", why);                                    <span class="c">/* "there is no port eth2" */</span></pre>
+<p class="read">What must be the same on all nodes, and what must not:</p>
+<div class="tw"><table>
+<thead><tr><th>Setting</th><th>On the nodes of a ring</th></tr></thead>
+<tbody>
+<tr><td class="wrap"><code>ring-id</code>, <code>raps-vid</code>, <code>mel</code>, <code>protected-vlans</code>, revertive or not, <code>compat-version</code></td><td>the same on all</td></tr>
+<tr><td><code>role owner</code></td><td class="wrap">on exactly one node, <code>rpl-port</code> is its port on the ring protection link (RPL)</td></tr>
+<tr><td><code>role neighbour</code></td><td class="wrap">on the node at the other end of that link; recommended</td></tr>
+<tr><td><code>node-id</code></td><td class="wrap">different on all; by default the MAC address of the switch</td></tr>
+</tbody></table></div>
+<p class="read"><strong>Changes while the ring runs.</strong> Timers, revertive mode, log settings and the shutdown setting take effect at once. VLANs do too if you have <code>ring_vlans()</code>. Everything else restarts the ring: allow that with <code>ERPS_APPLY_RESTART</code>, or you get <code>ERPS_E_STATE</code>.</p>
+<p class="read"><strong>When a ring ends</strong> (disabled, deleted, <code>erps_rt_destroy()</code>), both ring ports are blocked by default. That is safe, but traffic stops. <code>shutdown-action keep</code> leaves the ports as they are, for a planned restart of the process.</p>
+</section>
+
+<section id="7-show-debug-alarms">
+<header><h2>7. Show, debug, alarms</h2></header>
+<p class="read"><strong>Your CLI.</strong> Pass lines that begin with <code>erps</code>, <code>show erps</code>, <code>clear erps</code> or <code>debug erps</code> to <code>erps_rt_exec()</code>; it calls your output function. <code>erps_rt_commands()</code> returns the syntax and the help text of every command, if your CLI wants to know them in advance. All <code>show erps</code> commands accept <code>json</code>, except <code>log</code> and <code>tech-support</code>. The commands are described in <a href="cli.html">Commands</a>.</p>
+<p class="read"><strong>From your code.</strong> <code>erps_rt_ring_status()</code> returns everything that <code>show erps ring</code> prints, as numbers. <code>notify()</code> is called for every state change and alarm.</p>
+<p class="read"><strong>The log.</strong> Messages go to the first of these that exists: <code>log()</code> in the platform table, the macro <code>ERPS_PORT_LOG</code>, stderr. The library also keeps the last 256 in memory for <code>show erps log</code>.</p>
+<p class="read"><strong>When something is wrong</strong>, these are the commands to look at, in this order:</p>
+<div class="tw"><table>
+<thead><tr><th>Command</th><th>Look for</th></tr></thead>
+<tbody>
+<tr><td><code>show erps</code></td><td class="wrap">the state; <code>Not running</code> with a reason; <code>!</code> a failed port; <code>?</code> a port state that the switch has not confirmed</td></tr>
+<tr><td><code>show erps runtime</code></td><td class="wrap"><code>R-APS that belong to no ring</code>: the VLAN or ring ID of a neighbour differs, shown below the ring table; <code>lost: queue full</code>; <code>longest platform call</code></td></tr>
+<tr><td><code>show erps ring R1 history</code></td><td class="wrap">what happened: time, request, row of Table 10-2, actions, port states</td></tr>
+<tr><td><code>show erps continuity-check</code></td><td class="wrap">state of each session, and what a wrong CCM contained</td></tr>
+<tr><td class="wrap"><code>debug erps ring R1 rx</code>, then <code>show erps log</code></td><td>every R-APS that arrives</td></tr>
+<tr><td><code>show erps tech-support</code></td><td class="wrap">all of this in one output, to send to somebody</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="8-the-porting-header">
+<header><h2>8. The porting header</h2></header>
+<p class="read"><a href="https://github.com/harshithsunku/liberps/blob/main/include/erps/erps_port.h">erps_port.h</a> contains every macro that a NOS may want to replace. All have working defaults. Edit the file, or keep your changes in a header of your own, which makes updates easier:</p>
+<pre class="code">-DERPS_PORT_HEADER='"my_erps_port.h"'          CMake: -DERPS_PORT_HEADER=path/my_erps_port.h</pre>
+<p class="read"><a href="https://github.com/harshithsunku/liberps/blob/main/examples/my_erps_port.h">examples/my_erps_port.h</a> is a template.</p>
+<div class="tw"><table>
+<thead><tr><th>Macros</th><th>Default</th><th>Replace them to</th></tr></thead>
+<tbody>
+<tr><td class="wrap"><code>ERPS_PORT_LOG(level, cat, ring, text)</code></td><td>stderr</td><td class="wrap">use your logger. The text is finished, there is no format string</td></tr>
+<tr><td><code>ERPS_PORT_LOG_MAX</code></td><td>5: everything</td><td class="wrap">leave debug (4) and trace (5) messages out of the binary</td></tr>
+<tr><td><code>ERPS_PORT_PANIC(text)</code></td><td>nothing</td><td class="wrap">hear about an internal error. The ring has gone into a safe state</td></tr>
+<tr><td><code>ERPS_PORT_DEBUG</code></td><td>0</td><td class="wrap">1: <code>abort()</code> on an internal error, for your test builds</td></tr>
+<tr><td><code>ERPS_PORT_MALLOC</code>, <code>_FREE</code></td><td>libc</td><td class="wrap">use your memory pool. Called only when rings are created and deleted</td></tr>
+<tr><td class="wrap"><code>ERPS_PORT_MEMCPY</code>, <code>_MEMSET</code>, <code>_SNPRINTF</code>, <code>_VSNPRINTF</code></td><td>libc</td><td class="wrap">follow rules that forbid the C functions</td></tr>
+<tr><td class="wrap"><code>ERPS_PORT_MUTEX_*</code>, <code>_EVENT_*</code>, <code>_THREAD_*</code></td><td>POSIX threads</td><td class="wrap">use your RTOS. Replace all of them together</td></tr>
+<tr><td><code>ERPS_PORT_NOW_US()</code></td><td><code>CLOCK_MONOTONIC</code></td><td>use your clock</td></tr>
+<tr><td class="wrap"><code>ERPS_HISTORY_MAX</code>, <code>ERPS_PORT_LOG_KEEP</code>, <code>ERPS_PORT_FRAME_MAX</code></td><td>128, 160, 240</td><td class="wrap">save memory. Compile your own code with the same values</td></tr>
+</tbody></table></div>
+<p class="read">The macro bodies may be C++: the sources of the library also compile as C++17. For example</p>
+<pre class="code">#define ERPS_PORT_LOG(level, cat, ring, text) NOS_LOG_NOTICE("%s: %s", (ring), (text))</pre>
+<p class="read"><code>make test</code> compiles the library once with a header that replaces every macro and checks that no function of the C library or of POSIX is called around them.</p>
+</section>
+
+<section id="9-rules-for-threads-and-locks">
+<header><h2>9. Rules for threads and locks</h2></header>
+<ul class="plain read">
+<li><strong>The library holds no lock while it calls your functions,</strong> and it calls them one at a time, all from the ERPS thread. Exceptions are <code>now</code> and <code>wakeup</code>: any thread, and they must not wait.</li>
+<li><strong>Functions that wait for the ERPS thread:</strong> <code>erps_rt_exec</code>, <code>erps_rt_exec_script</code>, <code>erps_rt_ring_*</code>, <code>erps_rt_get_stats</code>. Do not call them while you hold a lock that one of your platform functions also takes.</li>
+<li><strong>Inside a platform function</strong> only the reading calls work: <code>erps_rt_ring_get</code>, <code>_status</code>, <code>_list</code>, <code>erps_rt_get_stats</code>. The others return <code>ERPS_E_BUSY</code>.</li>
+<li><strong>C++:</strong> exceptions must not leave your platform functions.</li>
+<li><strong>At the end:</strong> stop the callbacks of your SDK in <code>close()</code> and wait for one that is running. After <code>erps_rt_destroy()</code> has begun, no other call may begin.</li>
+</ul>
+</section>
+
+<section id="10-when-things-fail">
+<header><h2>10. When things fail</h2></header>
+<div class="tw"><table>
+<thead><tr><th>What happens</th><th>What the library does</th><th>What you do</th></tr></thead>
+<tbody>
+<tr><td><code>set_port_state</code> returns an error</td><td class="wrap">opens nothing, repeats every 100 ms, shows <code>?</code></td><td>return 0 only when it is true</td></tr>
+<tr><td><code>flush_fdb</code> returns an error</td><td>repeats it</td><td>–</td></tr>
+<tr><td><code>tx</code> returns an error</td><td class="wrap">counts it; the next periodic R-APS follows within 5 s</td><td>–</td></tr>
+<tr><td>The Rx queue is full</td><td class="wrap">drops R-APS and counts them. Link and CCM events are never dropped</td><td class="wrap">look for a platform function that takes long (<code>show erps runtime</code>)</td></tr>
+<tr><td>Your SDK lost events</td><td>asks <code>port_link</code> and <code>cc_get</code> again</td><td>call <code>erps_rt_resync()</code></td></tr>
+<tr><td>A ring cannot start after a change</td><td class="wrap">keeps its ports blocked, tries again every second, shows the reason</td><td>–</td></tr>
+<tr><td>The ASIC restarted</td><td>does not know</td><td class="wrap"><code>erps_rt_ring_apply()</code> with <code>ERPS_APPLY_RESTART_ALWAYS</code>, or <code>erps ring R1 restart</code>, for each ring</td></tr>
+<tr><td class="wrap">A ring port was removed and created again</td><td>nothing until you tell</td><td class="wrap">report it down, restart its rings, report it up</td></tr>
+<tr><td>Your process ends or crashes</td><td class="wrap">after a crash the switch stays as it was, but no R-APS leave it</td><td class="wrap">start again soon; every ring begins with a blocked port</td></tr>
+<tr><td class="wrap">Memory of the library was overwritten</td><td class="wrap">notices impossible states, blocks a port and starts the ring again; <code>internal_errors</code> counts it</td><td>look for the bug that did it</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="11-size-and-speed">
+<header><h2>11. Size and speed</h2></header>
+<p class="read">Measured on x86-64 with gcc -O2; <code>make bench</code> measures yours.</p>
+<div class="tw"><table>
+<tbody>
+<tr><td>Code</td><td class="wrap">160 KB with all commands, runtime and CCM; 130 KB with <code>-Os</code> and <code>ERPS_PORT_LOG_MAX 3</code></td></tr>
+<tr><td>Memory</td><td class="wrap">142 KB for a runtime with default sizes, 10 KB with small ones (<code>erps_rt_opts_t</code>: 16 frames, 8 ports, 16 messages), and 15 KB for each ring, of which 11 KB are the history</td></tr>
+<tr><td>Stack</td><td class="wrap">at most 2 KB for one function; 16 KB for the whole thread are enough</td></tr>
+<tr><td>Receive one R-APS</td><td>30 ns in the core</td></tr>
+<tr><td class="wrap">A failure and the recovery, all rows and frames</td><td class="wrap">200 ns in the core, plus your platform functions</td></tr>
+</tbody></table></div>
+<p class="read">Nothing is allocated while a ring runs. In most switches the time to switch over is the time to notice the failure, plus the time of <code>set_port_state()</code> and <code>flush_fdb()</code>. <code>show erps runtime</code> shows the longest of these calls.</p>
+</section>
+
+<section id="12-checklist">
+<header><h2>12. Checklist</h2></header>
+<ol class="plain read">
+<li><code>--self-test</code> or <code>erps_rt_self_test()</code> passes.</li>
+<li>Frames of a protected VLAN do not pass a blocked port, in both directions, also broadcast and unknown unicast.</li>
+<li>R-APS (and CCM) arrive at the CPU on a blocked port, and while the CPU queue is full of other traffic.</li>
+<li>A pulled cable is reported by <code>erps_rt_link()</code> within a few milliseconds.</li>
+<li><code>set_port_state()</code> returns an error when you make the SDK call fail, and <code>show erps</code> then shows <code>?</code>.</li>
+<li>All protected VLANs, and no others, are in the configuration, the same on all nodes.</li>
+<li>The R-APS VLAN carries nothing else.</li>
+<li><code>erps-hwtest</code> passes against the switch, see <a href="hardware-lab.html">Lab</a>.</li>
+<li>The interruption, measured with a traffic generator, is below your limit when a cable is pulled, plugged, and a node loses its power.</li>
+<li>"platform errors" and "internal errors" in <code>show erps ring R1 counters</code> are 0 after all tests.</li>
+</ol>
+</section>
+</main>
+<footer class="site">
+  <div class="frame">
+    <span>liberps · Apache-2.0 · <a href="https://github.com/harshithsunku/liberps">source on GitHub</a></span>
+    <span>G.8032/Y.1344 is © ITU. These pages are original documentation of this implementation.</span>
+  </div>
+</footer>
+<script src="assets/docs.js"></script>
+</body>
+</html>

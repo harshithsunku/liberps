@@ -95,6 +95,14 @@ ul.plain li::marker { color: var(--muted); }
 .cols > div, .cols3 > div { min-width: 0; display: grid; gap: 8px; align-content: start; }
 .note { border-left: 3px solid var(--block); padding: 4px 0 4px 14px; color: var(--muted); max-width: 70ch; }
 
+.note { display: grid; gap: 8px; }
+.toc { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 0.92rem; }
+.toc a { text-decoration: none; }
+.toc a:hover { text-decoration: underline; }
+section > h3 { margin-top: 14px; }
+li > pre.code, li > .tw, li > ul, li > ol, li > p { margin-top: 8px; }
+li pre.code { max-width: 100%; }
+
 /* code */
 pre.code {
   margin: 0; padding: 16px 18px; background: var(--code); border-radius: 6px; overflow-x: auto;

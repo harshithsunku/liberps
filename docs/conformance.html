@@ -23,12 +23,15 @@
     <a class="brand" href="./"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="44 13" transform="rotate(-62 13 13)" style="color:var(--link)"/><path d="M8.6 4.6 L11.4 6.9" stroke="var(--block)" stroke-width="3" stroke-linecap="round"/></svg><span>liberps</span></a>
     <nav class="nav" aria-label="Documentation">
       <a href="getting-started.html">Get started</a>
-      <a href="architecture.html">Architecture</a>
-      <a href="api.html">C API</a>
+      <a href="integration.html">Integration</a>
+      <a href="offload.html">CCM offload</a>
+      <a href="hardware-lab.html">Lab</a>
       <a href="cli.html">Commands</a>
       <a href="linux.html">Linux</a>
+      <a href="api.html">C API</a>
+      <a href="architecture.html">Design</a>
       <a href="conformance.html" aria-current="page">Conformance</a>
-      <a href="quality.html">Quality</a>
+      <a href="quality.html">Testing</a>
     </nav>
     <div class="bar-right">
       <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
@@ -41,75 +44,143 @@
 <main class="frame">
 <div class="page-head">
   <p class="eyebrow">Conformance</p>
-  <h1>G.8032 (03/2020), clause by clause</h1>
-  <p class="lead">Where each requirement for a single ring is implemented and which tests exercise it, then every point the Recommendation leaves open and the choice made. This page is generated from <code>docs/CONFORMANCE.md</code>.</p>
+  <h1>G.8032 (03/2020) conformance — single ring</h1>
+  <p class="lead">For each clause: where it is implemented and which tests exercise it. "Out of scope" items belong to the interconnection (multi-ring / sub-ring) part of the Recommendation, which liberps does not implement. The continuity check that watches the ring links comes from two other Recommendations, G.8013/Y.1731 and G.8021. It has <a href="#continuity-check">a part of its own</a>.</p>
 </div>
 
-<section id="matrix">
-  <header><h2>Clause matrix</h2></header>
-  <p class="read muted">Test names: FSM <code>tests/unit/test_fsm.c</code>, CORE <code>test_core.c</code>, PDU <code>test_pdu.c</code>, AUDIT <code>test_audit.c</code>; APP3, SW and MISC are <code>tests/scenario/test_app3.c</code>, <code>test_switch.c</code> and <code>test_misc.c</code>; CHAOS is <code>tests/chaos/test_chaos.c</code>.</p>
-<div class="tw"><table><thead><tr><th>Clause</th><th>Requirement</th><th>Implementation</th><th>Tests</th></tr></thead><tbody>
-<tr><td class="wrap">7.1</td><td class="wrap">SF / OK per ring link, monitoring method agnostic</td><td class="wrap"><code>erps_set_signal_fail</code> (erps.c)</td><td class="wrap">CORE, APP3</td></tr>
-<tr><td class="wrap">7.3</td><td class="wrap">&lt; 50 ms switching (no congestion, &lt; 16 nodes, &lt; 1200 km)</td><td class="wrap">Immediate Tx on change, 3-message burst at 3.33 ms, row actions synchronous with input</td><td class="wrap">sim timestamps (APP3: protection completes within ~1 ms of SF in the sim)</td></tr>
-<tr><td class="wrap">8</td><td class="wrap">SF, NR; FS, MS, Clear commands</td><td class="wrap"><code>erps_command</code>, priority.c</td><td class="wrap">CORE, SW</td></tr>
-<tr><td class="wrap">9.1</td><td class="wrap">revertive / non-revertive</td><td class="wrap"><code>revertive</code>; rows 20/29/30/36/43/44/57</td><td class="wrap">APP3 2/3, SW, AUDIT3</td></tr>
-<tr><td class="wrap">9.2</td><td class="wrap">protection switching triggers</td><td class="wrap">priority.c <code>evaluate()</code></td><td class="wrap">CORE</td></tr>
-<tr><td class="wrap">9.4</td><td class="wrap">traffic channel blocking per instance VIDs</td><td class="wrap"><code>set_port_state</code> contract (<code>ERPS_BLOCK_TRAFFIC</code>)</td><td class="wrap">FSM, Linux adapter</td></tr>
-<tr><td class="wrap">9.5</td><td class="wrap">R-APS channel blocking; Rx delivered to control even when blocked; local Tx on both ports; ring-ID filtering</td><td class="wrap"><code>ERPS_BLOCK_RAPS</code>, <code>sw_forward()</code> (erps.c), tx.c <code>send_both</code></td><td class="wrap">CORE <code>rx_pdu_api_and_sw_forwarding</code>, AUDIT9</td></tr>
-<tr><td class="wrap">9.6</td><td class="wrap">FDB flush per instance VIDs</td><td class="wrap"><code>flush_fdb</code> contract, flush.c coalescing</td><td class="wrap">CORE, APP3 1/5</td></tr>
-<tr><td class="wrap">9.7</td><td class="wrap">interconnection, sub-rings</td><td class="wrap"><strong>out of scope</strong></td><td class="wrap">—</td></tr>
-<tr><td class="wrap">10</td><td class="wrap">loop avoidance: unblock only if another block remains</td><td class="wrap">the whole state machine; tx held until blocks confirmed (AUDIT1)</td><td class="wrap">CHAOS P1 (300k seeds, no loop ever), sim invariant in every scenario</td></tr>
-<tr><td class="wrap">10.1</td><td class="wrap">RPL owner / neighbour MI; not both</td><td class="wrap"><code>role</code>, <code>rpl_port</code> (config.c)</td><td class="wrap">FSM row 1</td></tr>
-<tr><td class="wrap">10.1.1</td><td class="wrap">priority logic, Table 10-1; local SF ignored in FS; local clear SF vs other port; R-APS not stored; own node ID ignored; ring ID 1..239</td><td class="wrap">priority.c, <code>erps_req_type_t</code> order</td><td class="wrap">CORE <code>prio_*</code>, FSM</td></tr>
-<tr><td class="wrap">10.1.2</td><td class="wrap">Table 10-2, all 71 rows; actions a)–r); NodeState / PortState</td><td class="wrap">fsm.c <code>fsm_table</code> (row numbers), <code>erps_get_status</code></td><td class="wrap">FSM (every row and both branches; <code>all_71_rows_reachable</code>)</td></tr>
-<tr><td class="wrap">10.1.3</td><td class="wrap">Tx: burst of 3 on change, then every 5 s; Stop Tx; event messages parallel, burst only</td><td class="wrap">tx.c</td><td class="wrap">CORE <code>tx_*</code>, AUDIT7</td></tr>
-<tr><td class="wrap">10.1.4</td><td class="wrap">WTR 1–12 min (default 5); WTB = guard + 5 s; start does not restart; stop resets, no Expires; Clear stops</td><td class="wrap">fsm.c <code>start_wtr/stop_wtr/...</code>, config.c</td><td class="wrap">CORE <code>timer_*</code>, SW 7/9</td></tr>
-<tr><td class="wrap">10.1.5</td><td class="wrap">guard 10 ms–2 s (default 500 ms); blocks R-APS except Event</td><td class="wrap">erps.c <code>rx_common</code>, fsm.c <code>start_guard</code></td><td class="wrap">CORE <code>timer_guard_*</code>, MISC guard race</td></tr>
-<tr><td class="wrap">10.1.6</td><td class="wrap">validity check: request/state values, ring ID; Event+0000+0x00 = flush indication (10 ms)</td><td class="wrap">pdu.c <code>erps_pdu_decode</code>, erps.c <code>rx_common</code></td><td class="wrap">PDU, CORE <code>rx_validity_drops</code>, AUDIT11</td></tr>
-<tr><td class="wrap">10.1.7</td><td class="wrap">local defect logic</td><td class="wrap">erps.c <code>declare_sf/clear_sf</code></td><td class="wrap">CORE</td></tr>
-<tr><td class="wrap">10.1.8</td><td class="wrap">hold-off 0–10 s (default 0), report if still present</td><td class="wrap">erps.c <code>start_holdoff_or_declare</code>, <code>fire_one_timer</code></td><td class="wrap">CORE <code>timer_holdoff</code>, MISC hold-off</td></tr>
-<tr><td class="wrap">10.1.9</td><td class="wrap">local priority logic: Clear validity; command forgotten when overridden</td><td class="wrap">priority.c <code>erpsi_prio_command</code>, fsm.c <code>set_state</code> latch clearing</td><td class="wrap">CORE <code>cmd_*</code>, SW 8/11/12</td></tr>
-<tr><td class="wrap">10.1.10</td><td class="wrap">flush logic: (node ID, BPR) pairs, NR deletes, DNF / own ID, clear on block</td><td class="wrap">flush.c</td><td class="wrap">CORE <code>flush_logic_*</code>, APP3 1/5</td></tr>
-<tr><td class="wrap">10.1.11</td><td class="wrap">interconnection flush logic</td><td class="wrap"><strong>out of scope</strong></td><td class="wrap">—</td></tr>
-<tr><td class="wrap">10.1.12</td><td class="wrap">topology change propagation</td><td class="wrap"><strong>out of scope</strong></td><td class="wrap">—</td></tr>
-<tr><td class="wrap">10.1.13</td><td class="wrap">compatible version 1/2: FS/MS filtered, revertive forced</td><td class="wrap">priority.c, <code>erpsi_revertive()</code></td><td class="wrap">CORE <code>cmd_fs_rules_and_compat_v1</code>, SW 13</td></tr>
-<tr><td class="wrap">10.1.14</td><td class="wrap">R-APS block logic</td><td class="wrap">single ring: traffic and R-APS channels always blocked together; sub-ring branch out of scope</td><td class="wrap">FSM</td></tr>
-<tr><td class="wrap">10.2.1</td><td class="wrap">link SF behaviour (detecting and accepting nodes)</td><td class="wrap">rows 5/7/19/…</td><td class="wrap">APP3 1, MISC</td></tr>
-<tr><td class="wrap">10.2.2</td><td class="wrap">recovery; revertive (WTR) / non-revertive (Clear at owner)</td><td class="wrap">rows 20/29/66/58/70/71</td><td class="wrap">APP3 2/3/4</td></tr>
-<tr><td class="wrap">10.2.3</td><td class="wrap">MS: rules 1–3, clearing, WTB reversion</td><td class="wrap">rows 9/30/36/43/65; reject on rows 23/37/51</td><td class="wrap">SW 7/8/11, CORE <code>cmd_ms_rules</code></td></tr>
-<tr><td class="wrap">10.2.4</td><td class="wrap">FS: multiple FS allowed, clearing, WTB reversion</td><td class="wrap">rows 3/17/31/45/59/44/57</td><td class="wrap">SW 9/10, CORE</td></tr>
-<tr><td class="wrap">10.3</td><td class="wrap">R-APS PDU: OpCode 40, Version 1, Flags 0, TLV offset 32, R-APS info, End TLV, DA with ring ID</td><td class="wrap">pdu.c</td><td class="wrap">PDU (golden vector, round trip, every drop), fuzz_pdu</td></tr>
-<tr><td class="wrap">10.4</td><td class="wrap">FOP-PM (owner receives foreign NR,RB); FOP-TO (no R-APS for K cycles)</td><td class="wrap">fop.c</td><td class="wrap">CORE <code>fop_*</code>, MISC FOP-PM</td></tr>
-<tr><td class="wrap">App. III</td><td class="wrap">scenarios A–D</td><td class="wrap">—</td><td class="wrap">APP3 (all, incl. DNF / no-flush of scenario C)</td></tr>
-<tr><td class="wrap">App. IV</td><td class="wrap">timers, guard against outdated R-APS</td><td class="wrap">—</td><td class="wrap">MISC guard race, CHAOS</td></tr>
-<tr><td class="wrap">App. VIII</td><td class="wrap">flush optimisation; Table VIII.1 row 1 (WTB at start-up)</td><td class="wrap">flush optimisation <strong>not implemented</strong> (non-normative); row 1 variant available as <code>init_wtb</code></td><td class="wrap"><code>review_cold_start_wtr_vs_init_wtb</code>, CHAOS</td></tr>
+<section>
+<nav class="toc" aria-label="On this page"><a href="#clause-matrix">Clause matrix</a><a href="#continuity-check">Continuity check</a><a href="#interpretations">Interpretations</a><a href="#known-limitations">Known limitations</a></nav>
+<p class="read">Names of the test files in the tables:</p>
+<div class="tw"><table>
+<thead><tr><th>Name</th><th>File</th><th>What it tests</th></tr></thead>
+<tbody>
+<tr><td>FSM, CORE, PDU, MGR</td><td class="wrap"><code>tests/unit/test_fsm.c</code>, <code>test_core.c</code>, <code>test_pdu.c</code>, <code>test_mgr.c</code></td><td class="wrap">the state machine row by row, the control process, the R-APS codec, several instances</td></tr>
+<tr><td>AUDIT, ROBUST, LOG</td><td class="wrap"><code>tests/unit/test_audit.c</code>, <code>test_robust.c</code>, <code>test_log.c</code></td><td class="wrap">findings of the reviews, failures of the hardware, messages and internal errors</td></tr>
+<tr><td>CC, CCRING, RTCC</td><td class="wrap"><code>tests/unit/test_cc.c</code>, <code>test_cc_ring.c</code>, <code>test_rt_cc.c</code></td><td class="wrap">continuity check: frames and defects, a ring in all modes, sessions in the runtime</td></tr>
+<tr><td>APP3, SW, MISC, REVIEW</td><td class="wrap"><code>tests/scenario/test_app3.c</code>, <code>test_switch.c</code>, <code>test_misc.c</code>, <code>test_review.c</code></td><td class="wrap">Appendix III, operator commands, failures of nodes and races, disputed rows</td></tr>
+<tr><td>CHAOS</td><td><code>tests/chaos/test_chaos.c</code></td><td class="wrap">random rings, faults and hardware failures; no loop at any time</td></tr>
+<tr><td>FUZZ</td><td><code>tests/fuzz/</code></td><td class="wrap">decoders, receive path, commands, runtime, simulator</td></tr>
+</tbody></table></div>
+<p class="read">The files that test the runtime, the commands and the platforms do not belong to a clause of the standard: <a href="quality.html#where-the-tests-are">Testing</a> lists them.</p>
+</section>
+
+<section id="clause-matrix">
+<header><h2>Clause matrix</h2></header>
+<div class="tw"><table>
+<thead><tr><th>Clause</th><th>Requirement</th><th>Implementation</th><th>Tests</th></tr></thead>
+<tbody>
+<tr><td>7.1</td><td class="wrap">SF / OK per ring link, monitoring method agnostic</td><td class="wrap"><code>erps_set_signal_fail</code> (erps.c); link state, continuity check or the NOS (runtime)</td><td>CORE, APP3, CCRING</td></tr>
+<tr><td>7.3</td><td class="wrap">&lt; 50 ms switching (no congestion, &lt; 16 nodes, &lt; 1200 km)</td><td class="wrap">Immediate Tx on change, 3-message burst at 3.33 ms, row actions synchronous with input</td><td class="wrap">sim timestamps (APP3: protection completes within ~1 ms of SF in the sim)</td></tr>
+<tr><td>8</td><td>SF, NR; FS, MS, Clear commands</td><td><code>erps_command</code>, priority.c</td><td>CORE, SW</td></tr>
+<tr><td>9.1</td><td>revertive / non-revertive</td><td class="wrap"><code>revertive</code>; rows 20/29/30/36/43/44/57</td><td>APP3 2/3, SW, AUDIT3</td></tr>
+<tr><td>9.2</td><td>protection switching triggers</td><td>priority.c <code>evaluate()</code></td><td>CORE</td></tr>
+<tr><td>9.4</td><td class="wrap">traffic channel blocking per instance VIDs</td><td class="wrap"><code>set_port_state</code> contract (<code>ERPS_BLOCK_TRAFFIC</code>)</td><td>FSM, <code>make e2e</code></td></tr>
+<tr><td>9.5</td><td class="wrap">R-APS channel blocking; Rx delivered to control even when blocked; local Tx on both ports; ring-ID filtering</td><td class="wrap"><code>ERPS_BLOCK_RAPS</code>, <code>sw_forward()</code> (erps.c), tx.c <code>send_both</code></td><td class="wrap">CORE <code>rx_pdu_api_and_sw_forwarding</code>, AUDIT9</td></tr>
+<tr><td>9.6</td><td>FDB flush per instance VIDs</td><td class="wrap"><code>flush_fdb</code> contract, flush.c coalescing</td><td>CORE, APP3 1/5</td></tr>
+<tr><td>9.7</td><td>interconnection, sub-rings</td><td><strong>out of scope</strong></td><td>—</td></tr>
+<tr><td>10</td><td class="wrap">loop avoidance: unblock only if another block remains</td><td class="wrap">the whole state machine; tx and unblocks held until the blocks are confirmed</td><td class="wrap">CHAOS (300,000 seeds, no loop ever), ROBUST <code>hwfail_*</code>, AUDIT, invariant of the simulator in every scenario</td></tr>
+<tr><td>10.1</td><td>RPL owner / neighbour MI; not both</td><td><code>role</code>, <code>rpl_port</code> (config.c)</td><td>FSM row 1</td></tr>
+<tr><td>10.1.1</td><td class="wrap">priority logic, Table 10-1; local SF ignored in FS; local clear SF vs other port; R-APS not stored; own node ID ignored; ring ID 1..239</td><td>priority.c, <code>erps_req_type_t</code> order</td><td>CORE <code>prio_*</code>, FSM</td></tr>
+<tr><td>10.1.2</td><td class="wrap">Table 10-2, all 71 rows; actions a)–r); NodeState / PortState</td><td class="wrap">fsm.c <code>fsm_table</code> (row numbers), <code>erps_get_status</code></td><td class="wrap">FSM (every row and both branches; <code>all_71_rows_reachable</code>)</td></tr>
+<tr><td>10.1.3</td><td class="wrap">Tx: burst of 3 on change, then every 5 s; Stop Tx; event messages parallel, burst only</td><td>tx.c</td><td>CORE <code>tx_*</code>, AUDIT7</td></tr>
+<tr><td>10.1.4</td><td class="wrap">WTR 1–12 min (default 5); WTB = guard + 5 s; start does not restart; stop resets, no Expires; Clear stops</td><td class="wrap">fsm.c <code>start_wtr/stop_wtr/...</code>, config.c</td><td>CORE <code>timer_*</code>, SW 7/9</td></tr>
+<tr><td>10.1.5</td><td class="wrap">guard 10 ms–2 s (default 500 ms); blocks R-APS except Event</td><td class="wrap">erps.c <code>rx_common</code>, fsm.c <code>start_guard</code></td><td class="wrap">CORE <code>timer_guard_*</code>, MISC guard race</td></tr>
+<tr><td>10.1.6</td><td class="wrap">validity check: request/state values, ring ID; Event+0000+0x00 = flush indication (10 ms)</td><td class="wrap">pdu.c <code>erps_pdu_decode</code>, erps.c <code>rx_common</code></td><td class="wrap">PDU, CORE <code>rx_validity_drops</code>, AUDIT11</td></tr>
+<tr><td>10.1.7</td><td>local defect logic</td><td>erps.c <code>declare_sf/clear_sf</code></td><td>CORE</td></tr>
+<tr><td>10.1.8</td><td class="wrap">hold-off 0–10 s (default 0), report if still present</td><td class="wrap">erps.c <code>start_holdoff_or_declare</code>, <code>fire_one_timer</code></td><td>CORE <code>timer_holdoff</code>, MISC hold-off</td></tr>
+<tr><td>10.1.9</td><td class="wrap">local priority logic: Clear validity; command forgotten when overridden</td><td class="wrap">priority.c <code>erpsi_prio_command</code>, fsm.c <code>set_state</code> latch clearing</td><td>CORE <code>cmd_*</code>, SW 8/11/12</td></tr>
+<tr><td>10.1.10</td><td class="wrap">flush logic: (node ID, BPR) pairs, NR deletes, DNF / own ID, clear on block</td><td>flush.c</td><td>CORE <code>flush_logic_*</code>, APP3 1/5</td></tr>
+<tr><td>10.1.11</td><td>interconnection flush logic</td><td><strong>out of scope</strong></td><td>—</td></tr>
+<tr><td>10.1.12</td><td>topology change propagation</td><td><strong>out of scope</strong></td><td>—</td></tr>
+<tr><td>10.1.13</td><td class="wrap">compatible version 1/2: FS/MS filtered, revertive forced</td><td>priority.c, <code>erpsi_revertive()</code></td><td class="wrap">CORE <code>cmd_fs_rules_and_compat_v1</code>, SW 13</td></tr>
+<tr><td>10.1.14</td><td>R-APS block logic</td><td class="wrap">single ring: traffic and R-APS channels always blocked together; sub-ring branch out of scope</td><td>FSM</td></tr>
+<tr><td>10.2.1</td><td class="wrap">link SF behaviour (detecting and accepting nodes)</td><td>rows 5/7/19/…</td><td>APP3 1, MISC</td></tr>
+<tr><td>10.2.2</td><td class="wrap">recovery; revertive (WTR) / non-revertive (Clear at owner)</td><td>rows 20/29/66/58/70/71</td><td>APP3 2/3/4</td></tr>
+<tr><td>10.2.3</td><td class="wrap">MS: rules 1–3, clearing, WTB reversion</td><td class="wrap">rows 9/30/36/43/65; reject on rows 23/37/51</td><td>SW 7/8/11, CORE <code>cmd_ms_rules</code></td></tr>
+<tr><td>10.2.4</td><td class="wrap">FS: multiple FS allowed, clearing, WTB reversion</td><td>rows 3/17/31/45/59/44/57</td><td>SW 9/10, CORE</td></tr>
+<tr><td>10.3</td><td class="wrap">R-APS PDU: OpCode 40, Version 1, Flags 0, TLV offset 32, R-APS info, End TLV, DA with ring ID</td><td>pdu.c</td><td class="wrap">PDU (golden vector, round trip, every drop), fuzz_pdu</td></tr>
+<tr><td>10.4</td><td class="wrap">FOP-PM (owner receives foreign NR,RB); FOP-TO (no R-APS for K cycles)</td><td>fop.c</td><td>CORE <code>fop_*</code>, MISC FOP-PM</td></tr>
+<tr><td>App. III</td><td>scenarios A–D</td><td>—</td><td class="wrap">APP3 (all, incl. DNF / no-flush of scenario C)</td></tr>
+<tr><td>App. IV</td><td class="wrap">timers, guard against outdated R-APS</td><td>—</td><td>MISC guard race, CHAOS</td></tr>
+<tr><td>App. VIII</td><td class="wrap">flush optimisation; Table VIII.1 row 1 (WTB at start-up)</td><td class="wrap">flush optimisation <strong>not implemented</strong> (non-normative); row 1 variant available as <code>init_wtb</code></td><td class="wrap"><code>review_cold_start_wtr_vs_init_wtb</code>, CHAOS</td></tr>
 </tbody></table></div>
 </section>
 
+<section id="continuity-check">
+<header><h2>Continuity check</h2></header>
+<p class="read">liberps implements the part of G.8013 (ETH-CC) and G.8021 that a ring link needs: one MEP at each end of the link, and one peer for each MEP. The defects below have their names in the show commands.</p>
+<div class="tw"><table>
+<thead><tr><th>Source</th><th>Requirement</th><th>Implementation</th><th>Tests</th></tr></thead>
+<tbody>
+<tr><td>G.8013 §7.1</td><td class="wrap">seven transmission periods, 3.33 ms to 10 min; both ends the same</td><td><code>erps_cc_interval_t</code> (erps_cc.h)</td><td>CC <code>cc_names</code>, <code>cc_transmission</code></td></tr>
+<tr><td>G.8013 §9.2</td><td class="wrap">CCM PDU: OpCode 1, Version 0, RDI and period in Flags, TLV offset 70, MEP ID, MEG ID, zero counters, End TLV</td><td>ccm_pdu.c <code>erpsi_ccm_encode</code></td><td class="wrap">CC <code>cc_frame_golden</code>; CCRING and the Linux kernel decode it too</td></tr>
+<tr><td>G.8013 §9.2</td><td class="wrap">on receipt: reserved bits, a higher version and TLVs after the fixed part are ignored; a truncated CCM does not count</td><td>ccm_pdu.c <code>erpsi_ccm_decode</code></td><td>CC <code>cc_decode</code>, FUZZ</td></tr>
+<tr><td>G.8013 §10</td><td class="wrap">group address 01-80-C2-00-00-3x with the MEG level in x; a CCM to the address of the MEP is accepted as well</td><td>cc.c <code>is_for</code></td><td>RTCC <code>rt_cc_address_and_tags</code></td></tr>
+<tr><td class="wrap">G.8013 Annex A, IEEE 802.1Q §21.6.5</td><td class="wrap">MEG ID: ICC-based, or maintenance domain and association name; any 48 octets as hexadecimal digits</td><td>ccm_pdu.c <code>erps_meg_id_*</code></td><td>CC <code>cc_meg_id</code></td></tr>
+<tr><td>G.8021, dLOC</td><td class="wrap">no CCM from the peer for 3.5 periods</td><td>cc.c <code>erpsi_mep_check</code> → <code>loc</code></td><td class="wrap">CC <code>cc_loss_after_3_5_intervals</code>, RTCC</td></tr>
+<tr><td>G.8021, dUNL, dMMG, dUNM</td><td class="wrap">CCM with a lower level, another MEG ID, another MEP ID; ends 3.5 periods after the last one</td><td class="wrap">cc.c <code>raise_wrong</code> → <code>wrong-level</code>, <code>wrong-meg</code>, <code>wrong-mep</code></td><td>CC <code>cc_wrong_ccm</code></td></tr>
+<tr><td>G.8021, dUNP, dUNPr</td><td class="wrap">CCM with another period or priority</td><td><code>wrong-interval</code>, <code>wrong-priority</code></td><td class="wrap">CC <code>cc_wrong_priority_is_only_reported</code></td></tr>
+<tr><td>G.8021, dRDI</td><td>the peer sees a defect</td><td><code>rdi</code></td><td>RTCC <code>rt_cc_rdi_for_every_reason</code></td></tr>
+<tr><td>G.8021, aTSF</td><td class="wrap">signal fail: dLOC, dUNL, dMMG or dUNM</td><td><code>ERPS_CC_SF_MASK</code></td><td>CC, RTCC, CCRING</td></tr>
+<tr><td>G.8032 §7.1</td><td class="wrap">the ring reacts in the same way, wherever the continuity check runs</td><td>rt/cc.c</td><td class="wrap">CCRING: software, hardware and mixed rings do the same things at the same times</td></tr>
+</tbody></table></div>
+<p class="read">Choices in this part:</p>
+<ol class="plain read">
+<li><strong>RDI does not switch the ring.</strong> It is shown and counted. The peer that sends it has a signal fail itself and says so by R-APS(SF), which opens the RPL.</li>
+<li><strong>A wrong period is no signal fail of its own,</strong> but such CCM do not count as CCM of the peer, so after 3.5 periods the session reports a loss as well. A wrong priority changes nothing: those CCM count.</li>
+<li><strong>RDI is sent for every reason</strong> for which the port is failed, also for a link that is down or a failure reported by the NOS, so that the other end can show it.</li>
+<li><strong>CCM of a higher level</strong> belong to somebody else and pass through. They only count in <code>show erps runtime</code>.</li>
+<li><strong>A second look before a loss.</strong> If the thread itself was held up for more than half a period, it waits one more period before it declares a loss: the frames may have been held up too. On a system that keeps up this never happens.</li>
+<li><strong>A new session has some time to start.</strong> Until the first CCM, or for 3.5 periods, the state is <code>pending</code>, and nothing changes for the ring. In hardware this time is at least one second. A session that says nothing until then has failed.</li>
+</ol>
+<p class="read">Not implemented: on-demand and performance functions (loopback, link trace, delay, frame loss), AIS and LCK, more than one peer for a MEP, and MIPs.</p>
+</section>
+
 <section id="interpretations">
-  <header><h2>Interpretations</h2></header>
-  <p class="read">The Recommendation leaves these points open, or reads two ways. Each entry gives the choice and the reason.</p>
+<header><h2>Interpretations</h2></header>
+<p class="read">The Recommendation leaves these points open. Each choice and its reason (also in <a href="https://github.com/harshithsunku/liberps/blob/main/docs/spec/NOTES.md">the notes</a>, section 10):</p>
 <ol class="plain read">
 <li><strong>When the state machine runs.</strong> It runs for every local event and for every R-APS that passes the validity check and the guard timer and outranks the persistent local requests. A persistent local request (latched FS/MS, SF, WTR/WTB running) that outranks a received R-APS, and has already been signalled, does not re-run its row. Re-running row 19 on every received R-APS(SF) would turn a stable (SF) into (SF,DNF), which contradicts Appendix III. The R-APS is counted as <code>rx_suppressed</code>.</li>
 <li><strong>Command latches.</strong> FS/MS are latched while the node is in state D/C and are forgotten when it leaves (§10.1.9). An MS that would hit a no-action row (23/37/51) is rejected with a notification rather than latched.</li>
 <li><strong>Re-evaluation.</strong> Persistent requests are re-evaluated after every state change. For example, an SF ignored in state D becomes the top request after Clear (row 44 → row 61).</li>
 <li><strong>Dual SF.</strong> Two failed ports are one "failed ring port" set.</li>
 <li><strong>BPR.</strong> BPR is the port the row is about if that port is blocked; otherwise the single blocked port; otherwise 0.</li>
-<li><strong>Tx Version</strong> follows <code>compatible_version</code>: 0x00 for 1, 0x01 for 2. <code>tx_version</code> overrides it.<ul class="plain"><li>§10.3 says this edition transmits 0x01. The compatibility MI exists so that 2008-only nodes, which send and expect version 0, can share the ring. Set <code>tx_version = 1</code> to follow §10.3 literally.</li></ul></li>
+<li><strong>Tx Version</strong> follows <code>compatible_version</code>: 0x00 for 1, 0x01 for 2. <code>tx_version</code> overrides it.
+<ul class="plain read">
+<li>§10.3 says this edition transmits 0x01. The compatibility MI exists so that 2008-only nodes, which send and expect version 0, can share the ring. Set <code>tx_version = 1</code> to follow §10.3 literally.</li>
+</ul></li>
 <li><strong>Receive leniency.</strong> Any Version is accepted, Flags and the reserved fields are ignored, and TLV offset ≥ 32 is accepted. An End TLV is not required: only the 32 octets of R-APS information are read. This keeps forward-compatibility, as G.8013 asks of receivers.</li>
-<li><strong>Clear at the RPL owner</strong> without a local command is rejected in states C/D, and otherwise while a received R-APS(MS) or R-APS(FS) is the top request. In Pending it is always accepted.<ul class="plain"><li>States C/D exist only while an MS/FS is in effect. Otherwise a periodic R-APS(SF) on no-op row 49 would make Clear "valid", row 44 would leave the owner Pending without WTB, and the ring would never revert.</li><li>Pending means that no MS/FS is in effect any more, even if one was the last request received. Two manual switches issued at the same time cancel each other (row 36) and leave a non-revertive ring in Pending. Only a Clear at the owner ends that, so refusing it would leave the ring there for good.</li><li>The chaos test found both cases.</li></ul></li>
-<li><strong>Software R-APS forwarding</strong> forwards like a hardware R-APS_FF: independently of the local validity check, subject to MEG-level filtering (MEL ≥ ring MEL) and to channel blocking. Own frames are never forwarded.</li>
+<li><strong>Clear at the RPL owner</strong> without a local command is rejected in states C/D, and otherwise while a received R-APS(MS) or R-APS(FS) is the top request. In Pending it is always accepted.
+<ul class="plain read">
+<li>States C/D exist only while an MS/FS is in effect. Otherwise a periodic R-APS(SF) on no-op row 49 would make Clear "valid", row 44 would leave the owner Pending without WTB, and the ring would never revert.</li>
+<li>Pending means that no MS/FS is in effect any more, even if one was the last request received. Two manual switches issued at the same time cancel each other (row 36) and leave a non-revertive ring in Pending. Only a Clear at the owner ends that, so refusing it would leave the ring there for good.</li>
+<li>The chaos test found both cases.</li>
+</ul></li>
+<li><strong>Software R-APS forwarding</strong> forwards like a hardware R-APS_FF: independently of the local validity check, subject to MEG-level filtering (MEL ≥ ring MEL) and to channel blocking. Own frames are never forwarded. A frame that arrives at a blocked port and opens it, usually R-APS(NR,RB), is forwarded after that, as if it had arrived a moment later. Otherwise each node with a blocked port would stop one such frame, and after several failures at once the next node would wait 5 s for the next one. No other node can tell the difference.</li>
 <li><strong>Fail-safe dataplane.</strong> Until the platform confirms every block the state machine asked for, no other port is opened and no new R-APS information is transmitted. A failed block is retried every 100 ms. Opening the other port, or advertising (NR,RB) or (SF) so that a peer opens one, could close a loop. The FDB is flushed again after a late port change. The table assumes that port actions always succeed, so this is an addition to it.</li>
-<li><strong>FOP-TO is off by default.</strong><ul class="plain"><li>With an RPL neighbour configured, the owner's (NR,RB) is stopped at both RPL ends, so in Idle the ports facing the RPL legitimately receive nothing.</li><li>§10.4 excludes "when both ends are RB", but the detailed rule is in G.8021.</li><li>When enabled, FOP-TO is suppressed for SF ports and for the RPL port of the owner/neighbour in Idle.</li></ul></li>
+<li><strong>FOP-TO is off by default.</strong>
+<ul class="plain read">
+<li>With an RPL neighbour configured, the owner's (NR,RB) is stopped at both RPL ends, so in Idle the ports facing the RPL legitimately receive nothing.</li>
+<li>§10.4 excludes "when both ends are RB", but the detailed rule is in G.8021.</li>
+<li>When enabled, FOP-TO is suppressed for SF ports and for the RPL port of the owner/neighbour in Idle.</li>
+</ul></li>
 <li><strong>Restart (row 1)</strong> stops the guard timer, per the table. A node must therefore stay down longer than the ring's R-APS propagation time before restarting, as any real reboot does. The simulator and chaos test model this.</li>
-<li><strong>Row 71 applies to every node in Pending</strong>, including the RPL owner and neighbour. The table gives row 71 no role condition, unlike row 15, and Appendix III scenario C step E has the owner unblock on a higher node ID.<ul class="plain"><li>The node with the highest node ID therefore keeps the only block. A second independent review proposed restricting row 71 to non-RPL nodes. That would keep the owner's RPL block <em>and</em> the highest node's block, which segments the ring. The literal row is kept and pinned by <code>tests/scenario/test_review.c</code>.</li></ul></li>
-<li><strong>Cold start.</strong> Row 1 starts WTR at a revertive owner.<ul class="plain"><li>On a ring powered up together, the owner's RPL block plus the init block of the highest-ID node can split the ring for the whole WTR (5 min by default). This happens when that node is not the owner.</li><li><code>init_wtb</code> (CLI <code>init-timer wtb</code>) starts WTB instead, as in Appendix VIII Table VIII.1 row 1, so convergence takes guard + 5 s. It is off by default, to stay with normative Table 10-2.</li><li>A single node rebooting in a running ring is unaffected.</li></ul></li>
+<li><strong>Row 71 applies to every node in Pending</strong>, including the RPL owner and neighbour. The table gives row 71 no role condition, unlike row 15, and Appendix III scenario C step E has the owner unblock on a higher node ID.
+<ul class="plain read">
+<li>The node with the highest node ID therefore keeps the only block. A second independent review proposed restricting row 71 to non-RPL nodes. That would keep the owner's RPL block <em>and</em> the highest node's block, which segments the ring. The literal row is kept and pinned by <code>tests/scenario/test_review.c</code>.</li>
+</ul></li>
+<li><strong>Cold start.</strong> Row 1 starts WTR at a revertive owner.
+<ul class="plain read">
+<li>On a ring powered up together, the owner's RPL block plus the init block of the highest-ID node can split the ring for the whole WTR (5 min by default). This happens when that node is not the owner.</li>
+<li><code>init_wtb</code> (CLI <code>init-timer wtb</code>) starts WTB instead, as in Appendix VIII Table VIII.1 row 1, so convergence takes guard + 5 s. It is off by default, to stay with normative Table 10-2.</li>
+<li>A single node rebooting in a running ring is unaffected.</li>
+</ul></li>
 <li><strong>Clear at the owner in Idle or Protection</strong> is accepted and runs no-action rows 2 / 16. Those rows exist for exactly this input (§10.1.9 b).</li>
 </ol>
 </section>
 
-<section id="limitations">
-  <header><h2>Known limitations</h2></header>
+<section id="known-limitations">
+<header><h2>Known limitations</h2></header>
 <ul class="plain read">
 <li>Sub-rings and interconnection (§9.7, §10.1.11, §10.1.12, sub-ring R-APS block logic) are not implemented.</li>
 <li>Appendix VIII flush optimisation is not implemented (non-normative); only its row 1 start-up timer is offered, as <code>init_wtb</code>.</li>

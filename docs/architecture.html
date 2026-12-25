@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Architecture — liberps</title>
-<meta name="description" content="How liberps is structured: the pure protocol core, the G.8032 control process data flow, platforms, and the design decisions behind them.">
-<meta property="og:title" content="Architecture — liberps">
-<meta property="og:description" content="How liberps is structured: the pure protocol core, the G.8032 control process data flow, platforms, and the design decisions behind them.">
+<title>Design — liberps</title>
+<meta name="description" content="How liberps is built and why: layers, the runtime with one thread, the control process of G.8032, platforms.">
+<meta property="og:title" content="Design — liberps">
+<meta property="og:description" content="How liberps is built and why: layers, the runtime with one thread, the control process of G.8032, platforms.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://harshithsunku.github.io/liberps/architecture.html">
 <meta name="theme-color" content="#0f161d">
@@ -23,12 +23,15 @@
     <a class="brand" href="./"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="44 13" transform="rotate(-62 13 13)" style="color:var(--link)"/><path d="M8.6 4.6 L11.4 6.9" stroke="var(--block)" stroke-width="3" stroke-linecap="round"/></svg><span>liberps</span></a>
     <nav class="nav" aria-label="Documentation">
       <a href="getting-started.html">Get started</a>
-      <a href="architecture.html" aria-current="page">Architecture</a>
-      <a href="api.html">C API</a>
+      <a href="integration.html">Integration</a>
+      <a href="offload.html">CCM offload</a>
+      <a href="hardware-lab.html">Lab</a>
       <a href="cli.html">Commands</a>
       <a href="linux.html">Linux</a>
+      <a href="api.html">C API</a>
+      <a href="architecture.html" aria-current="page">Design</a>
       <a href="conformance.html">Conformance</a>
-      <a href="quality.html">Quality</a>
+      <a href="quality.html">Testing</a>
     </nav>
     <div class="bar-right">
       <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
@@ -40,106 +43,189 @@
 </header>
 <main class="frame">
 <div class="page-head">
-  <p class="eyebrow">Architecture</p>
-  <h1>How liberps is put together</h1>
-  <p class="lead">One <code>erps_t</code> is one ERP control process: one ERP instance on one node, as in Figure 10-1 of G.8032. Everything around it is a layer you can replace.</p>
+  <p class="eyebrow">Design</p>
+  <h1>liberps design</h1>
+  <p class="lead">How the library is built, and why it is built that way. For those who change it, and for those who want to know what they put into their switch. To use it, read <a href="integration.html">Integration</a> instead.</p>
 </div>
 
+<section>
+<nav class="toc" aria-label="On this page"><a href="#goals">Goals</a><a href="#layers">Layers</a><a href="#runtime">Runtime</a><a href="#core-data-flow-figure-10-1">Core data flow (Figure 10-1)</a><a href="#key-decisions">Key decisions</a><a href="#simulator-srcplatformsim">Simulator (src/platform/sim)</a><a href="#linux-platform-srcplatformlinux">Linux platform (src/platform/linux)</a><a href="#node-platform-srcplatformnode">Node platform (src/platform/node)</a><a href="#possible-extensions">Possible extensions</a></nav>
+
+</section>
+
+<section id="goals">
+<header><h2>Goals</h2></header>
+<ol class="plain read">
+<li><strong>Correct by construction against G.8032.</strong> The state machine is Table 10-2, transcribed with the Recommendation's row numbers, so every behaviour can be traced to a row.</li>
+<li><strong>Easy to connect.</strong> A NOS writes one table of functions, of which three are required, and chooses who runs the library: its own thread, an event loop, a process. Everything around the protocol is included.</li>
+<li><strong>Deterministic and testable.</strong> Time is an input. Given the same inputs, the library produces the same outputs. This is what makes property testing over 300k random ring histories practical.</li>
+<li><strong>Debuggable in the field.</strong> Every decision is observable: row number, triggering request, actions, counters, drop reasons, JSON dumps.</li>
+<li><strong>Portable.</strong> C11 or C++17, no assumption about byte order, alignment or the size of types: frames are read and written byte by byte. The tests run on big-endian machines. The operating system is behind macros.</li>
+</ol>
+</section>
+
 <section id="layers">
-  <header><h2>Layers</h2></header>
-  <div class="stack">
-    <div class="layer">
-      <span class="name">Front ends</span>
-      <span class="what"><code>erpsd</code> and <code>erpsctl</code> on Linux, the <code>erps-sim</code> shell, or your NOS CLI</span>
-    </div>
-    <div class="layer">
-      <span class="name">Command layer</span>
-      <span class="what">Configuration model, enable and disable, operator commands, show views in text or JSON, running-config. Transport-agnostic.</span>
-      <span class="iface">erps_cli_exec(cli, line, out, ctx) · erps_cli_commands()</span>
-    </div>
-    <div class="layer core">
-      <span class="name">Protocol core</span>
-      <span class="what">State machine, priority logic, timers, R-APS scheduler, flush logic, validity check, FOP, history and counters, and a manager for several instances. Pure C11, deterministic.</span>
-      <span class="iface">platform interface: tx · set_port_state · flush_fdb · notify · log</span>
-    </div>
-    <div class="layer">
-      <span class="name">Platforms</span>
-      <span class="what">Linux (AF_PACKET, bridge netlink, epoll) and the discrete-event simulator. A switch SDK adapter plugs in the same way.</span>
-    </div>
-  </div>
+<header><h2>Layers</h2></header>
+<pre class="code"> your NOS: CLI, configuration database, SDK callbacks          erpsctl
+        │ erps_rt.h, any thread                                  │ socket
+ ┌──────┴────────────────────────────────────────────────────────┴───────┐
+ │ src/rt/    runtime: inbox, rings, retries, log, self-test             │   src/rt/linux/  epoll, control
+ │ src/cli/   commands: parse, configure, show, debug                    │                  socket, erps_main()
+ │ src/cc/    continuity check: CCM codec, software MEP                  │
+ ├───────────────────────────────────────────────────────────────────────┤
+ │ src/core/  protocol: one erps_t for each ring, no OS, no clock        │   erps_port.h: C library, threads,
+ └──────┬────────────────────────────────────────────────────────────────┘   clock, log, as macros
+        │ erps_platform_t: tx, set_port_state, flush_fdb, cc_create, ...
+ src/platform/linux/  bridges, kernel CCM   (erpsd)
+ src/platform/node/   small switch, simulated ASIC   (erps-node)
+ examples/nos/        a fake SDK, to copy
+ your platform</pre>
+<p class="read">Each layer uses only the public or the internal header of the one below. The core can be used without the rest; the simulator <code>erps-sim</code> does so.</p>
 </section>
 
-<section id="flow">
-  <header><h2>Data flow inside the control process</h2></header>
-  <p class="read">The receive path follows Figure 10-1. The flush logic sees every valid message, including those the guard timer then discards, and only the priority logic is shielded by the guard.</p>
-  <pre class="code">erps_rx_frame ─► Ethernet / VID / EtherType ─► R-APS DA ─► MEL ≥ ring MEL ─► [software R-APS_FF]
-                                                                   │
-                                     validity check: ring ID, MEL, opcode, TLV offset, request
-                                                                   │
-              ┌─── Event flush indication (10 ms) ─────────────────┤
-              ▼                                                    ▼
-          flush logic ◄─────────────────── (node ID, BPR) pairs, every valid message
-                                                                   │
-                                                  own node ID? ─► ignored
-                                                  guard running? ─► discarded, counted
-                                                                   ▼
- erps_set_signal_fail ─► hold-off ─► local SF ───────► PRIORITY LOGIC ◄─── WTR / WTB running, expires
- erps_command ─► compat filter ─► local priority ────►   (Table 10-1)
-                                                                   │ top-priority request
-                                                                   ▼
-                                              R-APS REQUEST PROCESSING (Table 10-2)
-                                       block / unblock │ Tx R-APS │ timers │ flush
+<section id="runtime">
+<header><h2>Runtime</h2></header>
+<p class="read"><strong>One thread runs everything, and no lock is held during calls into the platform.</strong> The other solution, one big mutex around the library, leads to deadlocks as soon as an SDK calls back while it holds a lock of its own, and lets a slow SDK call stop the packet receive thread. Here, other threads leave a message and go on:</p>
+<pre class="code"> erps_rt_rx (R-APS) ──► queue of frames, fixed size. Full: dropped and counted
+ erps_rt_link, _sf  ──► present state per port + "it was down in between" + time of the first failure
+ erps_rt_cc_event   ──► present state per session + the same
+ erps_rt_rx (CCM)   ──► looked at in the caller's thread, only a change of the state goes on
+ erps_rt_exec, ...  ──► list of waiting calls; the caller sleeps until the ERPS thread has done it
+                                   │ one short mutex for all of them, one wakeup
+                                   ▼
+   ERPS thread: read clock ─► states, frames and due timers, in the order of their time ─► calls ─► wait</pre>
+<ul class="plain read">
+<li><strong>States are never dropped,</strong> since they are not queued. Only frames can get lost, as on a wire. Two failures between two rounds count as one, but a failure is never missed.</li>
+<li><strong>The time of the event counts,</strong> not the time at which the thread sees it. So a busy CPU does not make the hold-off time longer, and does not look like a loss of CCM: arrived frames are looked at before the timers are judged.</li>
+<li><strong>A flood of one kind does not block another:</strong> CCM need no queue, and R-APS have one of their own.</li>
+<li><strong>IDs of CC sessions are never used again,</strong> and a session accepts events before the ASIC is programmed. So there is no moment in which an event could be lost, or hit the wrong session.</li>
+</ul>
+<p class="read"><strong>Configuration is declarative.</strong> <code>erps_rt_ring_apply()</code> compares the wanted configuration with the running one and does what is needed: nothing, a change while the ring runs, or a restart. The commands only edit such a structure and call this function, so a CLI and a configuration database cannot behave differently. If a ring cannot start after a change, it stays blocked, says why, and is tried again.</p>
+<p class="read"><strong>The same loop in four run modes.</strong> <code>erps_rt_start()</code>, <code>erps_rt_run()</code>, <code>erps_main()</code> and <code>erps_rt_process()</code> share one function that does a round of work; they differ only in who waits. On Linux the wait is an epoll set, which is itself a file descriptor that a host can watch.</p>
+<p class="read"><strong>Continuity check.</strong> A session in software is a sender and a receiver that work on bytes and times, without any I/O (<a href="https://github.com/harshithsunku/liberps/blob/main/src/cc/ccm_pdu.c">ccm_pdu.c</a>, <a href="https://github.com/harshithsunku/liberps/blob/main/src/rt/cc.c">cc.c</a>). Sessions in software and in hardware end in the same state word and the same signal fail, so the core does not know the difference, and one set of scenarios tests both.</p>
+</section>
+
+<section id="core-data-flow-figure-10-1">
+<header><h2>Core data flow (Figure 10-1)</h2></header>
+<pre class="code"> erps_rx_frame ─► Ethernet/VID/EtherType ─► R-APS DA ─► MEL ≥ ring MEL ─► [software R-APS_FF]
+                                                                 │
+                                    validity check (ring ID, MEL, opcode, TLV offset, request)
+                                                                 │
+              ┌──── Event flush indication (10 ms) ──────────────┤
+              ▼                                                  ▼
+          flush logic ◄──────────────────────── (node ID, BPR) pairs, every valid message
+                                                                 │
+                                                own node ID? ─► ignored
+                                                guard running? ─► discarded (counted)
+                                                                 ▼
+ erps_set_signal_fail ─► hold-off ─► local SF ─────────► PRIORITY LOGIC ◄─── WTR / WTB running, expires
+ erps_command ─► compat filter ─► local priority logic ─►   (Table 10-1)
+                                                                 │ top-priority request
+                                                                 ▼
+                                               R-APS REQUEST PROCESSING (Table 10-2)
+                                         block/unblock │ Tx R-APS │ timers │ flush
                                                        ▼
-            set_port_state ◄── port_set   tx ◄── scheduler   flush_fdb ◄── once, at the end of the input</pre>
+                     set_port_state ◄─ port_set   tx ◄─ tx scheduler   flush_fdb ◄─ coalesced at end of input</pre>
 </section>
 
-<section id="modules">
-  <header><h2>Modules</h2></header>
-  <div class="tw">
-    <table>
-      <thead><tr><th>File</th><th>G.8032</th><th>Responsibility</th></tr></thead>
-      <tbody>
-        <tr><td><code>fsm.c</code></td><td>§10.1.2, Table 10-2</td><td><code>fsm_table[state][request] = {row, action, next}</code> with the spec's row numbers; action helpers mirror actions a) to r)</td></tr>
-        <tr><td><code>priority.c</code></td><td>§10.1.1, §10.1.9, §10.1.13</td><td>Table 10-1 ordering, persistent requests versus events, command validity, compatible-version filtering</td></tr>
-        <tr><td><code>erps.c</code></td><td>§10.1.5–10.1.8</td><td>Lifecycle, receive pipeline, local defect logic and hold-off, timer expiry, software R-APS forwarding</td></tr>
-        <tr><td><code>tx.c</code></td><td>§10.1.3</td><td>Continuous transmission (burst of three, then every 5 s), event bursts, holding new information until blocks are confirmed</td></tr>
-        <tr><td><code>flush.c</code></td><td>§10.1.10, §9.6</td><td>(node ID, BPR) pairs per port, DNF, coalesced FDB flush with retry</td></tr>
-        <tr><td><code>fop.c</code></td><td>§10.4</td><td>FOP-PM and optional FOP-TO</td></tr>
-        <tr><td><code>pdu.c</code></td><td>§10.3</td><td>R-APS PDU and frame encode / decode</td></tr>
-        <tr><td><code>trace.c</code></td><td>—</td><td>Transition history, status and counters, text and JSON rendering</td></tr>
-        <tr><td><code>mgr.c</code></td><td>—</td><td>Several instances: receive demultiplexing, signal-fail fan-out, aggregated deadlines</td></tr>
-        <tr><td><code>config.c</code>, <code>names.c</code></td><td>§10.1.4, §10.1.5, §10.1.8</td><td>Defaults, range validation, enum names</td></tr>
-      </tbody>
-    </table>
-  </div>
+<section id="key-decisions">
+<header><h2>Key decisions</h2></header>
+<p class="read"><strong>Table-driven state machine (fsm.c).</strong></p>
+<ul class="plain read">
+<li><code>fsm_table</code> lists rows 2 to 71 in the order of the Recommendation: <code>{row, state, request, action, next state}</code>. The request type has the same order, so a row is found by arithmetic, and each entry can be read against the standard.</li>
+<li>Action functions are named after the action lists they implement (<code>fs_switch</code>, <code>local_sf</code>, <code>owner_revert</code>, …). Rows sharing an action list share the function.</li>
+<li>The primitives mirror spec actions a)–r): <code>block_failed</code>, <code>unblock_non_rpl</code>, <code>tx(code, rb, dnf)</code>, …</li>
+<li>Conditionals are written exactly as the table nests them: "if requested ring port is already blocked", "if RPL owner node and revertive".</li>
+<li>A unit test re-derives the (state, request) → row mapping independently and checks it against the table.</li>
+</ul>
+<p class="read"><strong>Persistent requests versus events (priority.c).</strong> The priority logic separates two kinds of input:</p>
+<ul class="plain read">
+<li>Conditions that hold until cleared: latched FS/MS, local SF, WTR/WTB Running.</li>
+<li>One-shot events: commands, local clear SF, Expires signals, R-APS messages.</li>
+</ul>
+<p class="read">The top request is max(event, persistent), ordered by Table 10-1. Two refinements keep it faithful to the spec's model without rerunning rows needlessly:</p>
+<ul class="plain read">
+<li>An R-APS that loses to an already-signalled persistent request does not re-run its row.</li>
+<li>Persistent requests are re-evaluated after each state change.</li>
+</ul>
+<p class="read"><strong>Caller-supplied time.</strong></p>
+<ul class="plain read">
+<li>Every input carries <code>now</code>. Deadlines are absolute and saturating.</li>
+<li>The host calls <code>erps_poll</code> at <code>erps_next_deadline()</code>.</li>
+<li>Timer firing order within a poll is by deadline.</li>
+<li>There is no timer wheel, thread or clock dependency. The simulator therefore runs hours of ring time in milliseconds, and tests are exact to the microsecond.</li>
+</ul>
+<p class="read"><strong>Fail-safe dataplane.</strong></p>
+<ul class="plain read">
+<li>The state machine records the port state it wants; <code>hw_synced</code> records whether the platform confirmed it.</li>
+<li>Until all requested blocks are confirmed, unblocks are held (<code>unblock_held</code>) and so is new R-APS information: peers unblock in response to it.</li>
+<li>Failed port changes and flushes are retried every 100 ms, blocks before unblocks.</li>
+<li><code>hw_open</code> remembers the last state the platform confirmed, so the status stays true after a stop.</li>
+<li><code>erps_stop(…, true)</code> blocks both ports and reports a block that failed.</li>
+</ul>
+<p class="read"><strong>Coalesced flushes.</strong> The flush requests produced while processing one input (a row's "Flush FDB" plus the flush logic's) become a single <code>flush_fdb()</code> call. It is issued after all port changes for that input, so relearning happens on the new topology.</p>
+<p class="read"><strong>Debuggability.</strong></p>
+<ul class="plain read">
+<li>Each row execution produces an <code>erps_trace_t</code> in a ring buffer. It holds the time, the request (node ID, BPR, receiving port), the transition, the row, the actions in execution order, and the port state before and after.</li>
+<li>Repeated no-op rows (for example a periodic R-APS(SF) on row 21) fold into one entry with a repeat count. The buffer therefore keeps real transitions even after hours in Protection.</li>
+<li>Every dropped frame increments a reason counter.</li>
+</ul>
+<p class="read"><strong>Impossible states.</strong> Each input first checks the state, and the state machine checks that the row exists. A failed check is counted and logged, then the ring restarts from row 1, which blocks a ring port. This is the safe reaction to memory damaged by other code: a wrong state must not leave both ports open.</p>
+<p class="read"><strong>Re-entrancy safety.</strong></p>
+<ul class="plain read">
+<li>Callbacks run inside the call that caused them.</li>
+<li>A nested call into the same instance returns <code>ERPS_E_BUSY</code>.</li>
+<li><code>erps_destroy</code> from a callback is deferred until the outer call unwinds.</li>
+</ul>
+<p class="read"><strong>Memory.</strong></p>
+<ul class="plain read">
+<li>One instance is about 12 KB (12,496 bytes on x86-64). Most of that is the 128-entry history; <code>ERPS_HISTORY_MAX</code> sets the size.</li>
+<li><code>struct erps</code> is ordered by use: what every frame and poll touches comes first (at most 640 bytes, checked at compile time), then configuration and counters, last the history.</li>
+<li>The next deadline is computed only when somebody asks after an input, then kept. Polling 128 idle rings costs about 75 ns (<code>make bench</code>).</li>
+<li>Nothing is allocated after <code>erps_create</code>. <code>erps_init_static</code> allows fully static allocation.</li>
+</ul>
 </section>
 
-<section id="decisions">
-  <header><h2>Design decisions</h2></header>
-  <dl class="defs">
-    <div><dt>Table-driven state machine</dt><dd>The table is the Recommendation's table. Conditionals inside a row are written as the table nests them ("if requested ring port is already blocked", "if RPL owner node and revertive"). A unit test re-derives the (state, request) to row mapping independently and compares it with the table.</dd></div>
-    <div><dt>Persistent requests and events</dt><dd>Latched FS and MS, local SF, and WTR or WTB running hold until cleared. Commands, clear SF, timer expiry and R-APS messages are one-shot. The top request is the higher of the two. An R-APS message that loses to an already-signalled persistent request does not re-run its row, and persistent requests are re-evaluated after every state change.</dd></div>
-    <div><dt>Caller-supplied time</dt><dd>Every input carries <code>now</code> in microseconds. Deadlines are absolute and saturate instead of wrapping. The host calls <code>erps_poll()</code> at <code>erps_next_deadline()</code>. Hours of ring time therefore simulate in milliseconds, and tests are exact.</dd></div>
-    <div><dt>Fail-safe dataplane</dt><dd>The state machine records the port state it wants and whether the platform confirmed it. New R-APS information is held until every requested block is confirmed, because peers unblock when they receive it. Failed blocks and failed flushes are retried every 100 ms.</dd></div>
-    <div><dt>One flush per input</dt><dd>A row's "Flush FDB" and the flush logic's request for the same message become a single <code>flush_fdb()</code> call, issued after all port changes for that input.</dd></div>
-    <div><dt>History that keeps what matters</dt><dd>Each executed row is stored in a ring buffer (128 entries by default). Repeated no-action rows, such as a periodic R-APS(SF) on row 21, fold into one entry with a repeat count.</dd></div>
-    <div><dt>Safe callbacks</dt><dd>Callbacks run inside the call that caused them. A nested call into the same instance returns <code>ERPS_E_BUSY</code>, and <code>erps_destroy()</code> from a callback is deferred until the outer call returns.</dd></div>
-    <div><dt>Small and static</dt><dd>An instance is about 12 KB, most of it history. Nothing is allocated after <code>erps_create()</code>, and <code>erps_init_static()</code> allows fully static allocation.</dd></div>
-  </dl>
+<section id="simulator-srcplatformsim">
+<header><h2>Simulator (src/platform/sim)</h2></header>
+<ul class="plain read">
+<li><strong>Model.</strong> A discrete-event simulation: a heap of frame deliveries and SSF changes, with each node polled at its own deadline.</li>
+<li><strong>Links.</strong> Per-direction state, delay, jitter (FIFO preserved) and loss.</li>
+<li><strong>Node failure.</strong> Power-off semantics: frames already on the wire are still delivered.</li>
+<li><strong>Invariant.</strong> After every simulated instant the checker looks for a forwarding loop in each direction: every link up in that direction, with both end ports unblocked on live nodes. A violation is counted and described.</li>
+<li><strong>pcap.</strong> Every transmitted frame can be captured; Wireshark decodes R-APS.</li>
+</ul>
 </section>
 
-<section id="simulator">
-  <header><h2>The simulator</h2></header>
-  <p class="read">A discrete-event simulation drives N instances wired as a ring. It keeps a heap of frame deliveries and signal-fail changes and polls each node at its own deadline. Links have per-direction state, delay, jitter and loss; FIFO order per direction is preserved. A failed node stops processing, but frames already on the wire are still delivered. After every simulated instant the simulator checks both ring directions for a forwarding loop, meaning every link up in that direction with both end ports unblocked on live nodes, and records the first violation with a description of the ring.</p>
+<section id="linux-platform-srcplatformlinux">
+<header><h2>Linux platform (src/platform/linux)</h2></header>
+<p class="read">How to use it: <a href="linux.html">Linux</a>. How it works:</p>
+<ul class="plain read">
+<li><strong>Blocking</strong> is VLAN membership: the protected VLANs are taken off the port or put on it. If a change of several VLANs stops half way, it is taken back.</li>
+<li><strong>R-APS</strong> do not go through the bridge. A packet socket with a BPF filter on each ring port receives them, and the library forwards them.</li>
+<li><strong>Flushing</strong> uses the bulk delete of netlink, with many requests in one message.</li>
+<li><strong>Signal fail</strong> comes from the link events of the kernel. When events are lost, all states are read again, and what was still in the queue is ignored, because it is older.</li>
+<li><strong>CCM in the kernel</strong> use the same <code>cc_*</code> functions as an ASIC. This tests the offload interface with an implementation that we did not write.</li>
+</ul>
 </section>
 
-<section id="extensions">
-  <header><h2>Extension points</h2></header>
-  <ul class="plain read">
-    <li><strong>Sub-rings and interconnection.</strong> <code>ERPS_BLOCK_TRAFFIC</code> and <code>ERPS_BLOCK_RAPS</code> are already separate bits for the §10.1.14 R-APS block logic; the flush logic needs its sub-ring variant, and the manager would carry topology-change propagation.</li>
-    <li><strong>Appendix VIII flush optimisation.</strong> Needs an RPL next-neighbour port in the configuration, a DNF status bit and per-port transmit masks. Its faster cold start is already available as <code>init_wtb</code>.</li>
-    <li><strong>CCM-based signal fail.</strong> Any CFM implementation can feed <code>erps_set_signal_fail()</code>.</li>
-  </ul>
+<section id="node-platform-srcplatformnode">
+<header><h2>Node platform (src/platform/node)</h2></header>
+<p class="read">A switch in software for <code>erps-node</code>: VLANs, MAC learning, blocking, ports over UDP or packet sockets, numbered test frames that measure interruptions and find loops, and a simulated ASIC. The ASIC runs in its own thread, like the callback of an SDK, and can be told to refuse sessions and to lose, repeat or delay events.</p>
+</section>
+
+<section id="possible-extensions">
+<header><h2>Possible extensions</h2></header>
+<ul class="plain read">
+<li><strong>Sub-rings / interconnection.</strong>
+<ul class="plain read">
+<li><code>ERPS_BLOCK_TRAFFIC</code> and <code>ERPS_BLOCK_RAPS</code> are already separate bits for the §10.1.14 R-APS block logic.</li>
+<li>The flush logic would need its "sub-ring without virtual channel" variant.</li>
+<li>A Topology_Change output and an interconnection flush input would sit on <code>erps_mgr</code>.</li>
+</ul></li>
+<li><strong>Appendix VIII flush optimisation.</strong> It needs an RPL next-neighbour port in the config, a DNF status bit, and a per-port Tx mask in tx.c.</li>
+<li><strong>More of CFM</strong> (loopback, link trace, delay and loss measurement) does not belong here; a CFM process of the NOS can report its result with <code>erps_rt_sf()</code>.</li>
+</ul>
 </section>
 </main>
 <footer class="site">

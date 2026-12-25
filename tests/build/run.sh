@@ -58,7 +58,24 @@ package() { # pkg-config with the installed files
     "${CC:-cc}" -o package user.c "${flags[@]}"
     LD_LIBRARY_PATH=$installed/usr/local/lib ./package
 }
-if command -v pkg-config >/dev/null; then part "pkg-config" package; else echo "SKIP: pkg-config: not installed"; fi
+readme() { # what README.md shows: its program, and its commands
+    export PKG_CONFIG_PATH=$installed/usr/local/lib/pkgconfig PKG_CONFIG_SYSROOT_DIR=$installed
+    read -ra flags <<<"$(pkg-config --cflags --libs erps)"
+    awk '/^```/ { inside = !inside && $0 == "```c"; next } inside' "$repo/README.md" >program
+    sed '/^};/q' program >readme-table.h
+    sed '1,/^};/d' program >readme-calls.h
+    grep -E '^(no )?(erps ring|show erps|debug erps) ' "$repo/README.md" | sed 's/.*/"&",/' >readme-commands.h
+    grep -q erps_rt_create readme-calls.h
+    grep -q enable readme-commands.h
+    "${CC:-cc}" -Wall -Wextra -Werror -o readme "$repo/tests/build/readme.c" -I. "${flags[@]}"
+    LD_LIBRARY_PATH=$installed/usr/local/lib ./readme
+}
+if command -v pkg-config >/dev/null; then
+    part "pkg-config" package
+    part "the program and the commands in README.md" readme
+else
+    echo "SKIP: pkg-config: not installed"
+fi
 
 project() { # <directory> <line that finds the library>
     mkdir -p "$1"

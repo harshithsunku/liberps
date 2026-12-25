@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Linux daemon — liberps</title>
-<meta name="description" content="Deploy erpsd and erpsctl on Linux bridges: dataplane model, configuration, control protocol and the end-to-end test.">
-<meta property="og:title" content="Linux daemon — liberps">
-<meta property="og:description" content="Deploy erpsd and erpsctl on Linux bridges: dataplane model, configuration, control protocol and the end-to-end test.">
+<title>ERPS on Linux bridges — liberps</title>
+<meta name="description" content="erpsd and erpsctl: ring protection on Linux bridges, configuration, continuity check in the kernel, limits.">
+<meta property="og:title" content="ERPS on Linux bridges — liberps">
+<meta property="og:description" content="erpsd and erpsctl: ring protection on Linux bridges, configuration, continuity check in the kernel, limits.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://harshithsunku.github.io/liberps/linux.html">
 <meta name="theme-color" content="#0f161d">
@@ -23,12 +23,15 @@
     <a class="brand" href="./"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="44 13" transform="rotate(-62 13 13)" style="color:var(--link)"/><path d="M8.6 4.6 L11.4 6.9" stroke="var(--block)" stroke-width="3" stroke-linecap="round"/></svg><span>liberps</span></a>
     <nav class="nav" aria-label="Documentation">
       <a href="getting-started.html">Get started</a>
-      <a href="architecture.html">Architecture</a>
-      <a href="api.html">C API</a>
+      <a href="integration.html">Integration</a>
+      <a href="offload.html">CCM offload</a>
+      <a href="hardware-lab.html">Lab</a>
       <a href="cli.html">Commands</a>
       <a href="linux.html" aria-current="page">Linux</a>
+      <a href="api.html">C API</a>
+      <a href="architecture.html">Design</a>
       <a href="conformance.html">Conformance</a>
-      <a href="quality.html">Quality</a>
+      <a href="quality.html">Testing</a>
     </nav>
     <div class="bar-right">
       <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
@@ -41,85 +44,123 @@
 <main class="frame">
 <div class="page-head">
   <p class="eyebrow">Linux</p>
-  <h1>erpsd on Linux bridges</h1>
-  <p class="lead"><code>erpsd</code> runs one or more ERP instances on Linux software bridges. <code>erpsctl</code> sends it commands over a Unix socket.</p>
+  <h1>Linux: erpsd</h1>
+  <p class="lead"><code>erpsd</code> runs rings on Linux bridges. It is a complete daemon and needs no code from you: a bridge, a configuration file, <code>erpsctl</code> to look at it. <code>erpsd</code> is also the reference for writing a platform: it uses only the public interface (<a href="https://github.com/harshithsunku/liberps/blob/main/src/platform/linux/lnx.c">lnx.c</a>).</p>
 </div>
 
-<section id="model">
-  <header><h2>Dataplane model</h2></header>
-  <div class="tw">
-    <table>
-      <thead><tr><th>Function</th><th>How erpsd does it</th></tr></thead>
-      <tbody>
-        <tr><td>Ring ports</td><td>Two ports of the same bridge, which must have <code>vlan_filtering</code> enabled (checked over rtnetlink)</td></tr>
-        <tr><td>Blocking a port (§9.4)</td><td>Remove the instance's protected VIDs from the port's bridge VLAN membership; unblocking adds them back as tagged members</td></tr>
-        <tr><td>R-APS (§9.5)</td><td>The R-APS VLAN is not configured on the bridge. A packet socket per ring port with a BPF filter for 01-19-A7-00-00-xx receives R-APS, recovering the VLAN tag from <code>PACKET_AUXDATA</code>; the core forwards it between ring ports in software</td></tr>
-        <tr><td>FDB flush (§9.6)</td><td>Netlink bulk delete of dynamic entries per ring port and protected VID (kernel 6.0 and later), with a dump-and-delete fallback</td></tr>
-        <tr><td>Signal fail</td><td>The port is down or has no carrier (<code>IFF_UP</code> and <code>IFF_LOWER_UP</code>), tracked through rtnetlink link events</td></tr>
-        <tr><td>Event loop</td><td>epoll over the packet sockets, rtnetlink, a timerfd armed to the earliest deadline, a signalfd and the control socket</td></tr>
-      </tbody>
-    </table>
-  </div>
-  <p class="read muted">It needs <code>CAP_NET_RAW</code> for the packet sockets and <code>CAP_NET_ADMIN</code> for VLAN and FDB changes.</p>
+<section>
+<nav class="toc" aria-label="On this page"><a href="#install">Install</a><a href="#the-bridge">The bridge</a><a href="#configure-and-run">Configure and run</a><a href="#continuity-check">Continuity check</a><a href="#what-happens-when">What happens when</a><a href="#limits">Limits</a><a href="#tests">Tests</a></nav>
+
 </section>
 
-<section id="setup">
-  <header><h2>Set up a node</h2></header>
-  <pre class="code">ip link add name br0 type bridge vlan_filtering 1
-ip link set ring0 master br0
-ip link set ring1 master br0
-bridge vlan add dev ring0 vid 10
-bridge vlan add dev ring1 vid 10
-ip link set br0 up; ip link set ring0 up; ip link set ring1 up</pre>
-  <p class="read">Add each protected VID as a tagged member on both ring ports, and remove VLAN 1 from them if it is not protected. Use the same ring ID and R-APS VID on every node of a ring, and a distinct node ID on each node. Do not give the same protected VID to two instances on the same port.</p>
+<section id="install">
+<header><h2>Install</h2></header>
+<pre class="code">make &amp;&amp; sudo make install PREFIX=/usr/local
+sudo cp /usr/local/share/doc/liberps/erpsd.conf /etc/erpsd.conf     <span class="c"># then edit it</span>
+sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now erpsd</pre>
+<p class="read">This installs <code>erpsd</code>, <code>erpsctl</code>, a systemd unit and a sample configuration. The unit gives the daemon the two capabilities that it needs, <code>CAP_NET_ADMIN</code> and <code>CAP_NET_RAW</code>, and nothing else. systemd waits until the configuration is in effect (<code>Type=notify</code>). A ring that cannot start is an error, and the daemon is started again.</p>
 </section>
 
-<section id="config">
-  <header><h2>Configure and run</h2></header>
-  <pre class="code"><span class="c"># /etc/erpsd.conf: one command per line</span>
-erps ring R1 ring-id 1 raps-vid 100 port0 ring0 port1 ring1
-erps ring R1 node-id 02:00:00:00:00:01
-erps ring R1 protected-vlans 10
-erps ring R1 role owner rpl-port 1
+<section id="the-bridge">
+<header><h2>The bridge</h2></header>
+<pre class="code">ip link add br0 type bridge vlan_filtering 1 vlan_default_pvid 0
+ip link set eth1 master br0
+ip link set eth2 master br0
+ip link set br0 up; ip link set eth1 up; ip link set eth2 up</pre>
+<ul class="plain read">
+<li>Both ring ports are in the same bridge, and it has <code>vlan_filtering 1</code>.</li>
+<li><strong>Do not put the protected VLANs on the ring ports.</strong> <code>erpsd</code> does it as soon as there can be no loop, and takes them away to block a port. If someone else adds one to a blocked port, <code>erpsd</code> removes it and says so in the log.</li>
+<li><strong>Do not put the R-APS VLAN into the bridge at all.</strong> <code>erpsd</code> receives and forwards R-APS itself.</li>
+<li><strong>No other VLAN on both ring ports, and no PVID.</strong> The ring blocks only its protected VLANs, so any other VLAN that all nodes forward is a loop. A new bridge port is in VLAN 1: avoid that with <code>vlan_default_pvid 0</code>, or remove it with <code>bridge vlan del dev eth1 vid 1</code>. <code>continuity-check mode software</code> refuses ring ports with a PVID, because the bridge would forward the CCM.</li>
+<li>Leave spanning tree off on this bridge (the default). It does not know about the ring.</li>
+</ul>
+</section>
+
+<section id="configure-and-run">
+<header><h2>Configure and run</h2></header>
+<pre class="code">erps ring R1 ring-id 1 raps-vid 100 port0 eth1 port1 eth2
+erps ring R1 protected-vlans 10,20-29
+erps ring R1 role owner rpl-port 0
 erps ring R1 enable</pre>
-  <pre class="code">erpsd -c /etc/erpsd.conf -s /run/erpsd.sock -l notice
-erpsctl -s /run/erpsd.sock show erps summary json
-erpsctl -s /run/erpsd.sock erps ring R1 force-switch port 0
-erpsctl -s /run/erpsd.sock            <span class="c"># interactive, or a script on stdin</span></pre>
-  <dl class="defs">
-    <div><dt>Options</dt><dd><code>-c</code> configuration script (a failing line is reported by number), <code>-s</code> control socket (default <code>/run/erpsd.sock</code>, mode 0660), <code>-l</code> log level, <code>-n</code> leave VLAN membership as it is on exit.</dd></div>
-    <div><dt>Shutdown</dt><dd>On SIGINT or SIGTERM, <code>erpsd</code> removes protected VLANs from enabled ring ports by default, so no unprotected loop is left forwarding.</dd></div>
-    <div><dt>Node ID</dt><dd>Set it explicitly. With <code>node-id auto</code> the daemon uses the bridge's MAC when it can identify the bridge, otherwise the first non-loopback Ethernet MAC.</dd></div>
-  </dl>
+<pre class="code">$ erpsctl show erps
+Ring         ID   VID   Role          State          Port0              Port1              Top request
+R1           1    100   rpl-owner     Idle           eth1:B             eth2:F             WTR-expires</pre>
+<p class="read">All commands: <a href="cli.html">Commands</a>. Options of the daemon:</p>
+<div class="tw"><table>
+<thead><tr><th>Option</th><th></th></tr></thead>
+<tbody>
+<tr><td><code>-c</code>, <code>--config FILE</code></td><td>commands to run at the start</td></tr>
+<tr><td><code>-s</code>, <code>--socket PATH</code></td><td class="wrap">control socket (<code>/run/erpsd.sock</code>, mode 0660: give its group to your operators)</td></tr>
+<tr><td><code>-l</code>, <code>--level LEVEL</code></td><td class="wrap">log level (<code>notice</code>). The log goes to stderr</td></tr>
+<tr><td><code>-n</code>, <code>--keep-ports</code></td><td class="wrap">leave the ring ports as they are at the end</td></tr>
+<tr><td><code>-t</code>, <code>--self-test PORT0,PORT1[,...]</code></td><td class="wrap">test this computer with one cable between two ports, then end</td></tr>
+</tbody></table></div>
+<p class="read"><strong>At the end</strong> (SIGTERM, SIGINT) <code>erpsd</code> blocks the ring ports, so that nothing can loop while nobody watches. For a restart that traffic survives, use <code>-n</code> or <code>shutdown-action keep</code>: the ports stay as they are, and the new process takes over.</p>
+<p class="read"><strong>The node ID</strong> is the MAC address of the bridge unless you set <code>node-id</code>.</p>
 </section>
 
-<section id="protocol">
-  <header><h2>Control protocol</h2></header>
-  <p class="read">The control socket is a Unix stream socket. A client writes one command per line; the daemon replies with the command output followed by a trailer line made of the ASCII record separator (0x1E), the decimal result code and a newline. A connection may carry several commands. Requests are limited to 2048 bytes, and a client's pending output to 128 KiB.</p>
+<section id="continuity-check">
+<header><h2>Continuity check</h2></header>
+<p class="read">Without it, <code>erpsd</code> sees only failures that change the link state. <code>continuity-check mode auto</code> finds the others:</p>
+<div class="tw"><table>
+<thead><tr><th>Mode</th><th>Who sends and checks CCM</th></tr></thead>
+<tbody>
+<tr><td><code>software</code></td><td><code>erpsd</code></td></tr>
+<tr><td><code>hardware</code></td><td class="wrap">the kernel: bridge CFM, since Linux 5.11, if it was built with <code>CONFIG_BRIDGE_CFM</code></td></tr>
+<tr><td><code>auto</code></td><td class="wrap">the kernel if it can, otherwise <code>erpsd</code></td></tr>
+</tbody></table></div>
+<p class="read"><strong>Which interval?</strong> Begin with 100 ms. With 10 ms a loss is noticed after 35 ms, but a computer that is busy for that long looks like a broken link. <code>erpsd</code> needs real-time priority for it: there is a commented line in the systemd unit.</p>
+<p class="read">What the kernel can and cannot do:</p>
+<ul class="plain read">
+<li>One session for each port, only without a VLAN tag. Other wishes: <code>software</code>, or <code>auto</code>.</li>
+<li>It keeps every CFM frame of our level and below that arrives on this port, in all VLANs, and does not forward it. If others use CFM through this bridge, stay with level 0, the default.</li>
+<li>It does not say when a wrong CCM arrives (another MEG ID or MEP ID) as long as the right ones come too. <code>erpsd</code> in mode <code>software</code> does.</li>
+<li>If <code>erpsd</code> dies, the kernel stops to send after 10 s, so the neighbours notice. A new <code>erpsd</code> removes what the dead one has left.</li>
+<li>If another program has a CFM instance on the port, <code>hardware</code> refuses.</li>
+</ul>
+</section>
+
+<section id="what-happens-when">
+<header><h2>What happens when</h2></header>
+<div class="tw"><table>
+<thead><tr><th>Event</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td class="wrap">A port is deleted, or taken out of the bridge</td><td class="wrap">the port has failed, and counts as blocked: it forwards nothing</td></tr>
+<tr><td>It comes back into the bridge</td><td class="wrap"><code>erpsd</code> gives it the right VLANs, then uses it</td></tr>
+<tr><td class="wrap">An interface with the same name is created again</td><td class="wrap">the rings on it start again with the new one</td></tr>
+<tr><td>Both ports move to another bridge</td><td>the same</td></tr>
+<tr><td class="wrap">Somebody switches off <code>vlan_filtering</code></td><td class="wrap">the bridge forwards everything then, also on blocked ports. <code>erpsd</code> cannot stop that; it writes the error <code>there may be a loop</code></td></tr>
+<tr><td class="wrap">A ring cannot start with the new interfaces</td><td class="wrap">it stays enabled, <code>show erps</code> says why, and it is tried again every second</td></tr>
+<tr><td class="wrap">The kernel drops link events under load</td><td class="wrap"><code>erpsd</code> notices, says <code>lost link events</code>, and reads all states again</td></tr>
+<tr><td class="wrap">Sending fails because the port is down or its queue is full</td><td class="wrap">the frame is lost, as on a wire. Not an error</td></tr>
+</tbody></table></div>
 </section>
 
 <section id="limits">
-  <header><h2>Limits</h2></header>
-  <ul class="plain read">
-    <li>Linux software bridges only; switch hardware needs its own platform adapter.</li>
-    <li>Netlink operations are synchronous with a five-second timeout, so a very large FDB flush pauses the event loop for that long at most.</li>
-    <li>FDB flushes are issued per ring port and protected VID; thousands of protected VLANs mean thousands of requests per flush.</li>
-    <li>The dump fallback for older kernels handles up to 8192 matching entries per flush.</li>
-    <li>A transmit on a port that is down or momentarily out of buffers counts as a lost frame, not a platform error. R-APS is deliberately sent on both ports even when one has failed.</li>
-  </ul>
+<header><h2>Limits</h2></header>
+<ul class="plain read">
+<li>Linux bridges only. For a switch chip that the kernel does not drive, see <a href="integration.html">Integration</a>. Bridges with <code>switchdev</code> drivers were not tested.</li>
+<li>To flush, the kernel gets a request for each VLAN and port, many in one message; kernels before 6.0 do not know it, there <code>erpsd</code> lists the addresses and deletes them one by one, at most 8192 at a time.</li>
+<li><code>erpsd</code> waits for answers of the kernel, at most 5 s.</li>
+<li>The normal scheduler gives no guarantee for 50 ms. For products use an ASIC that forwards, and measure.</li>
+</ul>
 </section>
 
-<section id="e2e">
-  <header><h2>End-to-end test</h2></header>
-  <p class="read"><code>make e2e</code> needs no root. It runs <code>tests/linux/ring4.sh</code> in a user, network and mount namespace with sysfs remounted, builds four VLAN-filtering bridges joined by veth pairs into a ring, and starts one <code>erpsd</code> per bridge. It then checks:</p>
-  <ol class="plain read">
-    <li>Idle convergence, with VLAN 10 removed only at the two RPL ends</li>
-    <li>Broadcast traffic crosses the ring without a storm</li>
-    <li>A link failure leads to Protection with the RPL opened</li>
-    <li>Recovery leads, after WTR, back to Idle</li>
-    <li>No platform error on any node, and FDB flushes performed</li>
-    <li>Every daemon exits 0 on SIGTERM, reports nothing under AddressSanitizer, and leaves its ring ports blocked</li>
-  </ol>
+<section id="tests">
+<header><h2>Tests</h2></header>
+<p class="read"><code>make e2e</code> needs no root: each script builds its own network namespaces.</p>
+<div class="tw"><table>
+<thead><tr><th>Script</th><th>Tests</th></tr></thead>
+<tbody>
+<tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/tests/linux/ring4.sh">ring4.sh</a></td><td class="wrap">four <code>erpsd</code> on four bridges: Idle, no storm, failure, recovery, end</td></tr>
+<tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/tests/linux/node.sh">node.sh</a></td><td class="wrap">one <code>erpsd</code> and a neighbour that is played: commands, VLAN tags, lost link events, vanishing interfaces, the sample configuration</td></tr>
+<tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/tests/linux/cc.sh">cc.sh</a></td><td class="wrap">continuity check: the kernel at one end, <code>erpsd</code> at the other; failures in one direction, a killed daemon</td></tr>
+<tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/tests/linux/move.sh">move.sh</a></td><td class="wrap">two rings whose ports move between bridges again and again</td></tr>
+<tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/tests/linux/mixed.sh">mixed.sh</a></td><td class="wrap"><code>erpsd</code> and two kinds of <code>erps-node</code> in one ring, with hosts that send traffic</td></tr>
+<tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/tests/linux/hw.sh">hw.sh</a></td><td class="wrap"><code>erps-hwtest</code> against our own nodes, and against a bridge without ERPS, which must fail</td></tr>
+<tr><td><a href="https://github.com/harshithsunku/liberps/blob/main/tests/linux/selftest.sh">selftest.sh</a></td><td><code>erpsd --self-test</code></td></tr>
+</tbody></table></div>
+<p class="read">They need <code>ip</code>, <code>bridge</code>, Python 3, and a kernel that allows user namespaces without root.</p>
 </section>
 </main>
 <footer class="site">

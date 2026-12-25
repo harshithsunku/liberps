@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Build the liberps documentation site (docs/*.html) from page fragments.
+"""Build the liberps documentation site (docs/*.html).
 
 usage: python3 tools/docsite/build.py [--check]
 
-Each page body lives in tools/docsite/pages/<name>.html. This script wraps it in the shared
-head, top bar and footer and writes docs/<name>.html. The site is plain static HTML with no
-generator at publish time: GitHub Pages serves docs/ as committed. --check exits 1 if the
-committed pages differ from what the fragments would produce, so CI catches stale output.
+Most pages are made from the Markdown files in docs/, so the repository and the site say the same. The home page
+and "Get started" are fragments in tools/docsite/pages/. This script adds the head, top bar and footer and writes
+docs/<name>.html. The site is plain static HTML: GitHub Pages serves docs/ as committed.
+
+It also checks the documents: links between them and to files in the repository must exist, and docs/COMMANDS.md
+must have every command of the table in src/cli/cli.c. --check writes nothing and exits 1 if the committed pages
+are not what the sources would produce, so CI catches stale output.
+
 The ring diagram on the home page is generated here from the ring geometry (to scale).
 """
 import html
@@ -22,32 +26,43 @@ OUT_DIR = os.path.join(ROOT, "docs")
 SITE = "https://harshithsunku.github.io/liberps/"
 REPO = "https://github.com/harshithsunku/liberps"
 
-# (file, nav label, <title>, meta description)
+# (file, nav label, <title>, meta description, Markdown file in docs/ or None for a fragment in pages/)
 PAGES = [
-    ("index", "Home", "liberps — G.8032 ring protection in C",
-     "liberps implements ITU-T G.8032 Ethernet Ring Protection Switching for a single ring as a "
-     "small, deterministic C11 library, with a command layer, a ring simulator and a Linux daemon."),
+    ("index", "Home", "liberps — G.8032 ring protection for any NOS",
+     "liberps implements ITU-T G.8032 Ethernet Ring Protection Switching for a single ring in C: protocol, "
+     "threads, continuity check in software or in the ASIC, and commands, ready for a network operating system.",
+     None),
     ("getting-started", "Get started", "Get started — liberps",
-     "Build liberps, run the tests and the ring simulator, embed the library, and run erpsd on Linux."),
-    ("architecture", "Architecture", "Architecture — liberps",
-     "How liberps is structured: the pure protocol core, the G.8032 control process data flow, "
-     "platforms, and the design decisions behind them."),
-    ("api", "C API", "C API reference — liberps",
-     "Reference for the liberps C API: configuration, platform callbacks, inputs, timers, "
-     "introspection, the instance manager and the R-APS codec."),
+     "Build liberps, run a ring of virtual switches on a Linux PC, and choose the way into your system.", None),
+    ("integration", "Integration", "Connect liberps to your NOS",
+     "From the source to a ring on your switch: build, platform table, run modes, events, commands, tests.",
+     "INTEGRATION.md"),
+    ("offload", "CCM offload", "Continuity check in software or in the ASIC — liberps",
+     "How liberps lets a switch chip send and check CCM: functions, events, rules, and how to map "
+     "them to your SDK.", "OFFLOAD.md"),
+    ("hardware-lab", "Lab", "Simulator and hardware lab — liberps",
+     "Rings of virtual switches on one PC, virtual nodes in a ring with real switches, and a test for a switch "
+     "of any make.", "HARDWARE-LAB.md"),
     ("cli", "Commands", "Command reference — liberps",
-     "The embeddable ERPS command layer: configuration, operator commands, show views in text "
-     "and JSON, running-config, and the erps-sim shell."),
-    ("linux", "Linux", "Linux daemon — liberps",
-     "Deploy erpsd and erpsctl on Linux bridges: dataplane model, configuration, control "
-     "protocol and the end-to-end test."),
+     "All configuration, operator, show, clear and debug commands of liberps, with examples.", "COMMANDS.md"),
+    ("linux", "Linux", "ERPS on Linux bridges — liberps",
+     "erpsd and erpsctl: ring protection on Linux bridges, configuration, continuity check in the kernel, limits.",
+     "LINUX.md"),
+    ("api", "C API", "C API — liberps",
+     "The headers of liberps, the runtime at a glance, the protocol core alone, and the changes since 0.1.",
+     "API.md"),
+    ("architecture", "Design", "Design — liberps",
+     "How liberps is built and why: layers, the runtime with one thread, the control process of G.8032, platforms.",
+     "DESIGN.md"),
     ("conformance", "Conformance", "G.8032 conformance — liberps",
      "Clause-by-clause mapping of G.8032 (03/2020) to the liberps implementation and tests, "
-     "with every interpretation and its reason."),
-    ("quality", "Quality", "Testing and quality — liberps",
-     "How liberps is verified: unit, scenario, chaos, fuzz and Linux end-to-end tests, "
-     "coverage, and independent conformance reviews."),
+     "with every interpretation and its reason.", "CONFORMANCE.md"),
+    ("quality", "Testing", "How liberps is tested",
+     "All checks of liberps, what they prove and what they do not, what they have found, and how to repeat a "
+     "failure.", "TESTING.md"),
 ]
+PAGE_OF = {source: file for file, _, _, _, source in PAGES if source}
+LABEL_OF = {source: label for _, label, _, _, source in PAGES if source}  # "see [OFFLOAD.md](OFFLOAD.md)"
 
 HEAD = """<!DOCTYPE html>
 <html lang="en">
@@ -152,94 +167,224 @@ def ring_svg() -> str:
     return "\n".join(out)
 
 
-# ---- a small Markdown subset, for sections rendered from docs/CONFORMANCE.md ----------------
+# ---- Markdown: the part of it that docs/*.md use -------------------------------------------------
+
+FENCE, TABLE, QUOTE = "```", "|", ">"
+ITEM = re.compile(r"^(\d+\.|-)\s+")
+HEADING = re.compile(r"^(#{1,4})\s+(.*)$")
+LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
+
+
+def plain(text: str) -> str:
+    return LINK.sub(r"\1", text).replace("`", "").replace("**", "")
+
+
+def slug(text: str) -> str:
+    """The anchor that GitHub gives a heading, so that links work in both places."""
+    return re.sub(r"[^\w\- ]", "", plain(text).lower()).strip().replace(" ", "-")
+
+
+def site_link(url: str) -> str:
+    """Where a link in docs/<name>.md leads to on the site: another page, or the file on GitHub."""
+    path, _, anchor = url.partition("#")
+    if not path or "://" in url:
+        return url
+    anchor = "#" + anchor if anchor else ""
+    page = PAGE_OF.get(path)
+    if page:
+        return page + ".html" + anchor
+    target = os.path.normpath(os.path.join("docs", path))
+    kind = "tree" if os.path.isdir(os.path.join(ROOT, target)) else "blob"
+    return f"{REPO}/{kind}/main/{target}{anchor}"
+
 
 def md_inline(text: str) -> str:
+    codes = []
+
+    def keep(m):
+        codes.append(m.group(1))
+        return f"\x00{len(codes) - 1}\x00"
+
+    text = re.sub(r"`([^`]+)`", keep, text)
     text = html.escape(text, quote=False)
-    text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
-    text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
+    text = LINK.sub(lambda m: f'<a href="{site_link(m.group(2))}">{LABEL_OF.get(m.group(1), m.group(1))}</a>', text)
+    text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
     text = re.sub(r"(?<![*\w])\*([^*]+)\*(?![*\w])", r"<em>\1</em>", text)
-    return text
+    return re.sub(r"\x00(\d+)\x00", lambda m: f"<code>{html.escape(codes[int(m.group(1))], quote=False)}</code>", text)
 
 
-def md_section(path: str, heading: str) -> list:
-    """Lines of the '## heading' section of a Markdown file."""
-    with open(path, encoding="utf-8") as f:
-        lines = f.read().splitlines()
-    out, inside = [], False
-    for line in lines:
-        if line.startswith("## "):
-            inside = line[3:].strip() == heading
-            continue
-        if inside:
-            out.append(line)
-    if not out:
-        raise SystemExit(f"section '{heading}' not found in {path}")
-    return out
+def md_code(lang: str, lines: list) -> str:
+    text = html.escape("\n".join(lines), quote=False)
+    if lang in ("c", "cpp"):
+        text = re.sub(r"/\*.*?\*/", r'<span class="c">\g<0></span>', text, flags=re.S)
+    elif lang in ("sh", "bash"):
+        text = re.sub(r"(?m)(^|\s)(# .*)$", r'\1<span class="c">\2</span>', text)
+    return f'<pre class="code">{text}</pre>'
 
 
-def md_table(lines: list) -> str:
-    rows = [l for l in lines if l.startswith("|")]
-    head = [c.strip() for c in rows[0].strip("|").split("|")]
-    out = ['<div class="tw"><table><thead><tr>' + "".join(f"<th>{md_inline(c)}</th>" for c in head) +
-           "</tr></thead><tbody>"]
-    for r in rows[2:]:
-        cells = [c.strip() for c in r.strip("|").split("|")]
-        out.append("<tr>" + "".join(f'<td class="wrap">{md_inline(c)}</td>' for c in cells) + "</tr>")
+def md_table(rows: list) -> str:
+    def cells(row):
+        return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", row.strip())[1:-1]]
+
+    def cell(text):
+        wrap = ' class="wrap"' if len(plain(text)) > 34 else ""
+        return f"<td{wrap}>{md_inline(text)}</td>"
+
+    head, width = cells(rows[0]), len(cells(rows[0]))
+    out = ['<div class="tw"><table>']
+    if any(head):
+        out.append("<thead><tr>" + "".join(f"<th>{md_inline(c)}</th>" for c in head) + "</tr></thead>")
+    out.append("<tbody>")
+    for row in rows[2:]:
+        if len(cells(row)) != width:
+            raise SystemExit(f"table row with {len(cells(row))} instead of {width} cells: {row}")
+        out.append("<tr>" + "".join(cell(c) for c in cells(row)) + "</tr>")
     out.append("</tbody></table></div>")
     return "\n".join(out)
 
 
+def md_item(lines: list) -> str:
+    """What is in a list item. Its first paragraph is text without <p>."""
+    n = next((i for i, l in enumerate(lines) if i and (not l.strip() or starts_block(l))), len(lines))
+    rest = md_blocks(lines[n:])
+    return "<li>" + md_inline(" ".join(l.strip() for l in lines[:n])) + ("\n" + rest if rest else "") + "</li>"
+
+
 def md_list(lines: list) -> str:
-    """Numbered or bulleted items with continuation lines and one level of '- ' sub-bullets."""
-    items = []  # (text, [subitems])
-    ordered = None
+    items = []
     for line in lines:
+        m = ITEM.match(line)
+        if m:
+            indent = m.end()
+            items.append([line[indent:]])
+        else:  # a line that belongs to the item: without its indentation, as far as it has one
+            items[-1].append(line[min(indent, len(line) - len(line.lstrip())):])
+    tag = "ol" if lines[0][0].isdigit() else "ul"
+    return f'<{tag} class="plain read">\n' + "\n".join(md_item(i) for i in items) + f"\n</{tag}>"
+
+
+def starts_block(line: str) -> bool:
+    return bool(line.startswith((FENCE, TABLE, QUOTE)) or ITEM.match(line) or HEADING.match(line))
+
+
+def md_blocks(lines: list) -> str:
+    out, i = [], 0
+    while i < len(lines):
+        line, first = lines[i], i
+        i += 1
         if not line.strip():
             continue
-        m = re.match(r"^(\d+)\.\s+(.*)$", line)
-        b = re.match(r"^-\s+(.*)$", line)
-        sub = re.match(r"^\s+-\s+(.*)$", line)
-        if m or b:
-            ordered = bool(m) if ordered is None else ordered
-            items.append([(m or b).group(m and 2 or 1), []])
-        elif sub and items:
-            items[-1][1].append(sub.group(1))
-        elif items:
-            if items[-1][1]:
-                items[-1][1][-1] += " " + line.strip()
-            else:
-                items[-1][0] += " " + line.strip()
-    tag = "ol" if ordered else "ul"
-    out = [f'<{tag} class="plain read">']
-    for text, subs in items:
-        inner = md_inline(text)
-        if subs:
-            inner += '<ul class="plain">' + "".join(f"<li>{md_inline(s)}</li>" for s in subs) + "</ul>"
-        out.append(f"<li>{inner}</li>")
-    out.append(f"</{tag}>")
+        if line.startswith(FENCE):
+            while lines[i] != FENCE:
+                i += 1
+            out.append(md_code(line[3:], lines[first + 1:i]))
+            i += 1
+        elif HEADING.match(line):
+            level, text = HEADING.match(line).groups()
+            out.append(f'<h{len(level)} id="{slug(text)}">{md_inline(text)}</h{len(level)}>')
+        elif line.startswith((TABLE, QUOTE)):
+            while i < len(lines) and lines[i].startswith(line[0]):
+                i += 1
+            block = lines[first:i]
+            out.append(md_table(block) if line[0] == TABLE else
+                       '<div class="note">' + md_blocks([l[1:].lstrip() for l in block]) + "</div>")
+        elif ITEM.match(line):
+            # until a line that is not indented, unless it continues a paragraph or is the next item
+            while i < len(lines) and (ITEM.match(lines[i]) or lines[i].startswith("  ") or
+                                      (not lines[i].strip() and i + 1 < len(lines) and
+                                       (ITEM.match(lines[i + 1]) or lines[i + 1].startswith("  "))) or
+                                      (lines[i].strip() and lines[i - 1].strip() and not starts_block(lines[i]))):
+                i += 1
+            out.append(md_list(lines[first:i]))
+        else:
+            while i < len(lines) and lines[i].strip() and not starts_block(lines[i]):
+                i += 1
+            out.append(f'<p class="read">{md_inline(" ".join(lines[first:i]))}</p>')
     return "\n".join(out)
 
 
-def conformance_parts() -> dict:
-    path = os.path.join(ROOT, "docs", "CONFORMANCE.md")
-    interp = [l for l in md_section(path, "Interpretations") if re.match(r"^(\d+\.|\s+)", l) or not l.strip()]
-    return {
-        "{{CONF_MATRIX}}": md_table(md_section(path, "Clause matrix")),
-        "{{CONF_INTERP}}": md_list(interp),
-        "{{CONF_LIMITS}}": md_list(md_section(path, "Known limitations")),
-    }
+def readme_program() -> str:
+    """The first C program of README.md, which tests/build/run.sh compiles and runs."""
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+        return md_code("c", re.search(r"(?ms)^```c\n(.*?)\n```$", f.read()).group(1).splitlines())
 
 
-def render(name: str, title: str, desc: str) -> str:
-    with open(os.path.join(PAGES_DIR, name + ".html"), encoding="utf-8") as f:
-        body = f.read()
-    body = body.replace("{{RING_SVG}}", ring_svg())
-    if "{{CONF_" in body:
-        for key, value in conformance_parts().items():
-            body = body.replace(key, value)
+def md_split(path: str) -> list:
+    """[(heading, lines)]: the title with what comes before the first "## ", then the sections."""
+    with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    parts, code = [], False
+    for line in lines:
+        code ^= line.startswith(FENCE)
+        if not code and re.match(r"^##? ", line):
+            parts.append((line.lstrip("#").strip(), []))
+        else:
+            parts[-1][1].append(line)
+    return parts
+
+
+def md_page(path: str, eyebrow: str) -> str:
+    (title, intro), *sections = md_split(path)
+    text = "\n".join(intro).strip().split("\n\n")
+    out = [f'<div class="page-head">\n  <p class="eyebrow">{eyebrow}</p>\n  <h1>{md_inline(title)}</h1>\n'
+           f'  <p class="lead">{md_inline(" ".join(text[0].splitlines()))}</p>\n</div>']
+    toc = ('<nav class="toc" aria-label="On this page">' +
+           "".join(f'<a href="#{slug(h)}">{md_inline(h)}</a>' for h, _ in sections) + "</nav>")
+    rest = md_blocks("\n\n".join(text[1:]).splitlines())
+    out.append(f"<section>\n{toc}\n{rest}\n</section>")
+    for heading, lines in sections:
+        out.append(f'<section id="{slug(heading)}">\n<header><h2>{md_inline(heading)}</h2></header>\n'
+                   f"{md_blocks(lines)}\n</section>")
+    return "\n\n".join(out)
+
+
+# ---- do the documents still fit the source? ---------------------------------------------------------
+
+def anchors(path: str) -> set:
+    with open(path, encoding="utf-8") as f:
+        text = re.sub(r"(?ms)^```.*?^```$", "", f.read())
+    found = [slug(m.group(2)) for m in map(HEADING.match, text.splitlines()) if m]
+    if len(found) != len(set(found)):
+        raise SystemExit(f"{path}: two headings with the same name")
+    return set(found)
+
+
+def check_sources() -> list:
+    wrong = []
+    documents = ["README.md", "docs/spec/NOTES.md"] + ["docs/" + s for _, _, _, _, s in PAGES if s]
+    for doc in documents:
+        with open(os.path.join(ROOT, doc), encoding="utf-8") as f:
+            text = re.sub(r"(?ms)^```.*?^```$", "", f.read())
+        for _, url in LINK.findall(text):
+            path, _, anchor = url.partition("#")
+            target = os.path.join(ROOT, os.path.dirname(doc), path) if path else os.path.join(ROOT, doc)
+            if "://" in url:
+                continue
+            if not os.path.exists(target) or (anchor and anchor not in anchors(target)):
+                wrong.append(f"{doc}: link to {url}")
+    with open(os.path.join(ROOT, "src/cli/cli.c"), encoding="utf-8") as f:
+        source = f.read()
+    with open(os.path.join(ROOT, "docs/COMMANDS.md"), encoding="utf-8") as f:
+        reference = f.read().replace("\\|", "|")
+    table = source[source.index("commands[] = {"):]
+    commands = re.findall(r'\{ "([^"]+)",\s+"', table[:table.index("};")])
+    if len(commands) < 30:
+        raise SystemExit("command table not found in src/cli/cli.c")
+    wrong += [f"docs/COMMANDS.md: '{c}' of src/cli/cli.c is missing" for c in commands if f"`{c}`" not in reference]
+    return wrong
+
+
+# ---- pages --------------------------------------------------------------------------------------------
+
+def render(name: str, title: str, desc: str, source: str) -> str:
+    if source:
+        label = next(p[1] for p in PAGES if p[0] == name)
+        body = md_page("docs/" + source, label)
+    else:
+        with open(os.path.join(PAGES_DIR, name + ".html"), encoding="utf-8") as f:
+            body = f.read().replace("{{RING_SVG}}", ring_svg()).replace("{{README_PROGRAM}}", readme_program())
     nav = []
-    for file, label, _, _ in PAGES:
+    for file, label, _, _, _ in PAGES:
         if file == "index":
             continue
         cur = ' aria-current="page"' if file == name else ""
@@ -251,7 +396,12 @@ def render(name: str, title: str, desc: str) -> str:
 
 def main() -> int:
     check = "--check" in sys.argv[1:]
-    outputs = {os.path.join(OUT_DIR, f + ".html"): render(f, t, d) for f, _, t, d in PAGES}
+    wrong = check_sources()
+    for w in wrong:
+        print("wrong: " + w)
+    if wrong:
+        return 1
+    outputs = {os.path.join(OUT_DIR, f + ".html"): render(f, t, d, s) for f, _, t, d, s in PAGES}
     outputs[os.path.join(OUT_DIR, "assets", "favicon.svg")] = FAVICON
     outputs[os.path.join(OUT_DIR, ".nojekyll")] = ""
     stale = []

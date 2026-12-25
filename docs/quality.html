@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Testing and quality — liberps</title>
-<meta name="description" content="How liberps is verified: unit, scenario, chaos, fuzz and Linux end-to-end tests, coverage, and independent conformance reviews.">
-<meta property="og:title" content="Testing and quality — liberps">
-<meta property="og:description" content="How liberps is verified: unit, scenario, chaos, fuzz and Linux end-to-end tests, coverage, and independent conformance reviews.">
+<title>How liberps is tested</title>
+<meta name="description" content="All checks of liberps, what they prove and what they do not, what they have found, and how to repeat a failure.">
+<meta property="og:title" content="How liberps is tested">
+<meta property="og:description" content="All checks of liberps, what they prove and what they do not, what they have found, and how to repeat a failure.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://harshithsunku.github.io/liberps/quality.html">
 <meta name="theme-color" content="#0f161d">
@@ -23,12 +23,15 @@
     <a class="brand" href="./"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="44 13" transform="rotate(-62 13 13)" style="color:var(--link)"/><path d="M8.6 4.6 L11.4 6.9" stroke="var(--block)" stroke-width="3" stroke-linecap="round"/></svg><span>liberps</span></a>
     <nav class="nav" aria-label="Documentation">
       <a href="getting-started.html">Get started</a>
-      <a href="architecture.html">Architecture</a>
-      <a href="api.html">C API</a>
+      <a href="integration.html">Integration</a>
+      <a href="offload.html">CCM offload</a>
+      <a href="hardware-lab.html">Lab</a>
       <a href="cli.html">Commands</a>
       <a href="linux.html">Linux</a>
+      <a href="api.html">C API</a>
+      <a href="architecture.html">Design</a>
       <a href="conformance.html">Conformance</a>
-      <a href="quality.html" aria-current="page">Quality</a>
+      <a href="quality.html" aria-current="page">Testing</a>
     </nav>
     <div class="bar-right">
       <a class="gh" href="https://github.com/harshithsunku/liberps">GitHub</a>
@@ -40,58 +43,110 @@
 </header>
 <main class="frame">
 <div class="page-head">
-  <p class="eyebrow">Quality</p>
-  <h1>How liberps is verified</h1>
-  <p class="lead">Six kinds of evidence, each aimed at a different way an implementation of a ring protocol goes wrong: a row transcribed incorrectly, a scenario the spec describes, a race nobody thought of, malformed input, the real kernel, and a reader with fresh eyes.</p>
+  <p class="eyebrow">Testing</p>
+  <h1>How liberps is tested</h1>
+  <p class="lead">A ring protocol can go wrong in many ways: a row of the state table copied wrong, a race that nobody thought of, a switch chip that refuses a command, a malformed frame, a CPU with another byte order. Each check below looks for a different kind.</p>
 </div>
 
+<section>
+<nav class="toc" aria-label="On this page"><a href="#checks">Checks</a><a href="#random-rings">Random rings</a><a href="#one-ring-three-kinds-of-continuity-check">One ring, three kinds of continuity check</a><a href="#independent-reviews">Independent reviews</a><a href="#what-is-not-proved">What is not proved</a><a href="#reproduce-a-failure">Reproduce a failure</a><a href="#where-the-tests-are">Where the tests are</a></nav>
+<p class="read">Every check is one <code>make</code> target and needs no root. The CI of the project runs all of them for each push.</p>
+</section>
+
 <section id="checks">
-  <header><h2>Checks</h2></header>
-  <div class="tw">
-    <table>
-      <thead><tr><th>Check</th><th>What it covers</th><th>Result</th><th>Run it</th></tr></thead>
-      <tbody>
-        <tr><td>Unit tests</td><td>Every Table 10-2 row and both branches of each conditional row, against an independently re-derived row map; priority logic, timers, transmission, flush logic, validity check, FOP, manager, command layer, review regressions</td><td class="num"><span class="pill ok">86 pass</span></td><td><code>make test</code></td></tr>
-        <tr><td>Scenario tests</td><td>Written from the Recommendation by a separate author: Appendix III scenarios A–D, manual and forced switch rules, compatible-version 1, two-node ring, node failures, the guard-timer race of Appendix IV, one hour of stability, hold-off, cold start</td><td class="num"><span class="pill ok">24 pass</span></td><td><code>make test</code></td></tr>
-        <tr><td>Chaos property test</td><td>Rings of 2–16 nodes with random roles, timers, delay, jitter and loss, driven by random link failures (both directions or one), node failures and commands. Asserts no forwarding loop at any instant, convergence to Idle with only the RPL blocked, and no platform errors</td><td class="num"><span class="pill ok">300,000 seeds</span></td><td><code>ERPS_CHAOS_SEEDS=300000</code></td></tr>
-        <tr><td>Compiler and sanitizer matrix</td><td>gcc and clang, each plain and with AddressSanitizer and UndefinedBehaviorSanitizer, with <code>-Wall -Wextra -Wpedantic -Wconversion -Werror</code></td><td class="num"><span class="pill ok">all green</span></td><td><code>make check</code></td></tr>
-        <tr><td>Line coverage</td><td>Protocol core and command layer</td><td class="num"><span class="pill ok">95.4 % / 91.2 %</span></td><td><code>make cov</code></td></tr>
-        <tr><td>Fuzzing</td><td>PDU decoder; the instance receive path with fuzz-chosen configuration, frames, time, commands and injected platform failures, checking invariants after every step; simulator event sequences with the loop check; the command layer</td><td class="num"><span class="pill ok">~403 M runs</span></td><td><code>make fuzz</code></td></tr>
-        <tr><td>Linux end-to-end</td><td>Four <code>erpsd</code> on four kernel bridges in a ring: convergence, no storm, failure, reversion, clean shutdown; also under AddressSanitizer</td><td class="num"><span class="pill ok">pass</span></td><td><code>make e2e</code></td></tr>
-      </tbody>
-    </table>
-  </div>
-  <p class="read muted">CI runs the compiler matrix, a 20,000-seed chaos run, the simulator demo, the coverage gate and short fuzzing on every push.</p>
+<header><h2>Checks</h2></header>
+<div class="tw"><table>
+<thead><tr><th>Command</th><th>What it proves</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td><code>make test</code></td><td class="wrap">More than 260 unit tests and 25 scenarios: every row of Table 10-2 with both branches, timers, priorities, flush logic, runtime, continuity check, commands. Then 300 random rings</td><td>pass</td></tr>
+<tr><td><code>make check</code></td><td class="wrap">The same with gcc and clang, plain and with AddressSanitizer and UndefinedBehaviorSanitizer; the threads of the runtime under ThreadSanitizer</td><td>pass</td></tr>
+<tr><td><code>make check-cxx</code></td><td class="wrap">The library compiled as C++17 with g++ and clang++, same tests</td><td>pass</td></tr>
+<tr><td><code>make check-cross</code></td><td class="wrap">The same tests on PowerPC (32-bit) and s390x (64-bit), both <strong>big endian</strong>, and on 32-bit and 64-bit ARM, under QEMU in Docker</td><td>pass</td></tr>
+<tr><td><code>make cov</code></td><td class="wrap">Line coverage: core 96 %, continuity check 99 %, runtime 97 %, commands 98 %. Below 95 % (core, continuity check) or 90 % (the others) it fails</td><td>pass</td></tr>
+<tr><td><code>make lint</code></td><td class="wrap">gcc <code>-fanalyzer</code>, clang-tidy (cert, bugprone and others), cppcheck, shellcheck. Any finding fails</td><td>no findings</td></tr>
+<tr><td><code>make fuzz</code></td><td class="wrap">Six libFuzzer targets with sanitizers: both frame decoders, the receive path with failing hardware, the runtime, the commands, the simulator. Each step is checked for loops and broken invariants</td><td>no crash</td></tr>
+<tr><td><code>make e2e</code></td><td class="wrap"><code>erpsd</code> on real Linux bridges in network namespaces: a ring of four; continuity check against the Linux kernel; lost link events; ports that move to another bridge; a mixed ring of <code>erpsd</code> and <code>erps-node</code> with IP traffic; <code>erps-hwtest</code>; <code>--self-test</code></td><td>pass</td></tr>
+<tr><td><code>make lab-check</code></td><td class="wrap">Rings of up to 16 processes on one computer: cut links, kill nodes, lose CCM in one direction, forced switch. Numbered frames measure how long traffic is interrupted, and find any loop</td><td>pass</td></tr>
+<tr><td><code>make check-examples</code></td><td class="wrap">Every program in <a href="https://github.com/harshithsunku/liberps/tree/main/examples">examples/</a> breaks cables in a ring and checks the result</td><td>pass</td></tr>
+<tr><td><code>make check-onefile</code></td><td class="wrap">The library as one file <code>liberps.c</code>, same tests</td><td>pass</td></tr>
+<tr><td><code>make check-use</code></td><td class="wrap">A small program outside of this repository uses the library as one file, with CMake (subdirectory and installed), with pkg-config, as C++, and with a porting header of its own</td><td>pass</td></tr>
+<tr><td><code>make bench</code></td><td class="wrap">Prints the cost of the receive, poll and switching paths and the size of the structures</td><td>–</td></tr>
+</tbody></table></div>
+<p class="read">It also runs CodeQL, and more random rings.</p>
 </section>
 
-<section id="findings">
-  <header><h2>What the reviews and tests found</h2></header>
-  <p class="read">Two independent AI reviewers from different model families read the code against the Recommendation. Both confirmed the Table 10-2 transcription. Their findings, and those of the chaos test and the kernel run, are listed with their outcome; each fix has a regression test.</p>
-  <div class="tw">
-    <table>
-      <thead><tr><th>Source</th><th>Finding</th><th>Outcome</th></tr></thead>
-      <tbody>
-        <tr><td>Review 1</td><td>A port block that failed in hardware could still be advertised, letting a peer unblock and close a loop</td><td><span class="pill ok">fixed</span> new R-APS information waits for confirmed blocks</td></tr>
-        <tr><td>Review 1</td><td>Destroying an instance from inside a callback; a non-revertive switch leaving WTR armed; lost flushes; deadline wrap near the clock limit; Stop Tx leaving an event burst; out-of-spec Tx rates; software forwarding tied to local validity; restart keeping receive state</td><td><span class="pill ok">fixed</span></td></tr>
-        <tr><td>Review 1</td><td>FOP-TO off by default, lenient TLV offset on receive, version 0 in compatible-version 1</td><td><span class="pill doc">documented</span> deliberate choices</td></tr>
-        <tr><td>Chaos test</td><td>A Clear at the RPL owner while another node held a forced switch left the owner Pending with no timer, and the ring never reverted</td><td><span class="pill ok">fixed</span> Clear is not applicable at an owner in C or D</td></tr>
-        <tr><td>Kernel run</td><td>Bridge VLAN filtering was read from sysfs, which reflects the wrong network namespace</td><td><span class="pill ok">fixed</span> read over rtnetlink</td></tr>
-        <tr><td>Own review</td><td>A packet socket could queue frames from other interfaces before its bind; a send on a downed port counted as a platform fault</td><td><span class="pill ok">fixed</span></td></tr>
-        <tr><td>Review 2</td><td>Long VLAN lists were truncated in running-config; <code>erps_set_timers</code> lacked the re-entrancy guard</td><td><span class="pill ok">fixed</span></td></tr>
-        <tr><td>Review 2</td><td>Proposed restricting row 71 to non-RPL nodes</td><td><span class="pill no">kept literal</span> the change leaves two blocks and splits the ring</td></tr>
-      </tbody>
-    </table>
-  </div>
+<section id="random-rings">
+<header><h2>Random rings</h2></header>
+<p class="read">The most useful test is <code>tests/chaos/test_chaos.c</code>. It makes a ring of 2 to 16 nodes with random roles, timers, delays and frame loss. Then links and nodes fail and come back, operators type commands, and the switch hardware refuses to block or unblock ports. Two things must always hold:</p>
+<ul class="plain read">
+<li><strong>No loop, at any moment.</strong> This is checked on the state of the simulated hardware, not on what the library believes.</li>
+<li><strong>When the faults are over, the ring becomes Idle,</strong> and only the ring protection link is blocked. (Rings that lose more than 10 % of all frames for ever are only checked for loops: there it is a matter of luck how long that takes.)</li>
+</ul>
+<p class="read"><code>make test</code> runs 300 rings. More of them:</p>
+<pre class="code">ERPS_CHAOS_SEEDS=300000 build/cc/test-chaos</pre>
 </section>
 
-<section id="reproduce">
-  <header><h2>Reproduce a failure</h2></header>
-  <ul class="plain read">
-    <li>A chaos failure prints its seed and the command that replays it with the full event script and simulator log: <code>ERPS_CHAOS_SEED0=&lt;seed&gt; ERPS_CHAOS_SEEDS=1 ERPS_CHAOS_VERBOSE=1 build/gcc/test-chaos</code>.</li>
-    <li>Scenario tests log every simulator event with <code>ERPS_TEST_LOG=4</code> and write a capture with <code>ERPS_TEST_PCAP=file.pcap</code>.</li>
-    <li>Fuzzer crashes are saved as <code>fuzz-corpus/&lt;target&gt;-crash-*</code>; run the target binary on that file to replay it.</li>
-    <li>On a live system, <code>show erps ring &lt;name&gt; history</code> lists the last 128 Table 10-2 rows executed, and <code>debug erps level debug</code> logs each one as it runs.</li>
-  </ul>
+<section id="one-ring-three-kinds-of-continuity-check">
+<header><h2>One ring, three kinds of continuity check</h2></header>
+<p class="read"><code>tests/unit/test_cc_ring.c</code> plays the same story of failures in a ring of four switches: with CCM in the library, with CCM in a simulated switch chip, and with a mix of both. All three rings must do the same things at the same times. The simulated chip has CCM code of its own, written from the standard, so both also check each other's frames. The Linux kernel is a third, foreign implementation (<code>tests/linux/cc.sh</code>).</p>
+</section>
+
+<section id="independent-reviews">
+<header><h2>Independent reviews</h2></header>
+<p class="read">Two independent AI reviewers from different model families read the code against the Recommendation, without seeing each other's results. Everything they found was checked by hand and fixed with a regression test, or answered with a reason. For version 0.2, each new part was reviewed by one that had not written it.</p>
+<p class="read">What the reviews and tests found, by importance:</p>
+<div class="tw"><table>
+<thead><tr><th>Found by</th><th>Problem</th><th>Now</th></tr></thead>
+<tbody>
+<tr><td>Own review</td><td class="wrap">The hardware refused to block a port, and the other port was opened nevertheless: a loop until the next try</td><td class="wrap">A port opens only after the platform has confirmed every block</td></tr>
+<tr><td>Review of 0.1</td><td class="wrap">The same fault seen from outside: a port that was not blocked could be reported to the neighbours, and one of them opened its port</td><td class="wrap">New R-APS information waits for the blocks as well</td></tr>
+<tr><td>Own review</td><td class="wrap">The kernel dropped link events under load, and a failed link stayed "up" for ever</td><td>All link states are read again</td></tr>
+<tr><td>Random rings</td><td class="wrap">Clear at the owner, while another node had a forced switch, left the ring in Pending for ever</td><td>Clear is refused there</td></tr>
+<tr><td>Random rings</td><td class="wrap">Two manual switches at the same moment cancelled each other, and a ring that does not revert stayed in Pending for ever</td><td class="wrap">Clear at the owner is accepted there</td></tr>
+<tr><td>Rings of processes</td><td class="wrap">Several failures at once: each node with a blocked port kept the owner's message for itself, so the ring needed 5 s for each of them</td><td class="wrap">A message that opens a port is forwarded through it</td></tr>
+<tr><td>Benchmark</td><td class="wrap">A flood of frames on one port could push the CCM of another port out of the queue: a false failure</td><td class="wrap">CCM are looked at where they arrive, and need no queue</td></tr>
+<tr><td>Review of 0.2</td><td class="wrap">A thread was still inside the library while another one destroyed the runtime</td><td>Destroying waits for all of them</td></tr>
+<tr><td>Review of 0.2</td><td class="wrap">An event of the switch chip that arrived while the library was asking for the state was overwritten by the older answer</td><td>The event wins</td></tr>
+<tr><td>Review of 0.2</td><td class="wrap">Linux: a protected VLAN that somebody added to a blocked port, or a port moved to another bridge, opened a way around the block</td><td class="wrap"><code>erpsd</code> watches both, and blocks again</td></tr>
+<tr><td>Own review</td><td class="wrap">SIGTERM killed a process that had threads before <code>erps_main()</code>, and the ports stayed as they were</td><td>The stop is always a clean one</td></tr>
+<tr><td>Test under load</td><td class="wrap">Two rings on the same ports: after a port had moved, one of them watched the old bridge</td><td>Both are checked again</td></tr>
+<tr><td>Test under load</td><td class="wrap">Continuity check in hardware: a healthy ring reported a failure for one second at its start if the platform functions were slow or the CCM interval was 1 s</td><td class="wrap">The start-up wait begins when the session exists, and an answer from before its end is asked for again</td></tr>
+<tr><td>Review of 0.1</td><td class="wrap">Proposal: row 71 only for nodes without a role at the ring protection link</td><td class="wrap">Not changed: it leaves two blocks and splits the ring (<a href="conformance.html#interpretations">interpretation 13</a>)</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="what-is-not-proved">
+<header><h2>What is not proved</h2></header>
+<p class="read">These checks can show that no known fault is left, not that there is none. <strong>No switch chip was at hand:</strong> the behaviour of your chip, and a switching time below 50 ms on it, must be measured on the device. Three tools help:</p>
+<ul class="plain read">
+<li><code>erps_rt_self_test()</code>, or your daemon with <code>--self-test</code>, tests the platform functions with one cable between the two ring ports (<a href="integration.html#5-test-it-with-one-cable">Integration</a>).</li>
+<li><code>tests/hw/erps-hwtest</code> tests a switch from outside, with a Linux computer as the rest of the ring (<a href="hardware-lab.html">Lab</a>).</li>
+<li><code>erps-node</code> is a complete second node for a ring with real switches.</li>
+</ul>
+</section>
+
+<section id="reproduce-a-failure">
+<header><h2>Reproduce a failure</h2></header>
+<ul class="plain read">
+<li><strong>Random rings:</strong> a failure prints its seed. <code>ERPS_CHAOS_SEED0=&lt;seed&gt; ERPS_CHAOS_SEEDS=1 ERPS_CHAOS_VERBOSE=1 build/cc/test-chaos</code> plays it again with all events.</li>
+<li><strong>One test:</strong> <code>build/cc/test-unit &lt;part of the name&gt;</code>, <code>-v</code> for more. For <code>test-scenario</code>, <code>ERPS_TEST_LOG=4</code> shows all messages and <code>ERPS_TEST_PCAP=file.pcap</code> writes the frames.</li>
+<li><strong>Fuzzing:</strong> the input of a crash is saved as <code>build/fuzz/crash-*</code>. Start the target with that file: <code>build/fuzz/fuzz_rx &lt;file&gt;</code>.</li>
+<li><strong>On a device:</strong> <code>show erps tech-support</code> prints everything at once. <code>show erps ring &lt;name&gt; history</code> has the last 128 rows of Table 10-2 that were executed, with the reason and the time of each.</li>
+</ul>
+</section>
+
+<section id="where-the-tests-are">
+<header><h2>Where the tests are</h2></header>
+<div class="tw"><table>
+<thead><tr><th>Directory</th><th>Content</th></tr></thead>
+<tbody>
+<tr><td><code>tests/unit/</code></td><td class="wrap"><code>test_fsm</code>, <code>test_core</code>, <code>test_pdu</code>, <code>test_mgr</code>, <code>test_audit</code>, <code>test_robust</code>, <code>test_log</code>: the core. <code>test_cc</code>, <code>test_cc_ring</code>, <code>test_rt_cc</code>: continuity check. <code>test_rt</code>, <code>test_rt_thread</code>, <code>test_rt_contract</code>, <code>test_selftest</code>: runtime. <code>test_cli</code>: commands. <code>test_linux</code>, <code>test_lnx_vlans</code>: Linux</td></tr>
+<tr><td><code>tests/scenario/</code></td><td class="wrap">Written from the Recommendation: Appendix III, operator commands, failures of nodes, races</td></tr>
+<tr><td><code>tests/chaos/</code>, <code>tests/fuzz/</code></td><td>Random rings; libFuzzer targets</td></tr>
+<tr><td><code>tests/port/</code></td><td class="wrap">An operating system layer of its own, in which every allocation and every object can fail</td></tr>
+<tr><td class="wrap"><code>tests/linux/</code>, <code>tests/lab/</code>, <code>tests/hw/</code></td><td class="wrap">Real processes: <code>make e2e</code>, <code>make lab-check</code>, and the test of a real switch</td></tr>
+<tr><td class="wrap"><code>tests/build/</code>, <code>tests/examples/</code>, <code>tests/lint/</code>, <code>tests/bench/</code></td><td>The other targets above</td></tr>
+</tbody></table></div>
 </section>
 </main>
 <footer class="site">
