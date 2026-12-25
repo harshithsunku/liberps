@@ -6,6 +6,8 @@
 #include <linux/filter.h>
 #include <linux/if_ether.h>
 #include <linux/if_packet.h>
+#include <linux/pkt_sched.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -20,6 +22,21 @@ static struct sock_filter raps_filter[] = {
     BPF_STMT(BPF_RET | BPF_K, 0xffffffffu),
     BPF_STMT(BPF_RET | BPF_K, 0)
 };
+
+/* The same, or type 0x8902 with OpCode 1: CCM. The kernel has taken out the VLAN tag before. */
+static struct sock_filter raps_ccm_filter[] = {
+    BPF_STMT(BPF_LD | BPF_H | BPF_ABS, 12), BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0x8902u, 0, 2),
+    BPF_STMT(BPF_LD | BPF_B | BPF_ABS, 15), BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 1, 4, 0),
+    BPF_STMT(BPF_LD | BPF_W | BPF_ABS, 0),  BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0x0119a700u, 0, 3),
+    BPF_STMT(BPF_LD | BPF_B | BPF_ABS, 4),  BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 1),
+    BPF_STMT(BPF_RET | BPF_K, 0xffffffffu), BPF_STMT(BPF_RET | BPF_K, 0)
+};
+
+static int use_filter(int fd, struct sock_filter *filter, size_t instructions)
+{
+    struct sock_fprog prog = { .len = (unsigned short)instructions, .filter = filter };
+    return setsockopt(fd, SOL_SOCKET, SO_ATTACH_FILTER, &prog, sizeof prog);
+}
 
 lnx_port_t *lnx_port_find(const lnx_t *l, int ifindex)
 {
@@ -62,10 +79,11 @@ int lnx_port_ref(lnx_t *l, int ifindex, int bridge)
     if (setsockopt(p->fd, SOL_PACKET, PACKET_IGNORE_OUTGOING, &one, sizeof one) < 0 &&
         errno != ENOPROTOOPT && errno != EINVAL)
         goto fail;
-    struct sock_fprog prog = { .len = (unsigned short)(sizeof raps_filter / sizeof raps_filter[0]),
-                               .filter = raps_filter };
-    if (setsockopt(p->fd, SOL_SOCKET, SO_ATTACH_FILTER, &prog, sizeof prog) < 0)
+    if (use_filter(p->fd, raps_filter, sizeof raps_filter / sizeof raps_filter[0]) < 0)
         goto fail;
+    /* Before other traffic, if the queue of the interface knows priorities. It works without, too. */
+    int control = TC_PRIO_CONTROL;
+    (void)setsockopt(p->fd, SOL_SOCKET, SO_PRIORITY, &control, sizeof control);
     struct sockaddr_ll addr;
     memset(&addr, 0, sizeof addr);
     addr.sll_family = AF_PACKET;
@@ -105,6 +123,35 @@ void lnx_port_unref(lnx_t *l, int ifindex)
     free(p);
 }
 
+int lnx_port_receive_ccm(lnx_t *l, int ifindex)
+{
+    lnx_port_t *p = lnx_port_find(l, ifindex);
+    if (!p)
+        return -ENODEV;
+    if (!p->ccm && use_filter(p->fd, raps_ccm_filter, sizeof raps_ccm_filter / sizeof raps_ccm_filter[0]) < 0)
+        return -errno;
+    p->ccm = true;
+    return 0;
+}
+
+bool lnx_port_keeps_ccm(lnx_t *l, int ifindex, const char *name, uint16_t vid, char *err, size_t errlen)
+{
+    lnx_link_info_t now;
+    int rc = lnx_nl_port_vlans(l, ifindex, &now);
+    if (rc < 0) {
+        snprintf(err, errlen, "VLANs of %s: %s", name, strerror(-rc));
+        return false;
+    }
+    unsigned found = vid ? (erps_vlans_has(&now.vlans, vid) ? vid : 0u) : now.pvid;
+    if (!found)
+        return true;
+    snprintf(err, errlen,
+             "the bridge would forward the CCM that arrive on %s, since the port is in VLAN %u%s: "
+             "bridge vlan del dev %s vid %u",
+             name, found, vid ? "" : " (PVID)", name, found);
+    return false;
+}
+
 int lnx_port_tx(lnx_t *l, int ifindex, const uint8_t *frame, size_t len)
 {
     const lnx_port_t *p = lnx_port_find(l, ifindex);
@@ -113,7 +160,7 @@ int lnx_port_tx(lnx_t *l, int ifindex, const uint8_t *frame, size_t len)
     struct sockaddr_ll addr;
     memset(&addr, 0, sizeof addr);
     addr.sll_family = AF_PACKET;
-    addr.sll_protocol = htons(ETH_P_8021Q);
+    memcpy(&addr.sll_protocol, frame + 12, 2); /* both in network byte order */
     addr.sll_ifindex = p->ifindex;
     addr.sll_halen = ETH_ALEN;
     memcpy(addr.sll_addr, frame, ETH_ALEN);

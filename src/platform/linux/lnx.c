@@ -109,7 +109,7 @@ static int set_port_state(void *ctx, const erps_ring_t *ring, uint32_t port, uns
     }
     if (rc < 0)
         lnx_log(l, ERPS_LOG_ERR, "VLAN membership of ifindex %u: %s", port, strerror(-rc));
-    return rc < 0 ? rc : 0;
+    return rc;
 }
 
 static int flush_fdb(void *ctx, const erps_ring_t *ring)
@@ -121,6 +121,31 @@ static int flush_fdb(void *ctx, const erps_ring_t *ring)
 }
 
 /* ---- rings ---------------------------------------------------------------------------------------- */
+
+/* The bridge forwards CCM like other multicast frames, and the neighbours would find wrong ones. */
+static bool software_ccm(lnx_t *l, const erps_ring_config_t *c, int p, char *err, size_t errlen)
+{
+    const erps_port_cfg_t *port = &c->cfg.port[p];
+    int rc = lnx_port_receive_ccm(l, (int)port->handle);
+    if (rc < 0)
+        snprintf(err, errlen, "packet filter on %s: %s", port->name, strerror(-rc));
+    return rc == 0 && lnx_port_keeps_ccm(l, (int)port->handle, port->name, c->cc.port[p].vid, err, errlen);
+}
+
+static int cc_create(void *ctx, const erps_cc_session_t *s)
+{
+    lnx_t *l = ctx;
+    char why[160];
+    int rc = lnx_cfm_create(l, s);
+    if (rc == 0)
+        return 0;
+    /* In mode auto the library does it now. Too late to refuse the ring. */
+    for (const lnx_ring_t *r = l->rings; r; r = r->next)
+        if (strcmp(r->ring->config->cfg.name, s->ring) == 0 && r->ring->config->cc.mode == ERPS_CC_AUTO &&
+            !software_ccm(l, r->ring->config, (int)s->ring_port, why, sizeof why))
+            lnx_log(l, ERPS_LOG_WARN, "%s: CCM: %s", s->ring, why);
+    return rc;
+}
 
 static int ring_up(void *ctx, erps_ring_t *ring, char *err, size_t errlen)
 {
@@ -150,15 +175,21 @@ static int ring_up(void *ctx, erps_ring_t *ring, char *err, size_t errlen)
         snprintf(err, errlen, "out of memory");
         return -1;
     }
-    for (int p = 0; p < 2; p++) {
-        rc = lnx_port_ref(l, (int)port[p].handle, master[0]);
-        if (rc < 0) {
-            snprintf(err, errlen, "packet socket on %s: %s", port[p].name, strerror(-rc));
-            if (p == 1)
-                lnx_port_unref(l, (int)port[0].handle);
-            free(r);
-            return -1;
-        }
+    bool ok = true;
+    int open = 0;
+    for (; open < 2 && ok; open += ok) {
+        rc = lnx_port_ref(l, (int)port[open].handle, master[0]);
+        ok = rc == 0;
+        if (!ok)
+            snprintf(err, errlen, "packet socket on %s: %s", port[open].name, strerror(-rc));
+    }
+    for (int p = 0; p < 2 && ok && ring->config->cc.mode == ERPS_CC_SOFTWARE; p++)
+        ok = software_ccm(l, ring->config, p, err, errlen);
+    if (!ok) {
+        while (open > 0)
+            lnx_port_unref(l, (int)port[--open].handle);
+        free(r);
+        return -1;
     }
     r->ring = ring;
     r->bridge = master[0];
@@ -217,6 +248,10 @@ const erps_platform_t lnx_platform = {
     .ring_down = ring_down,
     .port_lookup = port_lookup,
     .port_link = port_link,
+    .cc_create = cc_create,
+    .cc_delete = lnx_cfm_delete,
+    .cc_set_rdi = lnx_cfm_set_rdi,
+    .cc_get = lnx_cfm_get,
     .system_mac = system_mac,
     .open = open_platform,
     .close = close_platform,

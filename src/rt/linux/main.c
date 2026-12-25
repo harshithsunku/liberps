@@ -8,8 +8,11 @@
 #if ERPS_PORT_LINUX_LOOP
 #include <errno.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <sys/signalfd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #define MAX_CONFIG (16u * 1024u * 1024u)
@@ -111,6 +114,29 @@ static void log_line(void *ctx, const erps_log_record_t *rec)
             erps_cat_str(rec->category), rec->ring, rec->text);
 }
 
+/* For systemd (Type=notify), or whoever else has started us: the rings of the configuration file run, and the
+ * control socket is open. See sd_notify(3). */
+static void report_ready(void)
+{
+    static const char text[] = "READY=1";
+    const char *path = getenv("NOTIFY_SOCKET");
+    struct sockaddr_un to;
+    size_t len = path ? strlen(path) : 0u;
+    if (len < 2u || len >= sizeof to.sun_path || (path[0] != '/' && path[0] != '@'))
+        return;
+    memset(&to, 0, sizeof to);
+    to.sun_family = AF_UNIX;
+    memcpy(to.sun_path, path, len);
+    if (path[0] == '@')
+        to.sun_path[0] = '\0'; /* an abstract name */
+    int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (fd < 0)
+        return;
+    (void)sendto(fd, text, sizeof text - 1u, MSG_NOSIGNAL | MSG_DONTWAIT, (const struct sockaddr *)&to,
+                 (socklen_t)(offsetof(struct sockaddr_un, sun_path) + len));
+    (void)close(fd);
+}
+
 static int serve(const struct options *o, const erps_platform_t *platform, void *ctx, int signals)
 {
     erps_rt_opts_t opts;
@@ -130,8 +156,10 @@ static int serve(const struct options *o, const erps_platform_t *platform, void 
     bool ok = erps_rt_exec(rt, level, to_stderr, NULL) == ERPS_OK &&
               erps_rt_fd_add(rt, signals, ERPS_FD_READ, on_signal, rt) == ERPS_OK &&
               erps_rt_listen(rt, o->socket) == ERPS_OK && (!o->config || load_config(rt, o));
-    if (ok)
+    if (ok) {
+        report_ready();
         ok = erps_rt_run(rt) == ERPS_OK;
+    }
     (void)erps_rt_fd_del(rt, signals);
     rc = erps_rt_destroy(rt);
     if (rc != ERPS_OK)

@@ -118,7 +118,7 @@ static const erps_rt_cmd_t commands[] = {
       "our ID on this link and the ID of the other end" },
     { "erps ring <name> continuity-check [port <0|1>] interval 3.33ms|10ms|100ms|1s|10s|1min|10min",
       "the same at both ends (default 10ms); a loss is found after 3.5 intervals" },
-    { "erps ring <name> continuity-check [port <0|1>] level <0-7> | vlan <1-4094>|untagged | priority <0-7>",
+    { "erps ring <name> continuity-check [port <0|1>] level <0-7> | vlan <1-4094|untagged> | priority <0-7>",
       "MEG level and tag of the CCM (default 0, untagged, 7)" },
     { "erps ring <name> enable|disable", "start / stop the ring" },
     { "erps ring <name> restart", "stop and start it, to program the switch again" },

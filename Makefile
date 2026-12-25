@@ -187,10 +187,12 @@ test: all tests check-names
 	@set -e; for t in $(TESTS); do echo "== $$t"; $(RUN) $$t $(TEST_ARGS); done
 
 # ---- Linux end-to-end (no root: user + network + mount namespace) ----------------------------
-.PHONY: e2e
-e2e: all
-	ERPSD=$(CURDIR)/$(BUILD)/erpsd ERPSCTL=$(CURDIR)/$(BUILD)/erpsctl bash tests/linux/ring4.sh
-	ERPSD=$(CURDIR)/$(BUILD)/erpsd ERPSCTL=$(CURDIR)/$(BUILD)/erpsctl bash tests/linux/node.sh
+# "make -j e2e" runs them side by side: each has namespaces of its own
+E2E_JOBS := $(patsubst tests/linux/%.sh,e2e-%,$(wildcard tests/linux/*.sh))
+.PHONY: e2e $(E2E_JOBS)
+e2e: $(E2E_JOBS)
+$(E2E_JOBS): e2e-%: all
+	ERPSD=$(CURDIR)/$(BUILD)/erpsd ERPSCTL=$(CURDIR)/$(BUILD)/erpsctl bash tests/linux/$*.sh
 
 # ---- CI gate ----------------------------------------------------------------------------------
 CHECK_CCS  ?= gcc clang
@@ -279,13 +281,26 @@ $(addprefix run-,$(FUZZ_NAMES)): run-%: $(FUZZ_BUILD)/%
 fuzz: $(addprefix run-,$(FUZZ_NAMES))
 
 # ---- install ----------------------------------------------------------------------------------
-install: lib $(SIMLIB)
+VERSION = $(shell sed -n 's/^\#define ERPS_VERSION_M[A-Z]* *//p; s/^\#define ERPS_VERSION_PATCH *//p' \
+            include/erps/erps.h | paste -sd.)
+# On Linux also the daemon with its systemd unit and a sample configuration
+install: lib $(SIMLIB) $(if $(filter Linux,$(UNAME_S)),install-daemon)
 	install -d $(DESTDIR)$(PREFIX)/include/erps $(DESTDIR)$(PREFIX)/lib $(DESTDIR)$(PREFIX)/lib/pkgconfig
 	install -m 644 include/erps/*.h $(DESTDIR)$(PREFIX)/include/erps/
 	install -m 644 $(STATIC) $(SIMLIB) $(DESTDIR)$(PREFIX)/lib/
 	install -m 755 $(SHARED) $(DESTDIR)$(PREFIX)/lib/liberps.so.0
 	ln -sf liberps.so.0 $(DESTDIR)$(PREFIX)/lib/liberps.so
-	sed -e 's|@PREFIX@|$(PREFIX)|g' erps.pc.in > $(DESTDIR)$(PREFIX)/lib/pkgconfig/erps.pc
+	sed -e 's|@PREFIX@|$(PREFIX)|g' -e 's|@VERSION@|$(VERSION)|g' erps.pc.in > $(DESTDIR)$(PREFIX)/lib/pkgconfig/erps.pc
+
+.PHONY: install-daemon
+install-daemon: $(BUILD)/erpsd $(BUILD)/erpsctl
+	install -d $(DESTDIR)$(PREFIX)/sbin $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib/systemd/system \
+	  $(DESTDIR)$(PREFIX)/share/doc/liberps
+	install -m 755 $(BUILD)/erpsd $(DESTDIR)$(PREFIX)/sbin/erpsd
+	install -m 755 $(BUILD)/erpsctl $(DESTDIR)$(PREFIX)/bin/erpsctl
+	install -m 644 packaging/erpsd.conf $(DESTDIR)$(PREFIX)/share/doc/liberps/erpsd.conf
+	sed -e 's|@PREFIX@|$(PREFIX)|g' packaging/erpsd.service.in \
+	  > $(DESTDIR)$(PREFIX)/lib/systemd/system/erpsd.service
 
 clean:
 	rm -rf $(BUILD)

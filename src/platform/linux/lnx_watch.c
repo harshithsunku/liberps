@@ -34,6 +34,19 @@ static int program(lnx_t *l, const lnx_port_t *p)
     return 0;
 }
 
+/* A port that joins a bridge gets a PVID from the kernel, usually 1. */
+static void warn_about_ccm(lnx_t *l, const lnx_port_t *p)
+{
+    char why[160];
+    for (const lnx_ring_t *r = l->rings; r && p->ccm; r = r->next)
+        for (int q = 0; q < 2; q++) {
+            const erps_ring_config_t *c = r->ring->config;
+            if (c->cfg.port[q].handle == (uint32_t)p->ifindex && c->cc.mode != ERPS_CC_OFF &&
+                !lnx_port_keeps_ccm(l, p->ifindex, c->cfg.port[q].name, c->cc.port[q].vid, why, sizeof why))
+                lnx_log(l, ERPS_LOG_WARN, "%s: CCM: %s", c->cfg.name, why);
+        }
+}
+
 int lnx_watch_port(lnx_t *l, lnx_port_t *p, const lnx_link_info_t *now)
 {
     if (now->master != p->bridge) {
@@ -45,27 +58,40 @@ int lnx_watch_port(lnx_t *l, lnx_port_t *p, const lnx_link_info_t *now)
         if (rc < 0)
             return rc;
         p->out = false;
+        lnx_cfm_port_is_back(l, p->ifindex);
+        warn_about_ccm(l, p);
     }
     return 1;
 }
 
-/* The VLANs of a port have changed, also when we have done it: then there is nothing to remove. */
-static void check_vlans(lnx_t *l, const lnx_link_info_t *now)
+static bool overlap(const erps_vlans_t *a, const erps_vlans_t *b)
+{
+    for (unsigned i = 0; i < sizeof a->bits; i++)
+        if (a->bits[i] & b->bits[i])
+            return true;
+    return false;
+}
+
+/* The VLANs of a port have changed to those in @event, maybe by ourselves. */
+static void check_vlans(lnx_t *l, const lnx_link_info_t *event)
 {
     for (const lnx_ring_t *r = l->rings; r; r = r->next) {
         const erps_ring_config_t *c = r->ring->config;
         for (int q = 0; q < 2; q++) {
-            bool extra = false;
-            for (unsigned i = 0; i < sizeof c->vlans.bits; i++)
-                extra = extra || (c->vlans.bits[i] & now->vlans.bits[i]) != 0;
-            if (!extra || c->cfg.port[q].handle != (uint32_t)now->ifindex || r->bridge != now->master ||
-                !(r->ring->block[q] & ERPS_BLOCK_TRAFFIC))
+            if (c->cfg.port[q].handle != (uint32_t)event->ifindex || r->bridge != event->master ||
+                !(r->ring->block[q] & ERPS_BLOCK_TRAFFIC) || !overlap(&c->vlans, &event->vlans))
                 continue;
-            int rc = lnx_nl_vlan(l, now->ifindex, &c->vlans, false);
-            if (rc > 0)
+            /* The event may be older than our last change. */
+            lnx_link_info_t now;
+            int rc = lnx_nl_port_vlans(l, event->ifindex, &now);
+            if (rc == -ENODEV || (rc == 0 && !overlap(&c->vlans, &now.vlans)))
+                continue;
+            if (rc == 0)
+                rc = lnx_nl_vlan(l, event->ifindex, &c->vlans, false);
+            if (rc == 0)
                 lnx_log(l, ERPS_LOG_WARN, "%s: protected VLANs were added to the blocked port %s: removed",
                         c->cfg.name, c->cfg.port[q].name);
-            else if (rc < 0)
+            else
                 lnx_log(l, ERPS_LOG_ERR, "%s: there may be a loop: VLANs were added to the blocked port %s: %s",
                         c->cfg.name, c->cfg.port[q].name, strerror(-rc));
         }
@@ -140,6 +166,7 @@ static void link_message(lnx_t *l, const struct nlmsghdr *m)
     if (ifi->ifi_family == AF_BRIDGE) {
         if (p && !gone)
             check_vlans(l, &now);
+        l->ccm_news = l->ccm_news || !p; /* it may be about a bridge */
         return;
     }
     if (ifi->ifi_family != AF_UNSPEC)
@@ -172,7 +199,9 @@ static void settle(lnx_t *l)
         erps_rt_resync(l->rt);
         check_rings(l);
     }
-    l->links_stale = l->check = false;
+    if (l->links_stale || l->ccm_news)
+        lnx_cfm_news(l);
+    l->links_stale = l->check = l->ccm_news = false;
 }
 
 void lnx_watch_events(void *ctx, int fd, unsigned events)

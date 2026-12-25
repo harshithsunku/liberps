@@ -19,11 +19,6 @@
 #define NL_MAX_DGRAM (1024u * 1024u)
 #define FDB_MAX_ENTRIES 8192u
 
-typedef int (*nl_reply_fn)(const struct nlmsghdr *, void *);
-/* What answers a request: an acknowledgement; one message; many messages; or, for many requests in one
- * datagram, one acknowledgement for the last and an error for each that failed. */
-enum nl_mode { NL_ACK, NL_SINGLE, NL_DUMP, NL_BATCH };
-
 static int nl_socket(unsigned groups, bool nonblock)
 {
     int fd = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC | (nonblock ? SOCK_NONBLOCK : 0),
@@ -116,8 +111,7 @@ int lnx_nl_receive(int fd, bool nonblock, uint8_t **data, size_t *length, struct
     return 0;
 }
 
-static bool nl_attr(struct nlmsghdr *h, size_t capacity, unsigned type, const void *value,
-                    size_t value_len)
+bool lnx_nl_attr(struct nlmsghdr *h, size_t capacity, unsigned type, const void *value, size_t value_len)
 {
     size_t off = NLMSG_ALIGN(h->nlmsg_len);
     size_t step = RTA_ALIGN(RTA_LENGTH(value_len));
@@ -141,7 +135,7 @@ size_t lnx_nl_step(const struct nlmsghdr *m, size_t remain)
     return NLMSG_ALIGN(m->nlmsg_len);
 }
 
-static uint64_t now_us(void)
+uint64_t lnx_now_us(void)
 {
     struct timespec ts;
     (void)clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -149,8 +143,8 @@ static uint64_t now_us(void)
 }
 
 /* Send @len octets: one request, or many with NL_BATCH. */
-static int nl_request_inner(lnx_t *l, struct nlmsghdr *h, size_t len, enum nl_mode mode, nl_reply_fn callback,
-                            void *ctx)
+static int nl_request_inner(lnx_t *l, struct nlmsghdr *h, size_t len, enum lnx_nl_mode mode,
+                            lnx_nl_reply_fn callback, void *ctx)
 {
     l->nl_seq++;
     for (size_t at = 0; at < len;) {
@@ -169,10 +163,10 @@ static int nl_request_inner(lnx_t *l, struct nlmsghdr *h, size_t len, enum nl_mo
         return -errno;
     if ((size_t)sent != len)
         return -EIO;
-    const uint64_t until = now_us() + 5000000u;
+    const uint64_t until = lnx_now_us() + 5000000u;
     int callback_error = 0;
     for (;;) {
-        const uint64_t now = now_us();
+        const uint64_t now = lnx_now_us();
         if (now >= until)
             return -ETIMEDOUT;
         int wait_ms = (int)((until - now + 999u) / 1000u);
@@ -253,8 +247,8 @@ static int nl_request_inner(lnx_t *l, struct nlmsghdr *h, size_t len, enum nl_mo
     }
 }
 
-static int nl_request(lnx_t *l, struct nlmsghdr *h, size_t len, enum nl_mode mode, nl_reply_fn callback,
-                      void *ctx)
+int lnx_nl_request(lnx_t *l, struct nlmsghdr *h, size_t len, enum lnx_nl_mode mode, lnx_nl_reply_fn callback,
+                   void *ctx)
 {
     int rc = nl_request_inner(l, h, len, mode, callback, ctx);
     /* A timed-out or malformed multipart reply can leave old sequence numbers queued. */
@@ -269,12 +263,7 @@ static int nl_request(lnx_t *l, struct nlmsghdr *h, size_t len, enum nl_mode mod
     return rc;
 }
 
-/* Attribute type without the NLA_F_NESTED / NLA_F_NET_BYTEORDER flag bits (NLA_TYPE_MASK is a
- * negative int in the uapi header, which -Wsign-conversion rejects). */
-#define LNX_NLA_TYPE(t) ((unsigned)(t) & 0x3FFFu)
-
-/* Walk the attributes of a nested rtattr payload; returns false on malformed input. */
-static bool nested_next(const uint8_t **cur, size_t *len, const struct rtattr **out)
+bool lnx_nl_next(const uint8_t **cur, size_t *len, const struct rtattr **out)
 {
     if (*len < sizeof(struct rtattr))
         return false;
@@ -298,8 +287,8 @@ static void parse_linkinfo(const uint8_t *p, size_t len, lnx_link_info_t *info)
     const struct rtattr *a;
     const uint8_t *data = NULL;
     size_t data_len = 0;
-    while (nested_next(&p, &len, &a)) {
-        unsigned type = LNX_NLA_TYPE(a->rta_type);
+    while (lnx_nl_next(&p, &len, &a)) {
+        unsigned type = lnx_nl_type(a);
         const uint8_t *payload = (const uint8_t *)a + RTA_LENGTH(0);
         size_t plen = RTA_PAYLOAD(a);
         if (type == IFLA_INFO_KIND && plen >= 6 && memcmp(payload, "bridge", 6) == 0 &&
@@ -312,22 +301,24 @@ static void parse_linkinfo(const uint8_t *p, size_t len, lnx_link_info_t *info)
     }
     if (!info->is_bridge || !data)
         return;
-    while (nested_next(&data, &data_len, &a)) {
-        if (LNX_NLA_TYPE(a->rta_type) == IFLA_BR_VLAN_FILTERING && RTA_PAYLOAD(a) >= 1)
+    while (lnx_nl_next(&data, &data_len, &a)) {
+        if (lnx_nl_type(a) == IFLA_BR_VLAN_FILTERING && RTA_PAYLOAD(a) >= 1)
             info->vlan_filtering = *((const uint8_t *)a + RTA_LENGTH(0)) ? 1 : 0;
     }
 }
 
 /* IFLA_AF_SPEC { IFLA_BRIDGE_VLAN_INFO ... }: single VLANs, or pairs with the first and the last one. */
-static void parse_vlans(const uint8_t *p, size_t len, erps_vlans_t *vlans)
+static void parse_vlans(const uint8_t *p, size_t len, lnx_link_info_t *info)
 {
     const struct rtattr *a;
     unsigned first = 0;
-    while (nested_next(&p, &len, &a)) {
+    while (lnx_nl_next(&p, &len, &a)) {
         struct bridge_vlan_info v;
-        if (LNX_NLA_TYPE(a->rta_type) != IFLA_BRIDGE_VLAN_INFO || RTA_PAYLOAD(a) < sizeof v)
+        if (lnx_nl_type(a) != IFLA_BRIDGE_VLAN_INFO || RTA_PAYLOAD(a) < sizeof v)
             continue;
         memcpy(&v, (const uint8_t *)a + RTA_LENGTH(0), sizeof v);
+        if (v.flags & BRIDGE_VLAN_INFO_PVID)
+            info->pvid = v.vid;
         if (v.flags & BRIDGE_VLAN_INFO_RANGE_BEGIN) {
             first = v.vid;
             continue;
@@ -335,7 +326,7 @@ static void parse_vlans(const uint8_t *p, size_t len, erps_vlans_t *vlans)
         if (!(v.flags & BRIDGE_VLAN_INFO_RANGE_END) || !first)
             first = v.vid;
         for (unsigned vid = first; vid <= v.vid; vid++)
-            erps_vlans_add(vlans, vid);
+            erps_vlans_add(&info->vlans, vid);
         first = 0;
     }
 }
@@ -354,10 +345,10 @@ int lnx_nl_parse_link(const struct nlmsghdr *m, lnx_link_info_t *info)
     size_t len = m->nlmsg_len - NLMSG_LENGTH(sizeof *ifi);
     const uint8_t *cursor = (const uint8_t *)ifi + NLMSG_ALIGN(sizeof *ifi);
     const struct rtattr *a;
-    while (nested_next(&cursor, &len, &a)) {
+    while (lnx_nl_next(&cursor, &len, &a)) {
         const uint8_t *payload = (const uint8_t *)a + RTA_LENGTH(0);
         size_t plen = RTA_PAYLOAD(a);
-        switch (LNX_NLA_TYPE(a->rta_type)) {
+        switch (lnx_nl_type(a)) {
         case IFLA_IFNAME:
             memcpy(info->name, payload, plen < sizeof info->name ? plen : sizeof info->name - 1u);
             break;
@@ -375,7 +366,7 @@ int lnx_nl_parse_link(const struct nlmsghdr *m, lnx_link_info_t *info)
             break;
         case IFLA_AF_SPEC: /* means something else in other families */
             if (ifi->ifi_family == AF_BRIDGE)
-                parse_vlans(payload, plen, &info->vlans);
+                parse_vlans(payload, plen, info);
             break;
         default:
             break;
@@ -402,7 +393,7 @@ int lnx_nl_get_link(lnx_t *l, int ifindex, lnx_link_info_t *info)
     req.n.nlmsg_flags = NLM_F_REQUEST;
     req.ifi.ifi_family = AF_UNSPEC;
     req.ifi.ifi_index = ifindex;
-    int rc = nl_request(l, &req.n, req.n.nlmsg_len, NL_SINGLE, store_link, info);
+    int rc = lnx_nl_request(l, &req.n, req.n.nlmsg_len, NL_SINGLE, store_link, info);
     return rc == 0 && info->ifindex != ifindex ? -ENODEV : rc;
 }
 
@@ -438,25 +429,25 @@ static int vlan_run(lnx_t *l, int ifindex, unsigned first, unsigned last, bool a
     req.ifi.ifi_family = AF_BRIDGE;
     req.ifi.ifi_index = ifindex;
     size_t nest_off = NLMSG_ALIGN(req.n.nlmsg_len);
-    if (!nl_attr(&req.n, sizeof req, IFLA_AF_SPEC, NULL, 0))
+    if (!lnx_nl_attr(&req.n, sizeof req, IFLA_AF_SPEC, NULL, 0))
         return -E2BIG;
     struct bridge_vlan_info v = { .flags = first == last ? 0 : BRIDGE_VLAN_INFO_RANGE_BEGIN,
                                   .vid = (uint16_t)first };
-    if (!nl_attr(&req.n, sizeof req, IFLA_BRIDGE_VLAN_INFO, &v, sizeof v))
+    if (!lnx_nl_attr(&req.n, sizeof req, IFLA_BRIDGE_VLAN_INFO, &v, sizeof v))
         return -E2BIG;
     if (first != last) {
         v.flags = BRIDGE_VLAN_INFO_RANGE_END;
         v.vid = (uint16_t)last;
-        if (!nl_attr(&req.n, sizeof req, IFLA_BRIDGE_VLAN_INFO, &v, sizeof v))
+        if (!lnx_nl_attr(&req.n, sizeof req, IFLA_BRIDGE_VLAN_INFO, &v, sizeof v))
             return -E2BIG;
     }
     struct rtattr *nest = (struct rtattr *)((uint8_t *)&req + nest_off);
     nest->rta_len = (unsigned short)(req.n.nlmsg_len - nest_off);
-    return nl_request(l, &req.n, req.n.nlmsg_len, NL_ACK, NULL, NULL);
+    return lnx_nl_request(l, &req.n, req.n.nlmsg_len, NL_ACK, NULL, NULL);
 }
 
-/* One request per run of consecutive VLANs. *changed is set if the kernel has changed something. */
-static int vlan_runs(lnx_t *l, int ifindex, const erps_vlans_t *vlans, bool add, int *changed)
+/* One request per run of consecutive VLANs. */
+static int vlan_runs(lnx_t *l, int ifindex, const erps_vlans_t *vlans, bool add)
 {
     for (unsigned vid = 1; vid <= 4094; vid++) {
         if (!erps_vlans_has(vlans, vid))
@@ -467,7 +458,6 @@ static int vlan_runs(lnx_t *l, int ifindex, const erps_vlans_t *vlans, bool add,
         int rc = vlan_run(l, ifindex, first, vid, add);
         if (rc < 0)
             return rc;
-        *changed = 1;
     }
     return 0;
 }
@@ -475,7 +465,7 @@ static int vlan_runs(lnx_t *l, int ifindex, const erps_vlans_t *vlans, bool add,
 struct port_vlans {
     int ifindex;
     bool found;
-    erps_vlans_t vlans;
+    lnx_link_info_t *info;
 };
 
 static int collect_vlans(const struct nlmsghdr *m, void *ctx)
@@ -485,14 +475,15 @@ static int collect_vlans(const struct nlmsghdr *m, void *ctx)
     int rc = lnx_nl_parse_link(m, &info);
     if (rc == 0 && info.ifindex == v->ifindex) {
         v->found = true;
-        v->vlans = info.vlans;
+        *v->info = info;
     }
     return rc;
 }
 
 /* The kernel can only list all bridge ports. */
-static int port_vlans(lnx_t *l, struct port_vlans *v)
+int lnx_nl_port_vlans(lnx_t *l, int ifindex, lnx_link_info_t *info)
 {
+    struct port_vlans v = { ifindex, false, info };
     struct {
         struct nlmsghdr n;
         struct ifinfomsg ifi;
@@ -504,30 +495,27 @@ static int port_vlans(lnx_t *l, struct port_vlans *v)
     req.n.nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP;
     req.ifi.ifi_family = AF_BRIDGE;
     uint32_t mask = RTEXT_FILTER_BRVLAN_COMPRESSED;
-    if (!nl_attr(&req.n, sizeof req, IFLA_EXT_MASK, &mask, sizeof mask))
+    if (!lnx_nl_attr(&req.n, sizeof req, IFLA_EXT_MASK, &mask, sizeof mask))
         return -E2BIG;
-    int rc = nl_request(l, &req.n, req.n.nlmsg_len, NL_DUMP, collect_vlans, v);
-    return rc == 0 && !v->found ? -ENODEV : rc;
+    int rc = lnx_nl_request(l, &req.n, req.n.nlmsg_len, NL_DUMP, collect_vlans, &v);
+    return rc == 0 && !v.found ? -ENODEV : rc;
 }
 
 int lnx_nl_vlan(lnx_t *l, int ifindex, const erps_vlans_t *vlans, bool add)
 {
-    int changed = 0;
-    int rc = vlan_runs(l, ifindex, vlans, add, &changed);
+    int rc = vlan_runs(l, ifindex, vlans, add);
     /* The kernel stops at the first VLAN that is not there, or that is there already. Then find out what
      * is left to do. Again, if somebody else changes the VLANs just now. */
     for (int i = 0; i < 5 && (rc == -ENOENT || rc == -EEXIST || rc == -EINTR); i++) {
-        struct port_vlans now;
-        memset(&now, 0, sizeof now);
-        now.ifindex = ifindex;
-        rc = port_vlans(l, &now);
+        lnx_link_info_t now;
+        rc = lnx_nl_port_vlans(l, ifindex, &now);
         if (rc < 0)
             continue;
         for (unsigned b = 0; b < sizeof now.vlans.bits; b++)
             now.vlans.bits[b] = (uint8_t)(vlans->bits[b] & (add ? ~now.vlans.bits[b] : now.vlans.bits[b]));
-        rc = vlan_runs(l, ifindex, &now.vlans, add, &changed);
+        rc = vlan_runs(l, ifindex, &now.vlans, add);
     }
-    return rc < 0 ? rc : changed;
+    return rc;
 }
 
 typedef struct {
@@ -603,7 +591,7 @@ static int flush_fallback(lnx_t *l, const erps_ring_config_t *ring)
     req.n.nlmsg_type = RTM_GETNEIGH;
     req.n.nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP;
     req.ndm.ndm_family = AF_BRIDGE;
-    int first_error = nl_request(l, &req.n, req.n.nlmsg_len, NL_DUMP, collect_fdb, &d);
+    int first_error = lnx_nl_request(l, &req.n, req.n.nlmsg_len, NL_DUMP, collect_fdb, &d);
     /* One entry that cannot be deleted must not keep the others. */
     for (size_t i = 0; i < d.count; i++) {
         struct {
@@ -618,12 +606,12 @@ static int flush_fallback(lnx_t *l, const erps_ring_config_t *ring)
         del.ndm.ndm_family = AF_BRIDGE;
         del.ndm.ndm_ifindex = d.entries[i].ifindex;
         del.ndm.ndm_flags = NTF_MASTER;
-        if (!nl_attr(&del.n, sizeof del, NDA_LLADDR, d.entries[i].mac, 6) ||
-            !nl_attr(&del.n, sizeof del, NDA_VLAN, &d.entries[i].vid, sizeof(uint16_t))) {
+        if (!lnx_nl_attr(&del.n, sizeof del, NDA_LLADDR, d.entries[i].mac, 6) ||
+            !lnx_nl_attr(&del.n, sizeof del, NDA_VLAN, &d.entries[i].vid, sizeof(uint16_t))) {
             first_error = -E2BIG;
             break;
         }
-        int rc = nl_request(l, &del.n, del.n.nlmsg_len, NL_ACK, NULL, NULL);
+        int rc = lnx_nl_request(l, &del.n, del.n.nlmsg_len, NL_ACK, NULL, NULL);
         if (rc < 0 && rc != -ENOENT && rc != -ENODEV && !first_error)
             first_error = rc;
     }
@@ -654,9 +642,9 @@ static bool flush_request(struct flush_request *req, int ifindex, unsigned vid)
     req->ndm.ndm_family = AF_BRIDGE;
     req->ndm.ndm_ifindex = ifindex;
     req->ndm.ndm_flags = NTF_MASTER;
-    return nl_attr(&req->n, sizeof *req, NDA_VLAN, &vlan, sizeof vlan) &&
-           nl_attr(&req->n, sizeof *req, NDA_NDM_STATE_MASK, &state_mask, sizeof state_mask) &&
-           nl_attr(&req->n, sizeof *req, NDA_NDM_FLAGS_MASK, &flags_mask, sizeof flags_mask) &&
+    return lnx_nl_attr(&req->n, sizeof *req, NDA_VLAN, &vlan, sizeof vlan) &&
+           lnx_nl_attr(&req->n, sizeof *req, NDA_NDM_STATE_MASK, &state_mask, sizeof state_mask) &&
+           lnx_nl_attr(&req->n, sizeof *req, NDA_NDM_FLAGS_MASK, &flags_mask, sizeof flags_mask) &&
            req->n.nlmsg_len == sizeof *req;
 }
 
@@ -665,7 +653,7 @@ static void flush_send(lnx_t *l, struct flush_request *batch, unsigned *count, i
     if (*count == 0)
         return;
     batch[*count - 1u].n.nlmsg_flags |= NLM_F_ACK;
-    int rc = nl_request(l, &batch[0].n, *count * sizeof *batch, NL_BATCH, NULL, NULL);
+    int rc = lnx_nl_request(l, &batch[0].n, *count * sizeof *batch, NL_BATCH, NULL, NULL);
     *count = 0;
     if (rc != -ENODEV && !*first_error) /* an interface that is gone has nothing to forget */
         *first_error = rc;

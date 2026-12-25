@@ -55,9 +55,34 @@ for p in 0 1; do
 done
 ip link add noise type dummy
 
-"$daemon" -s "$tmp/sock" -c /dev/null >>"$tmp/log" 2>&1 & # append: the test empties the log
+# The sample configuration must work, with all that it suggests.
+ip link add sample type bridge vlan_filtering 1 vlan_default_pvid 0
+for p in 1 2; do ip link add "eth$p" type veth peer name "far$p"; ip link set "eth$p" master sample; done
+sed 's/^! erps/erps/' "$repo/packaging/erpsd.conf" >"$tmp/conf"
+"$daemon" -s "$tmp/sock" -c "$tmp/conf" >"$tmp/ready" 2>&1 &
 pid=$!
 eventually test -S "$tmp/sock"
+check "the sample configuration works" \
+    sh -c "'$client' -s '$tmp/sock' show erps ring R1 continuity-check | grep -q 'port 1 (eth2).*(auto)'"
+kill "$pid"
+wait "$pid" || cat "$tmp/ready"
+ip link del sample
+ip link del eth1
+ip link del eth2
+
+# What systemd does with Type=notify: it waits for a message.
+python3 -Ic 'import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+s.bind(sys.argv[1])
+s.settimeout(10)
+print(s.recv(100).decode(), flush=True)' "$tmp/notify" >"$tmp/ready" &
+eventually test -S "$tmp/notify"
+echo 'erps ring RC ring-id 9' >"$tmp/conf"
+NOTIFY_SOCKET="$tmp/notify" "$daemon" -s "$tmp/sock" -c "$tmp/conf" >>"$tmp/log" 2>&1 & # append: the test empties it
+pid=$!
+check "the daemon says when it is ready" eventually grep -qx 'READY=1' "$tmp/ready"
+check "then it has its configuration and answers" sh -c "'$client' -s '$tmp/sock' show erps | grep -q RC"
+ctl no erps ring RC
 check "control socket is closed to other users" test "$(stat -c %a "$tmp/sock")" = 660
 
 ring="raps-vid 100 port0 ring0 port1 ring1 node-id 02:00:00:00:00:01"
