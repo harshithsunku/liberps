@@ -101,13 +101,27 @@ static int flush_fdb(void *ctx, const erps_ring_t *ring)
     return 0;
 }
 
+/* How long ago has the timer @fd expired for the first time, if it has expired @times times? */
+void node_late(struct node *n, int fd, uint64_t times)
+{
+    struct itimerspec t;
+    if (timerfd_gettime(fd, &t) != 0)
+        return;
+    const uint64_t interval = (uint64_t)t.it_interval.tv_sec * 1000000u +
+                              (uint64_t)t.it_interval.tv_nsec / 1000u;
+    const uint64_t left = (uint64_t)t.it_value.tv_sec * 1000000u + (uint64_t)t.it_value.tv_nsec / 1000u;
+    const uint64_t late = times * interval > left ? times * interval - left : 0u;
+    n->late_max = late > n->late_max ? late : n->late_max;
+}
+
 static void on_tick(void *ctx, int fd, unsigned events)
 {
     struct node *n = ctx;
-    uint64_t times;
+    uint64_t times = 0;
     (void)events;
-    if (read(fd, &times, sizeof times) < 0)
+    if (read(fd, &times, sizeof times) != (ssize_t)sizeof times)
         return;
+    node_late(n, fd, times);
     n->sw.budget = 5000; /* 50000 flooded frames a second: a loop must not take all of the CPU */
     for (unsigned i = 0; i < n->n_ports; i++)
         if (n->port[i].link->tick)
@@ -237,11 +251,11 @@ static void show(struct node *n, FILE *out, bool json)
     fprintf(
         out,
         json ? "{\"mac\":\"%02x:%02x:%02x:%02x:%02x:%02x\",\"flooded\":%llu,\"forwarded\":%llu,"
-               "\"blocked\":%llu,\"dropped\":%llu,\"ports\":["
+               "\"blocked\":%llu,\"dropped\":%llu,\"late_max_us\":%llu,\"ports\":["
              : "Node %02x:%02x:%02x:%02x:%02x:%02x: frames flooded %llu, forwarded %llu, stopped by blocked "
-               "ports %llu, dropped %llu\n",
+               "ports %llu, dropped %llu; held up by the computer for up to %llu us\n",
         n->mac[0], n->mac[1], n->mac[2], n->mac[3], n->mac[4], n->mac[5], n->sw.flooded, n->sw.forwarded,
-        n->sw.blocked, n->sw.dropped);
+        n->sw.blocked, n->sw.dropped, (unsigned long long)n->late_max);
     for (unsigned i = 0; i < n->n_ports; i++) {
         struct node_port *p = &n->port[i];
         fprintf(

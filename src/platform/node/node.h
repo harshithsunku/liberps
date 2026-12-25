@@ -141,6 +141,7 @@ struct node {
     bool hw_raps; /* the switch forwards R-APS itself and gives a copy to the library */
     bool has_asic;
     int tick_fd;
+    erps_time_t late_max; /* the longest time for which the computer did not let the node run */
     struct node_switch sw;
     struct node_asic *asic; /* NULL: not started */
     struct node_probe probe;
@@ -149,6 +150,7 @@ struct node {
 int node_main(int argc, char **argv);
 struct node_port *node_port(struct node *n, uint32_t number); /* NULL if there is none */
 erps_time_t node_now(void);
+void node_late(struct node *n, int fd, uint64_t times); /* after read() of a timer */
 void node_log(struct node *n, erps_log_level_t level, const char *fmt, ...)
     __attribute__((format(printf, 3, 4)));
 bool node_parse_number(const char *s, unsigned long max, unsigned long *out);

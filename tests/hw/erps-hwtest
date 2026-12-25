@@ -248,6 +248,22 @@ class Ring:
     def is_blocked(self):
         return not self.passes("west", 0.1) and not self.passes("east", 0.1)
 
+    # A switch needs a moment to program its ports, so ask again for a while. This does not measure how long it takes.
+
+    def opens(self, within=1.0):
+        return self.becomes(self.is_open, within)
+
+    def blocks(self, within=0.5):
+        return self.becomes(self.is_blocked, within)
+
+    @staticmethod
+    def becomes(state, within):
+        end = time.monotonic() + within
+        while not state():
+            if time.monotonic() > end:
+                return False
+        return True
+
     # ---- faults ----
 
     def limit(self, side):
@@ -284,15 +300,21 @@ class Ring:
     def fails(self, side):
         """Break this side, and wait until the switch says so on the other one. Returns the R-APS and the time in ms."""
         other = "east" if side == "west" else "west"
-        since, start = self.mark(), time.monotonic()
-        self.breaks(side)
-        f = self.find(self.from_switch(other, SF), since, self.limit(side) + 1.0)
-        if not f:
-            raise Failed(f"no R-APS(SF) on the {other} side after a failure on the {side} side")
-        took = f.when - start
-        if took > self.limit(side):
-            raise Failed(f"R-APS(SF) came after {took * 1000:.0f} ms, allowed are {self.limit(side) * 1000:.0f} ms")
-        return f, took * 1000
+        for _ in range(4):
+            since, start = self.mark(), time.monotonic()
+            self.breaks(side)
+            own = time.monotonic() - start  # somewhere in this time our link has gone down
+            f = self.find(self.from_switch(other, SF), since, self.limit(side) + 1.0)
+            if not f:
+                raise Failed(f"no R-APS(SF) on the {other} side after a failure on the {side} side")
+            took = f.when - start
+            if took <= self.limit(side):
+                return f, took * 1000
+            if took - own > self.limit(side):
+                raise Failed(f"R-APS(SF) came after {took * 1000:.0f} ms, allowed are {self.limit(side) * 1000:.0f} ms")
+            self.idle()  # perhaps the switch was fast and we were slow
+        raise Failed(f"cannot be measured: this computer needs {own * 1000:.0f} ms to switch its own link off. Use a "
+                     "continuity check, or --limit")
 
     def recovers(self, side):
         """Heal it; the switch must announce that. The port must stay blocked. Returns the R-APS(NR)."""
@@ -336,7 +358,7 @@ def test_switch(ring):
         _, ms = ring.fails(side)
         times.append(f"{side} {ms:.0f} ms")
         if ring.neighbour[side].ccm:
-            check(ring.is_blocked(), f"traffic still passes after a failure on the {side} side")
+            check(ring.blocks(), f"traffic still passes after a failure on the {side} side")
         ring.idle()
     return "SF after: " + ", ".join(times)
 
@@ -378,7 +400,7 @@ def test_recover(ring):
     time.sleep(max(0.0, start + guard + 0.1 - time.monotonic()))
     check(ring.is_blocked(), "the port is open before R-APS(NR,RB) has come")
     ring.raps("east", NR, RB)
-    check(ring.is_open(), "R-APS(NR,RB) does not open the port")
+    check(ring.opens(), "R-APS(NR,RB) does not open the port")
 
 
 def test_foreign(ring):
@@ -400,7 +422,7 @@ def test_forced(ring):
     time.sleep(ring.options.guard / 1000 + 0.1)
     check(ring.is_blocked(), "the port is open before the forced switch")
     ring.raps("east", FS)
-    check(ring.is_open(), "R-APS(FS) does not open the port")
+    check(ring.opens(), "R-APS(FS) does not open the port")
 
 
 def needs_ccm(ring):

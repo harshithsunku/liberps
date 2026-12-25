@@ -40,6 +40,7 @@ static void on_timer(void *node, int fd, unsigned events)
     (void)events;
     if (read(fd, &due, sizeof due) != (ssize_t)sizeof due)
         return;
+    node_late(n, fd, due);
     for (; due && n->probe.vid; due--)
         send_one(n);
 }

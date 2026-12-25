@@ -17,6 +17,8 @@
 #define SESSIONS 16u
 #define EVENTS 256u
 #define NEVER UINT64_MAX
+#define LATE ERPS_MSEC(5)         /* the thread should have run so long ago: the computer is busy */
+#define SECOND_LOOK ERPS_MSEC(10) /* enough to read what is waiting in the sockets */
 
 struct session {
     erps_cc_session_t cc; /* id 0: free */
@@ -26,6 +28,7 @@ struct session {
     unsigned defects;  /* ERPS_CC_WRONG_*, until defects_end */
     uint32_t sequence;
     uint64_t send_at, lost_at, defects_end;
+    bool second_look; /* lost_at was moved once: see overslept() */
     unsigned long long tx, rx, wrong;
 };
 
@@ -206,6 +209,7 @@ void node_asic_rx(struct node *n, const struct node_port *p, const uint8_t *fram
         } else {
             s->rx++;
             s->lost_at = node_now() + loss_time(s);
+            s->second_look = false;
             s->received = pdu[2] & 0x80u ? ERPS_CC_RDI : 0u;
         }
         report(a, s);
@@ -249,13 +253,18 @@ static uint64_t run_sessions(struct node_asic *a, uint64_t now)
 }
 
 /* A chip never sleeps, but this one does when the computer is busy. The CCM of that time wait in the socket:
- * it does not count for the loss of CCM. */
-static void overslept(struct node_asic *a, uint64_t time)
+ * let the other thread read them before one is called lost. But only once, or on a computer that is always
+ * busy a loss would never be found. */
+static void overslept(struct node_asic *a, uint64_t now, uint64_t time)
 {
     a->late_max = time > a->late_max ? time : a->late_max;
-    for (unsigned i = 0; i < SESSIONS; i++)
-        if (a->session[i].lost_at != NEVER)
-            a->session[i].lost_at += time;
+    for (unsigned i = 0; i < SESSIONS && time > LATE; i++) {
+        struct session *s = &a->session[i];
+        if (s->second_look || s->lost_at >= now + SECOND_LOOK) /* also NEVER */
+            continue;
+        s->second_look = true;
+        s->lost_at = now + SECOND_LOOK;
+    }
 }
 
 static void *run(void *asic)
@@ -266,7 +275,7 @@ static void *run(void *asic)
     while (!a->quit) {
         uint64_t now = node_now();
         if (now > wake_at)
-            overslept(a, now - wake_at);
+            overslept(a, now, now - wake_at);
         uint64_t next = run_sessions(a, now);
         wake_at = NEVER;
         if (a->count && a->event[a->first].at <= now) {
@@ -325,6 +334,9 @@ void node_asic_stop(struct node *n)
     (void)pthread_join(a->thread, NULL);
     (void)pthread_cond_destroy(&a->changed);
     (void)pthread_mutex_destroy(&a->lock);
+    if (a->late_max > ERPS_MSEC(20))
+        node_log(n, ERPS_LOG_WARN, "the simulated chip was held up for up to %u ms: the computer is busy",
+                 (unsigned)(a->late_max / 1000u));
     n->asic = NULL;
     free(a);
 }

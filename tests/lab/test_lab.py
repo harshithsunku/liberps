@@ -10,6 +10,7 @@ import importlib.util
 import os
 import pathlib
 import random
+import re
 import shutil
 import signal
 import subprocess
@@ -38,6 +39,7 @@ TRIES = 4
 class Scenario:
     def __init__(self, name, lab, program):
         self.name, self.lab, self.program, self.notes = name, lab, program, []
+        self.busy = 0  # us; only of the scenario that has no ring
 
     def interruption(self, what, senders, fault, dead=()):
         """Send traffic, break something, and measure at all nodes."""
@@ -180,6 +182,7 @@ def self_test(s):
             if "Address already in use" not in done.stderr:
                 break
         text = done.stdout + done.stderr
+        s.busy = max([1000 * int(t) for t in re.findall(r"held up for up to (\d+) ms", text)], default=0)
         assert done.returncode == 0 and "FAIL" not in text and "Sanitizer" not in text, text
         assert ("ccm hardware loss is noticed" in done.stdout) == bool(asic), text
     s.notes.append("software, simulated chip")
@@ -213,8 +216,9 @@ def standstill(lab):
     longest = 0
     for node in lab.nodes:
         if lab.pid(node.number):
-            longest = max(longest, node.json("show erps runtime")["late_max_us"],
-                          node.json("show node").get("asic", {}).get("late_max_us", 0))
+            of_node = node.json("show node")
+            longest = max(longest, node.json("show erps runtime")["late_max_us"], of_node["late_max_us"],
+                          of_node.get("asic", {}).get("late_max_us", 0))
     return longest
 
 
@@ -241,11 +245,14 @@ def attempt(name, program):
         error = str(e)
     except Exception:  # pylint: disable=broad-except  # a mistake in the test: the others go on
         error = traceback.format_exc()
-    busy = 0
+    busy = s.busy
     try:
         if error and lab.info:
             busy = standstill(lab)
             error += histories(lab)
+    except Exception as e:  # pylint: disable=broad-except  # the nodes must be stopped in any case
+        error = f"{error}\n{e}"
+    try:
         if lab.info:
             lab.stop()
     except erps_lab.LabError as e:

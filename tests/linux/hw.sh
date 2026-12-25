@@ -23,6 +23,7 @@ mount -t sysfs sysfs /sys
 tmp=$(mktemp -d)
 pids=()
 failures=0
+failed=()
 # shellcheck disable=SC2154 # p is set in the trap
 trap 'for p in "${pids[@]}"; do kill -KILL "$p" 2>/dev/null || true; done; rm -rf -- "$tmp"' EXIT
 
@@ -94,6 +95,7 @@ job[listen]=$!
 for name in "${!mode[@]}"; do
     wait "${job[$name]}" && rc=0 || rc=$?
     report "$name: ${mode[$name]/off/link state}" "$rc" "$tmp/$name.out"
+    [[ $rc == 0 ]] || failed+=("$name")
 done
 wait "${job[plain]}" && rc=0 || rc=$?
 [[ $rc == 1 && $(grep -c '^FAIL' "$tmp/plain.out") == 3 ]] && rc=0 || rc=1
@@ -107,7 +109,15 @@ hwtest run --west hardW --east hardE >"$tmp/refused.out" 2>&1 && rc=1 || rc=0
 report "nothing is sent without --allow-inject" "$rc" "$tmp/refused.out"
 
 if ((failures)); then
-    for name in "${!mode[@]}"; do echo "--- $name"; tail -n 15 "$tmp/$name.log"; done
+    for name in "${failed[@]}"; do
+        echo "--- $name"
+        cat "$tmp/$name.log"
+        for command in "erps runtime" "erps continuity-check" node; do
+            [[ $command != node || $name == node* ]] || continue
+            read -ra words <<<"$command"
+            "$client" -s "$tmp/$name.sock" show "${words[@]}" || true
+        done
+    done
     echo "FAIL: hardware test tool ($failures)"
     exit 1
 fi

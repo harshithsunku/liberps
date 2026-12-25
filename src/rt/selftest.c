@@ -9,6 +9,7 @@
 #define RING "SELFTEST"
 #define PAUSE ERPS_USEC(200) /* between two looks: the precision of what is measured */
 #define NAP ERPS_MSEC(20)
+#define HELD_UP ERPS_MSEC(5) /* worth to be mentioned */
 #define SLOW \
     ERPS_MSEC(50) /* a failure must be known this long after the CCM have been missing for 3.5 intervals */
 
@@ -22,6 +23,7 @@ struct test {
     bool quit; /* erps_rt_quit(): what follows fails at once and without a message */
     char err[160];
     ERPS_PORT_EVENT_T pause;
+    erps_time_t held_up; /* the longest time between two looks */
 };
 
 ERPS_PORT_PRINTF(4, 5)
@@ -49,12 +51,15 @@ static bool run_until(struct test *t, bool (*done)(const struct test *), erps_ti
 {
     erps_rt_t *rt = t->rt;
     const erps_time_t begin = erpsi_rt_now(rt);
+    erps_time_t before = 0;
     for (;;) {
         (void)erps_rt_process(rt);
         ERPS_PORT_MUTEX_LOCK(&rt->lock);
         t->quit = rt->in.quit;
         ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
         *took = erpsi_rt_now(rt) - begin;
+        t->held_up = *took - before > t->held_up ? *took - before : t->held_up;
+        before = *took;
         if (t->quit)
             return false;
         if (done(t))
@@ -308,6 +313,16 @@ int erps_rt_self_test(erps_rt_t *rt, const erps_self_test_t *o, erps_rt_out_fn o
     if (erpsi_rt_ring_find(rt, RING))
         result(&t, erps_rt_ring_delete(rt, RING) == ERPS_OK, "end",
                "both ports are blocked, the ring is deleted");
+    if (t.held_up > HELD_UP) {
+        char line[160];
+        (void)ERPS_PORT_SNPRINTF(
+            line, sizeof line,
+            "note  time         the test itself was held up for up to %u ms, by a slow platform "
+            "function or a busy CPU\n",
+            ms(t.held_up));
+        if (out && !t.quit)
+            out(out_ctx, line);
+    }
     ERPS_PORT_EVENT_DESTROY(&t.pause);
     return t.failed;
 }

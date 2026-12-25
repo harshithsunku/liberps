@@ -212,9 +212,18 @@ class Lab:
         self.end(i, signal.SIGKILL)
 
     def stop(self):
+        """Afterwards no node is running, whatever happens. A node that had to be killed is an error."""
+        late = []
         for i in range(1, self.size + 1):
-            self.end(i, signal.SIGTERM)
-        self.file.unlink()
+            try:
+                self.end(i, signal.SIGTERM)
+            except LabError as e:
+                late.append(str(e))
+                with contextlib.suppress(LabError): # on a very busy computer it can take longer
+                    self.end(i, signal.SIGKILL)
+        self.file.unlink(missing_ok=True) # start() has done this if it failed
+        if late:
+            raise LabError("; ".join(late) + ": killed")
 
     # ---- links ------------------------------------------------------------------------------------
 
