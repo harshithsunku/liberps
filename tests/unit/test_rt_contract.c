@@ -2425,7 +2425,7 @@ TEST(rtc_rx_pdu_errors_and_sw_fwd)
     CHECK(fwd_on_11);
 
     REQUIRE(erps_rt_ring_status(rt, "R1", &st) == ERPS_OK);
-    CHECK_EQ(st.counters.port[0].sw_forwarded, 1);
+    CHECK_EQ(st.counters.port[0].sw_forwarded, 2); /* with the one that has opened the port */
 
     /* a chip that hands over the bare PDU has removed the padding: it goes out padded again */
     fp_reset_records(&p);

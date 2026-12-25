@@ -108,7 +108,9 @@ if (erps_command(e, ERPS_CMD_MANUAL_SWITCH, ERPS_PORT0, now(), &why) == ERPS_E_R
   VLAN's forwarding when blocking it.
 - **Software forwards** (`sw_raps_forwarding = true`). The R-APS VLAN is not bridged at all. Each received frame
   is retransmitted by the instance on the other ring port when neither port is blocked, its MEG level is ≥ the ring
-  MEL, and it did not originate here. The Linux adapter and the simulator use this mode.
+  MEL, and it did not originate here. A frame that opens the blocked port is passed on too; an ASIC would stop it
+  there. After several failures at once this saves up to 5 s per node with a blocked port. The Linux adapter and the
+  simulator use this mode.
 
 **Several instances.**
 - Use `erps_mgr`. `erps_mgr_rx_frame(mgr, port_handle, frame, len, now)` demultiplexes a frame by port handle,

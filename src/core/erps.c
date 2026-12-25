@@ -479,14 +479,16 @@ static erps_err_t drop(erps_t *e, erps_port_t p, erps_drop_t why)
     return ERPS_E_DROPPED;
 }
 
-/* Software R-APS_FF (§9.5): forward between ring ports unless either is blocked. A frame
- * carrying our own node ID has travelled the whole ring and is not forwarded again. */
+/* Software R-APS_FF (§9.5): forward between ring ports unless either is blocked. */
+static bool channel_open(const erps_t *e)
+{
+    return !e->port[0].blocked && !e->port[1].blocked;
+}
+
 static void sw_forward(erps_t *e, erps_port_t in, const erps_rx_meta_t *meta,
                        const uint8_t *frame, size_t flen, const uint8_t *pdu, size_t plen)
 {
     erps_port_t out = erpsi_other(in);
-    if (e->port[in].blocked || e->port[out].blocked)
-        return;
     int rc;
     if (frame) {
         rc = e->ops.tx(e->user, out, frame, flen);
@@ -536,29 +538,13 @@ static void guard_expired(erps_t *e)
     ERPS_DBG(e, TIMER, "guard timer expired");
 }
 
-static erps_err_t rx_common(erps_t *e, erps_port_t p, const erps_rx_meta_t *meta,
-                            const uint8_t *frame, size_t flen, const uint8_t *pdu, size_t plen)
+/* The ERP control process: validity check (§10.1.6), flush logic, priority logic. */
+static erps_err_t rx_control(erps_t *e, erps_port_t p, uint8_t ring_id, bool own, const uint8_t *pdu,
+                             size_t plen)
 {
-    uint8_t ring_id;
-    if (!erps_is_raps_dmac(meta->dst, &ring_id))
-        return drop(e, p, ERPS_DROP_DA);
-    if (plen < ERPS_PDU_HDR_LEN)
-        return drop(e, p, ERPS_DROP_SHORT);
-
-    /* Software R-APS_FF (§9.5): forwarding on the R-APS VLAN is independent of this control
-     * process' validity check, like a hardware flow-forwarding function. MEG level filtering
-     * still applies: a frame below the ring MEL is discarded (G.8021 ETHDi). */
-    uint8_t mel = (uint8_t)(pdu[0] >> 5);
-    if (mel < e->cfg.mel)
-        return drop(e, p, ERPS_DROP_MEL);
-    bool own = pdu[1] == ERPS_OPCODE_RAPS && plen >= 12 && memcmp(pdu + 6, e->cfg.node_id, 6) == 0;
-    if (e->cfg.sw_raps_forwarding && !own)
-        sw_forward(e, p, meta, frame, flen, pdu, plen);
-
-    /* Validity check (§10.1.6) for this control process */
     if (ring_id != e->cfg.ring_id)
         return drop(e, p, ERPS_DROP_RING_ID);
-    if (mel != e->cfg.mel)
+    if (pdu[0] >> 5 != e->cfg.mel)
         return drop(e, p, ERPS_DROP_MEL);
     erps_pdu_t pd;
     erps_drop_t why = erps_pdu_decode(pdu, plen, &pd);
@@ -613,6 +599,34 @@ static erps_err_t rx_common(erps_t *e, erps_port_t p, const erps_rx_meta_t *meta
     req.raps = *m;
     erpsi_prio_raps(e, &req);
     return ERPS_OK;
+}
+
+static erps_err_t rx_common(erps_t *e, erps_port_t p, const erps_rx_meta_t *meta, const uint8_t *frame,
+                            size_t flen, const uint8_t *pdu, size_t plen)
+{
+    uint8_t ring_id;
+    if (!erps_is_raps_dmac(meta->dst, &ring_id))
+        return drop(e, p, ERPS_DROP_DA);
+    if (plen < ERPS_PDU_HDR_LEN)
+        return drop(e, p, ERPS_DROP_SHORT);
+    if (pdu[0] >> 5 < e->cfg.mel) /* MEG level filtering (G.8021 ETHDi) */
+        return drop(e, p, ERPS_DROP_MEL);
+
+    /* Forwarding on the R-APS VLAN does not depend on the validity check, like in hardware. A frame with
+     * our own node ID has travelled the whole ring and is not forwarded again. */
+    bool own = pdu[1] == ERPS_OPCODE_RAPS && plen >= 12 && memcmp(pdu + 6, e->cfg.node_id, 6) == 0;
+    bool forward = e->cfg.sw_raps_forwarding && !own;
+    if (forward && channel_open(e)) {
+        sw_forward(e, p, meta, frame, flen, pdu, plen);
+        forward = false;
+    }
+    erps_err_t rc = rx_control(e, p, ring_id, own, pdu, plen);
+    /* A frame that has just opened the blocked port goes on, as if it had come a moment later. Otherwise
+     * each node with a blocked port would stop one, and after several failures the next nodes would have to
+     * wait 5 s each time for the next R-APS(NR,RB). */
+    if (forward && channel_open(e))
+        sw_forward(e, p, meta, frame, flen, pdu, plen);
+    return rc;
 }
 
 erps_err_t erps_rx_frame(erps_t *e, erps_port_t port, const uint8_t *frame, size_t len,

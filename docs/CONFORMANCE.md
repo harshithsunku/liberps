@@ -80,6 +80,9 @@ The Recommendation leaves these points open. Each choice and its reason (also in
    - The chaos test found both cases.
 9. **Software R-APS forwarding** forwards like a hardware R-APS_FF: independently of the local validity check,
    subject to MEG-level filtering (MEL ≥ ring MEL) and to channel blocking. Own frames are never forwarded.
+   A frame that arrives at a blocked port and opens it, usually R-APS(NR,RB), is forwarded after that, as if it had
+   arrived a moment later. Otherwise each node with a blocked port would stop one such frame, and after several
+   failures at once the next node would wait 5 s for the next one. No other node can tell the difference.
 10. **Fail-safe dataplane.** Until the platform confirms every block the state machine asked for, no other port is
     opened and no new R-APS information is transmitted. A failed block is retried every 100 ms. Opening the other
     port, or advertising (NR,RB) or (SF) so that a peer opens one, could close a loop. The FDB is flushed again after

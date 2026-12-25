@@ -454,15 +454,23 @@ TEST(rx_pdu_api_and_sw_forwarding)
     struct mock *m = mock_new_cfg(&c);
     erps_start(m->e, m->now); /* port 0 blocked at init */
     uint8_t f[64];
-    size_t n = mk_frame(f, sizeof f, ERPS_RAPS_NR, true, false, 1, 0x70);
+    size_t n = mk_frame(f, sizeof f, ERPS_RAPS_NR, false, false, 1, 0x10); /* a lower node ID */
     mock_reset(m);
-    /* port 0 blocked: no forwarding */
+    /* port 0 blocked, and stays blocked: no forwarding */
+    erps_rx_frame(m->e, ERPS_PORT1, f, n, m->now);
+    CHECK_PORTS(m, true, false);
+    CHECK_EQ(m->ntx, 0);
+    CHECK_EQ(m->e->ctr.port[1].sw_forwarded, 0);
+    /* a frame that opens port 0 goes on through it */
+    n = mk_frame(f, sizeof f, ERPS_RAPS_NR, true, false, 1, 0x70);
     erps_rx_frame(m->e, ERPS_PORT1, f, n, m->now);
     CHECK_EQ(m->e->state, ERPS_STATE_IDLE);
     CHECK_PORTS(m, false, false);
-    CHECK_EQ(m->ntx, 0);
-    CHECK_EQ(m->e->ctr.port[1].sw_forwarded, 0);
-    /* both unblocked now: forwarded unchanged to the other port */
+    REQUIRE(m->ntx == 1);
+    CHECK_EQ(m->tx[0].port, ERPS_PORT0);
+    CHECK_MEMEQ(m->tx[0].frame, f, n);
+    /* both are open: forwarded unchanged to the other port, once */
+    mock_reset(m);
     erps_rx_frame(m->e, ERPS_PORT1, f, n, m->now);
     REQUIRE(m->ntx == 1);
     CHECK_EQ(m->tx[0].port, ERPS_PORT0);
