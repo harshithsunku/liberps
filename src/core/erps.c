@@ -399,7 +399,10 @@ erps_err_t erps_stop(erps_t *e, erps_time_t now, bool block_ports)
         }
         erps_state_t from = e->state;
         reset_runtime(e);
-        ERPS_LOG(e, NOTICE, FSM, "stop%s", block_ports ? " (ring ports blocked)" : "");
+        ERPS_LOG(e, NOTICE, FSM, "stop%s",
+                 rc != ERPS_OK ? " (a ring port may still be open)"
+                 : block_ports ? " (ring ports blocked)"
+                               : "");
         erps_event_t ev = erps__event(ERPS_EV_STATE_CHANGE);
         ev.u.state.from = from;
         ev.u.state.to = ERPS_STATE_INIT;

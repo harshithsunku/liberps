@@ -1,0 +1,199 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* erps_main(): a complete daemon around a platform table. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include "../rt_internal.h"
+
+#if ERPS_PORT_LINUX_LOOP
+#include <errno.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <sys/signalfd.h>
+#include <unistd.h>
+
+#define MAX_CONFIG (16u * 1024u * 1024u)
+#define DEFAULT_SOCKET "/run/erpsd.sock"
+
+struct options {
+    const char *program, *config, *socket, *level;
+    bool keep_ports;
+};
+
+static void usage(FILE *out, const char *program)
+{
+    fprintf(out,
+            "usage: %s [-c config] [-s socket] [-l level] [-n] [-h]\n"
+            "  -c FILE   commands to run before serving requests\n"
+            "  -s PATH   control socket (default " DEFAULT_SOCKET ")\n"
+            "  -l LEVEL  error|warning|notice|info|debug|trace\n"
+            "  -n        leave the ring ports as they are on exit, whatever shutdown-action says\n"
+            "  -h        show this help\n",
+            program);
+}
+
+static bool valid_level(const char *s)
+{
+    for (int i = ERPS_LOG_ERR; i <= ERPS_LOG_TRACE; i++)
+        if (strcmp(s, erps_log_level_str((erps_log_level_t)i)) == 0)
+            return true;
+    return false;
+}
+
+/* The whole file as text; free() it. NULL: see errno. */
+static char *read_file(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    size_t cap = 4096, len = 0, n;
+    char *text = (char *)malloc(cap);
+    while (text && (n = fread(text + len, 1, cap - len - 1u, f)) > 0) {
+        len += n;
+        if (len + 1u < cap)
+            continue;
+        cap *= 2u;
+        char *grown = cap <= MAX_CONFIG ? (char *)realloc(text, cap) : NULL;
+        if (!grown) {
+            free(text);
+            errno = cap <= MAX_CONFIG ? ENOMEM : EFBIG;
+        }
+        text = grown;
+    }
+    int error = errno; /* also the reason if fread() has failed */
+    if (text && ferror(f)) {
+        free(text);
+        text = NULL;
+    }
+    (void)fclose(f);
+    if (text && memchr(text, '\0', len)) {
+        free(text);
+        text = NULL;
+        error = EINVAL;
+    }
+    if (text)
+        text[len] = '\0';
+    errno = error;
+    return text;
+}
+
+static void to_stderr(void *ctx, const char *text)
+{
+    (void)ctx;
+    (void)fputs(text, stderr);
+}
+
+static bool load_config(erps_rt_t *rt, const struct options *o)
+{
+    char *text = read_file(o->config);
+    if (!text) {
+        fprintf(stderr, "%s: %s: %s\n", o->program, o->config, strerror(errno));
+        return false;
+    }
+    int line = 0;
+    erps_err_t rc = erps_rt_exec_script(rt, text, to_stderr, NULL, &line);
+    free(text);
+    if (rc != ERPS_OK)
+        fprintf(stderr, "%s: %s:%d: %s\n", o->program, o->config, line, erps_strerror(rc));
+    return rc == ERPS_OK;
+}
+
+static void on_signal(void *ctx, int fd, unsigned events)
+{
+    struct signalfd_siginfo info;
+    (void)events;
+    if (read(fd, &info, sizeof info) == (ssize_t)sizeof info)
+        erps_rt_quit((erps_rt_t *)ctx);
+}
+
+static void log_line(void *ctx, const erps_log_record_t *rec)
+{
+    (void)ctx;
+    fprintf(stderr, "[%llu.%06llu] %-7s %-8s %s: %s\n", (unsigned long long)(rec->time / 1000000u),
+            (unsigned long long)(rec->time % 1000000u), erps_log_level_str(rec->level),
+            erps_cat_str(rec->category), rec->ring, rec->text);
+}
+
+static int serve(const struct options *o, const erps_platform_t *platform, void *ctx, int signals)
+{
+    erps_rt_opts_t opts;
+    ERPS_PORT_MEMSET(&opts, 0, sizeof opts);
+    opts.keep_ports = o->keep_ports;
+    erps_platform_t p = *platform;
+    if (!p.log)
+        p.log = log_line;
+    erps_rt_t *rt = NULL;
+    erps_err_t rc = erps_rt_create(&p, ctx, &opts, &rt);
+    if (rc != ERPS_OK) {
+        fprintf(stderr, "%s: cannot start: %s\n", o->program, erps_strerror(rc));
+        return EXIT_FAILURE;
+    }
+    char level[64];
+    (void)ERPS_PORT_SNPRINTF(level, sizeof level, "debug erps level %s", o->level);
+    bool ok = erps_rt_exec(rt, level, to_stderr, NULL) == ERPS_OK &&
+              erps_rt_fd_add(rt, signals, ERPS_FD_READ, on_signal, rt) == ERPS_OK &&
+              erps_rt_listen(rt, o->socket) == ERPS_OK && (!o->config || load_config(rt, o));
+    if (ok)
+        ok = erps_rt_run(rt) == ERPS_OK;
+    (void)erps_rt_fd_del(rt, signals);
+    rc = erps_rt_destroy(rt);
+    if (rc != ERPS_OK)
+        fprintf(stderr, "%s: the state of a ring port is not confirmed: there may be a loop\n", o->program);
+    return ok && rc == ERPS_OK ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+int erps_main(int argc, char **argv, const erps_platform_t *platform, void *ctx)
+{
+    struct options o = { "erpsd", NULL, DEFAULT_SOCKET, "notice", false };
+    if (argc > 0 && argv[0]) {
+        const char *slash = strrchr(argv[0], '/');
+        o.program = slash ? slash + 1 : argv[0];
+    }
+    int opt;
+    while ((opt = getopt(argc, argv, "c:s:l:nh")) != -1) {
+        switch (opt) {
+        case 'c':
+            o.config = optarg;
+            break;
+        case 's':
+            o.socket = optarg;
+            break;
+        case 'l':
+            o.level = optarg;
+            break;
+        case 'n':
+            o.keep_ports = true;
+            break;
+        case 'h':
+            usage(stdout, o.program);
+            return EXIT_SUCCESS;
+        default:
+            usage(stderr, o.program);
+            return 2;
+        }
+    }
+    if (optind != argc || !valid_level(o.level) || !platform) {
+        usage(stderr, o.program);
+        return 2;
+    }
+    /* Before the platform starts threads: they inherit the mask, so the signals come here. */
+    sigset_t mask, old;
+    (void)sigemptyset(&mask);
+    (void)sigaddset(&mask, SIGINT);
+    (void)sigaddset(&mask, SIGTERM);
+    (void)signal(SIGPIPE, SIG_IGN);
+    int signals = pthread_sigmask(SIG_BLOCK, &mask, &old) == 0
+                      ? signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC)
+                      : -1;
+    if (signals < 0) {
+        fprintf(stderr, "%s: signals: %s\n", o.program, strerror(errno));
+        return EXIT_FAILURE;
+    }
+    int rc = serve(&o, platform, ctx, signals);
+    (void)close(signals);
+    (void)pthread_sigmask(SIG_SETMASK, &old, NULL);
+    return rc;
+}
+#else
+typedef int erps_rt_no_main; /* C does not allow an empty source file */
+#endif

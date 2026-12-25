@@ -173,6 +173,12 @@ void erps_clear_counters(erps_t *e)
         ERPS_PORT_MEMSET(&e->ctr, 0, sizeof e->ctr);
 }
 
+void erps_clear_history(erps_t *e)
+{
+    if (e && e->magic == ERPS_MAGIC)
+        e->hist_count = e->hist_next = 0;
+}
+
 /* ------------------------------------------------------------------------------------------ */
 /* Rendering                                                                                  */
 /* ------------------------------------------------------------------------------------------ */

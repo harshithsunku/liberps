@@ -8,7 +8,6 @@
 #include <linux/if_packet.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/epoll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -22,18 +21,27 @@ static struct sock_filter raps_filter[] = {
     BPF_STMT(BPF_RET | BPF_K, 0)
 };
 
-int lnx_port_ref(lnx_t *l, int ifindex, lnx_port_t **out)
+static lnx_port_t *find(const lnx_t *l, int ifindex)
 {
-    for (lnx_port_t *p = l->ports; p; p = p->next) {
-        if (p->ifindex == ifindex) {
-            p->refs++;
-            *out = p;
-            return 0;
-        }
+    lnx_port_t *p = l->ports;
+    while (p && p->ifindex != ifindex)
+        p = p->next;
+    return p;
+}
+
+static void port_read(void *ctx, int fd, unsigned events);
+
+int lnx_port_ref(lnx_t *l, int ifindex)
+{
+    lnx_port_t *p = find(l, ifindex);
+    if (p) {
+        p->refs++;
+        return 0;
     }
-    lnx_port_t *p = calloc(1, sizeof *p);
+    p = calloc(1, sizeof *p);
     if (!p)
-        return -1;
+        return -ENOMEM;
+    p->lnx = l;
     p->fd = -1;
     p->ifindex = ifindex;
     /* Protocol 0: the socket receives nothing until bind() below. Created with ETH_P_ALL it
@@ -60,25 +68,25 @@ int lnx_port_ref(lnx_t *l, int ifindex, lnx_port_t **out)
     addr.sll_ifindex = ifindex;
     if (bind(p->fd, (const struct sockaddr *)&addr, sizeof addr) < 0)
         goto fail;
-    if (lnx_ep_add(l, p->fd, EPOLLIN) < 0)
+    errno = ENOMEM;
+    if (erps_rt_fd_add(l->rt, p->fd, ERPS_FD_READ, port_read, p) != ERPS_OK)
         goto fail;
     p->refs = 1;
     p->next = l->ports;
     l->ports = p;
-    *out = p;
     return 0;
 fail: {
     int saved = errno;
     if (p->fd >= 0)
         close(p->fd);
     free(p);
-    errno = saved;
-    return -1;
+    return -saved;
 }
 }
 
-void lnx_port_unref(lnx_t *l, lnx_port_t *p)
+void lnx_port_unref(lnx_t *l, int ifindex)
 {
+    lnx_port_t *p = find(l, ifindex);
     if (!p || --p->refs)
         return;
     lnx_port_t **pp = &l->ports;
@@ -86,19 +94,17 @@ void lnx_port_unref(lnx_t *l, lnx_port_t *p)
         pp = &(*pp)->next;
     if (*pp)
         *pp = p->next;
-    if (epoll_ctl(l->epfd, EPOLL_CTL_DEL, p->fd, NULL) < 0)
-        lnx_log(l, ERPS_LOG_WARN, "epoll port remove: %s", strerror(errno));
+    (void)erps_rt_fd_del(l->rt, p->fd);
     if (close(p->fd) < 0)
         lnx_log(l, ERPS_LOG_WARN, "close packet socket: %s", strerror(errno));
     free(p);
 }
 
-int lnx_port_tx(lnx_port_t *p, const uint8_t *frame, size_t len)
+int lnx_port_tx(lnx_t *l, int ifindex, const uint8_t *frame, size_t len)
 {
-    if (!p || !frame || len < 14) {
-        errno = EINVAL;
-        return -1;
-    }
+    const lnx_port_t *p = find(l, ifindex);
+    if (!p || len < 14)
+        return -EINVAL;
     struct sockaddr_ll addr;
     memset(&addr, 0, sizeof addr);
     addr.sll_family = AF_PACKET;
@@ -110,13 +116,7 @@ int lnx_port_tx(lnx_port_t *p, const uint8_t *frame, size_t len)
     do {
         n = sendto(p->fd, frame, len, 0, (const struct sockaddr *)&addr, sizeof addr);
     } while (n < 0 && errno == EINTR);
-    if (n < 0)
-        return -1;
-    if ((size_t)n != len) {
-        errno = EIO;
-        return -1;
-    }
-    return 0;
+    return n < 0 ? -errno : (size_t)n != len ? -EIO : 0;
 }
 
 /* The kernel takes the outermost VLAN tag out of the frame and reports it separately. Put it back,
@@ -132,8 +132,11 @@ static size_t restore_vlan_tag(uint8_t *frame, size_t len, uint16_t tpid, uint16
     return len + 4;
 }
 
-void lnx_port_read(lnx_t *l, lnx_port_t *p)
+static void port_read(void *ctx, int fd, unsigned events)
 {
+    const lnx_port_t *p = ctx;
+    lnx_t *l = p->lnx;
+    (void)events;
     for (unsigned count = 0; count < 64; count++) {
         uint8_t frame[4096 + 4];
         char control[CMSG_SPACE(sizeof(struct tpacket_auxdata))];
@@ -148,7 +151,7 @@ void lnx_port_read(lnx_t *l, lnx_port_t *p)
         msg.msg_iovlen = 1;
         msg.msg_control = control;
         msg.msg_controllen = sizeof control;
-        ssize_t n = recvmsg(p->fd, &msg, MSG_DONTWAIT);
+        ssize_t n = recvmsg(fd, &msg, MSG_DONTWAIT);
         if (n < 0) {
             if (errno == EAGAIN || errno == EWOULDBLOCK)
                 return;
@@ -179,7 +182,6 @@ void lnx_port_read(lnx_t *l, lnx_port_t *p)
                                        aux.tp_vlan_tci);
             break;
         }
-        (void)erps_mgr_rx_frame(erps_cli_mgr(l->cli), (uint32_t)p->ifindex, frame, len,
-                                lnx_now());
+        (void)erps_rt_rx(l->rt, (uint32_t)p->ifindex, frame, len);
     }
 }

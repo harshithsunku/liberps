@@ -6,74 +6,34 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include <signal.h>
 #include <sys/types.h>
 
+/* A packet socket, shared by all rings that use the interface. */
 typedef struct lnx_port {
     struct lnx_port *next;
+    lnx_t *lnx;
     int fd;
     int ifindex;
     unsigned refs;
-    bool sf;
 } lnx_port_t;
 
-typedef struct lnx_inst {
-    struct lnx_inst *next;
-    struct lnx *lnx;
-    lnx_port_t *port[2];
-    erps_cli_ring_extra_t extra;
-    char name[ERPS_NAME_MAX];
-    bool initial_sf_pending;
-} lnx_inst_t;
-
-typedef struct lnx_client {
-    struct lnx_client *next;
-    int fd;
-    char in[2049];
-    size_t in_len;
-    char out[131072];
-    size_t out_len;
-    size_t out_off;
-    bool overflow;
-    bool discard_line;
-    bool read_closed;
-} lnx_client_t;
-
 struct lnx {
-    int epfd;
-    int timer_fd;
-    int sig_fd;
-    int ctl_fd;
-    int nl_fd;
-    int link_fd;
+    erps_rt_t *rt;
+    int nl_fd;   /* requests */
+    int link_fd; /* link events */
     unsigned nl_seq;
-    erps_cli_t *cli;
     lnx_port_t *ports;
-    lnx_inst_t *instances;
-    lnx_client_t *clients;
-    unsigned client_count;
     unsigned last_lookup;
-    bool block_on_exit;
-    bool stop;
-    bool shutting_down;
-    bool ctl_bound;
-    bool saved_mask;
-    bool links_stale; /* the kernel dropped link events: read the state again */
-    sigset_t old_mask;
-    char ctl_path[108];
-    erps_log_level_t level;
-    FILE *log;
+    bool links_stale; /* the kernel dropped link events: ignore the queued ones, read the state again */
 };
 
 void lnx_log(lnx_t *l, erps_log_level_t level, const char *fmt, ...)
     __attribute__((format(printf, 3, 4)));
-int lnx_ep_add(lnx_t *l, int fd, uint32_t events);
-int lnx_ep_mod(lnx_t *l, int fd, uint32_t events);
 
-int lnx_port_ref(lnx_t *l, int ifindex, lnx_port_t **out);
-void lnx_port_unref(lnx_t *l, lnx_port_t *p);
-void lnx_port_read(lnx_t *l, lnx_port_t *p);
-int lnx_port_tx(lnx_port_t *p, const uint8_t *frame, size_t len);
+/* 0, or a negative errno. */
+int lnx_port_ref(lnx_t *l, int ifindex);
+void lnx_port_unref(lnx_t *l, int ifindex);
+int lnx_port_tx(lnx_t *l, int ifindex, const uint8_t *frame, size_t len);
 
 typedef struct {
     int ifindex;
@@ -89,9 +49,10 @@ typedef struct {
 int lnx_nl_open(lnx_t *l);
 void lnx_nl_close(lnx_t *l);
 int lnx_nl_get_link(lnx_t *l, int ifindex, lnx_link_info_t *info);
+bool lnx_nl_link_up(unsigned flags);
 int lnx_nl_bridge_filtering(lnx_t *l, int master);
-void lnx_nl_link_events(lnx_t *l);
-int lnx_nl_vlan(lnx_t *l, int ifindex, const erps_cli_ring_extra_t *x, bool add);
-int lnx_nl_flush(lnx_t *l, const lnx_inst_t *inst);
+void lnx_nl_link_events(void *ctx, int fd, unsigned events);
+int lnx_nl_vlan(lnx_t *l, int ifindex, const erps_vlans_t *vlans, bool add);
+int lnx_nl_flush(lnx_t *l, const erps_ring_config_t *ring);
 
 #endif

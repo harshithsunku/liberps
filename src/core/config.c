@@ -72,22 +72,31 @@ erps_err_t erps_config_validate_timers(const erps_config_t *c, char *why, size_t
     if (!c->relaxed_timers && (c->tx_interval_ms != 5000u || c->tx_burst_us > 3333u))
         FAIL("R-APS timing must be a burst spaced <= 3.33 ms then every 5 s (G.8032 10.1.3); "
              "set relaxed_timers for lab values");
+    if (c->fop_timeout_ms < 1 || c->fop_timeout_ms > MAX_RELAXED_MS)
+        FAIL("FOP timeout %u ms out of range", c->fop_timeout_ms);
     return ERPS_OK;
 }
 
 /* Names are words in the command line, keys in JSON and part of log lines: visible ASCII only,
  * without quotes and backslashes. */
+static bool name_char(char ch)
+{
+    return ch >= '!' && ch <= '~' && ch != '"' && ch != '\'' && ch != '\\';
+}
+
 static bool name_ok(const char *s)
 {
-    for (; *s; s++)
-        if (*s < '!' || *s > '~' || *s == '"' || *s == '\'' || *s == '\\')
-            return false;
-    return true;
+    while (name_char(*s))
+        s++;
+    return *s == '\0';
 }
 
 bool erps_name_valid(const char *name)
 {
-    return name && name[0] && strlen(name) < ERPS_NAME_MAX && name_ok(name);
+    size_t n = 0; /* never look further: the name may be an array without an end */
+    while (name && n < ERPS_NAME_MAX && name_char(name[n]))
+        n++;
+    return n > 0 && n < ERPS_NAME_MAX && name[n] == '\0';
 }
 
 erps_err_t erps_config_validate(const erps_config_t *c, char *why, size_t why_len)
@@ -134,8 +143,6 @@ erps_err_t erps_config_validate(const erps_config_t *c, char *why, size_t why_le
         FAIL("R-APS PCP %u out of range 0..7", c->raps_pcp);
     if (c->tx_version != ERPS_TX_VERSION_AUTO && c->tx_version > 31)
         FAIL("tx version %u out of range 0..31", c->tx_version);
-    if (c->fop_timeout_ms < 1 || c->fop_timeout_ms > MAX_RELAXED_MS)
-        FAIL("FOP timeout %u ms out of range", c->fop_timeout_ms);
     if (c->history_depth > ERPS_HISTORY_MAX)
         FAIL("history depth %u exceeds %d", c->history_depth, ERPS_HISTORY_MAX);
     if (c->log_level > ERPS_LOG_TRACE)

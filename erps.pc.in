@@ -6,4 +6,5 @@ Name: erps
 Description: ITU-T G.8032 Ethernet Ring Protection Switching (single ring)
 Version: 0.1.0
 Libs: -L${libdir} -lerps
+Libs.private: -pthread
 Cflags: -I${includedir}

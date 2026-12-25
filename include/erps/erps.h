@@ -296,7 +296,7 @@ ERPS_API bool erps_name_valid(const char *name);
  */
 ERPS_API erps_err_t erps_config_validate(const erps_config_t *cfg, char *why, size_t why_len);
 
-/** Validate only the timer and Tx timing fields (WTR, guard, hold-off, Tx interval / burst,
+/** Validate only the timer and Tx timing fields (WTR, guard, hold-off, Tx interval / burst, FOP timeout,
  *  under relaxed_timers). Used by configuration front ends to reject bad timers early. */
 ERPS_API erps_err_t erps_config_validate_timers(const erps_config_t *cfg, char *why,
                                                 size_t why_len);
@@ -560,6 +560,7 @@ ERPS_API void erps_clear_counters(erps_t *e);
 
 /** Copy up to @p max history entries, oldest first. Returns the number copied. */
 ERPS_API size_t erps_get_history(const erps_t *e, erps_trace_t *out, size_t max);
+ERPS_API void erps_clear_history(erps_t *e);
 
 /** Table 10-2 rows executed since creation: bit r of @p bitmap[r/8] for row r (1..71). */
 ERPS_API void erps_get_row_coverage(const erps_t *e, uint8_t bitmap[9]);

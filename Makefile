@@ -5,6 +5,7 @@
 #   make test                 build + run unit and scenario tests
 #   make CC=clang SAN=address,undefined test
 #   make check                gcc+clang x {plain, ASan+UBSan} x all tests (CI gate)
+#   make tsan                 threads of the runtime under ThreadSanitizer (gcc and clang)
 #   make check-cxx            library compiled as C++17 (g++ and clang++), same tests
 #   make check-cross          PowerPC, s390x (big endian), ARM 32/64 under QEMU, in Docker
 #   make cov                  gcc --coverage, run tests, per-file line coverage of the core
@@ -43,8 +44,9 @@ WARN      += -Werror
 endif
 
 CPPFLAGS  += -Iinclude -Isrc -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE
-CFLAGS    += -std=c11 $(OPT) $(WARN) -fPIC -fvisibility=hidden -fno-strict-aliasing
-LDFLAGS   +=
+CFLAGS    += -std=c11 $(OPT) $(WARN) -fPIC -fvisibility=hidden -fno-strict-aliasing \
+             -pthread
+LDFLAGS   += -pthread
 LDLIBS    +=
 
 ifneq ($(SAN),)
@@ -69,11 +71,11 @@ UNAME_S   := $(shell uname -s)
 
 # ---- sources --------------------------------------------------------------------------------
 CORE_SRC  := $(wildcard src/core/*.c)
-CLI_SRC   := $(wildcard src/cli/*.c)
+RT_SRC    := $(wildcard src/rt/*.c src/rt/linux/*.c src/cli/*.c)
 SIM_SRC   := $(wildcard src/platform/sim/*.c)
 LINUX_SRC := $(wildcard src/platform/linux/*.c)
 
-LIB_SRC   := $(CORE_SRC) $(CLI_SRC)
+LIB_SRC   := $(CORE_SRC) $(RT_SRC)
 LIB_OBJ   := $(LIB_SRC:%.c=$(BUILD)/obj/%.o)
 SIM_OBJ   := $(SIM_SRC:%.c=$(BUILD)/obj/%.o)
 LINUX_OBJ := $(LINUX_SRC:%.c=$(BUILD)/obj/%.o)
@@ -95,7 +97,7 @@ endif
 TESTS     := $(if $(UNIT_SRC),$(BUILD)/test-unit) $(if $(SCEN_SRC),$(BUILD)/test-scenario) \
              $(if $(CHAOS_SRC),$(BUILD)/test-chaos) $(BUILD)/test-port
 
-.PHONY: all lib apps tests test check check-cxx check-cross cross-tests cov fuzz install clean distclean help examples
+.PHONY: all lib apps tests test check tsan check-cxx check-cross cross-tests cov fuzz install clean distclean help examples
 EXAMPLES  := $(patsubst examples/%.c,$(BUILD)/%,$(wildcard examples/*.c))
 
 all: lib apps examples
@@ -110,7 +112,7 @@ tests: $(TESTS)
 
 # ---- compile ----------------------------------------------------------------------------------
 $(BUILD)/obj/src/%.o: CPPFLAGS += -DERPS_BUILDING
-$(BUILD)/obj/src/core/%.o: CFLAGS += $(CORE_FLAGS)
+$(LIB_OBJ): CFLAGS += $(CORE_FLAGS)
 $(LIB_OBJ): $(BUILD)/obj/%.o: %.c
 	@mkdir -p $(dir $@)
 	@$(if $(Q),echo "  $(if $(CXXLIB),CXX,CC )     $<")
@@ -157,13 +159,17 @@ $(BUILD)/test-scenario: $(SCEN_SRC:%.c=$(BUILD)/obj/%.o) $(HARN_SRC:%.c=$(BUILD)
 $(BUILD)/test-chaos: $(CHAOS_SRC:%.c=$(BUILD)/obj/%.o) $(HARN_SRC:%.c=$(BUILD)/obj/%.o) $(LIB_OBJ) $(SIM_OBJ)
 	$(Q)$(LINK) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
-# The core once more, with a porting header that replaces every macro.
-PORT_OBJ  := $(CORE_SRC:src/core/%.c=$(BUILD)/obj/port/%.o)
+# The library once more, with a porting header that replaces every macro: no Linux and no POSIX. Nothing may
+# go around the macros.
+PORT_LIB_SRC := $(filter-out src/rt/linux/%,$(LIB_SRC))
+PORT_OBJ  := $(patsubst src/%.c,$(BUILD)/obj/port/%.o,$(PORT_LIB_SRC))
+PORT_BAN  := malloc|calloc|realloc|free|pthread_.*|sem_.*|v?s?n?printf|f?puts|putchar|stderr|stdout|clock_gettime|abort
 $(PORT_OBJ): CPPFLAGS += -DERPS_BUILDING -DERPS_PORT_HEADER='"nos_port.h"' -Itests/port
-$(PORT_OBJ): $(BUILD)/obj/port/%.o: src/core/%.c
+$(PORT_OBJ): $(BUILD)/obj/port/%.o: src/%.c
 	@mkdir -p $(dir $@)
 	$(Q)$(COMPILE_LIB) -MMD -MP -c $< -o $@
 $(BUILD)/test-port: $(BUILD)/obj/tests/port/test_port.o $(HARN_SRC:%.c=$(BUILD)/obj/%.o) $(PORT_OBJ)
+	@! nm -u $(PORT_OBJ) | grep -E '^ *U ($(PORT_BAN))(@.*)?$$' || { echo "not through erps_port.h"; false; }
 	$(Q)$(LINK) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 test: all tests
@@ -177,22 +183,35 @@ e2e: all
 
 # ---- CI gate ----------------------------------------------------------------------------------
 CHECK_CCS  ?= gcc clang
-check:
-	@set -e; for cc in $(CHECK_CCS); do \
-	  for san in "" "address,undefined"; do \
-	    echo "######## CC=$$cc SAN=$$san"; \
-	    $(MAKE) --no-print-directory CC=$$cc SAN=$$san test; \
-	  done; done
+CHECK_JOBS := $(foreach cc,$(CHECK_CCS),check-$(cc) check-$(cc)-san check-$(cc)-tsan)
+CXX_JOBS   := cxx-g++ cxx-clang++ cxx-example
+.PHONY: $(CHECK_JOBS) $(CXX_JOBS)
+# "make -j check" runs the builds side by side
+check: $(CHECK_JOBS)
 	@echo "######## check: ALL GREEN"
+tsan: $(filter %-tsan,$(CHECK_JOBS))
+check-cxx: $(CXX_JOBS)
+	@echo "######## check-cxx: ALL GREEN"
 
-check-cxx:
-	@set -e; for cxx in g++ clang++; do \
-	  echo "######## library as C++17: $$cxx"; \
-	  $(MAKE) --no-print-directory CC=gcc CXXLIB=$$cxx test; \
-	done
+$(addprefix check-,$(CHECK_CCS)): check-%:
+	@echo "######## CC=$*"
+	@$(MAKE) --no-print-directory CC=$* SAN= test
+$(patsubst %,check-%-san,$(CHECK_CCS)): check-%-san:
+	@echo "######## CC=$* SAN=address,undefined"
+	@$(MAKE) --no-print-directory CC=$* SAN=address,undefined test
+$(patsubst %,check-%-tsan,$(CHECK_CCS)): check-%-tsan:
+	@echo "######## CC=$* SAN=thread"
+	@$(MAKE) --no-print-directory CC=$* SAN=thread build/$*-thread/test-unit
+	@build/$*-thread/test-unit thread_ rt_ rtc_ linux_ cli_
+
+# The library as C++17, tested by the same tests.
+cxx-g++ cxx-clang++: cxx-%:
+	@echo "######## library as C++17: $*"
+	@$(MAKE) --no-print-directory CC=gcc CXXLIB=$* test
+cxx-example:
 	@echo "######## examples/my_erps_port.h"
 	gcc $(CPPFLAGS) -std=c11 -Wall -Wextra -Werror -fsyntax-only -Iexamples \
-	  -DERPS_PORT_HEADER='"my_erps_port.h"' $(CORE_SRC)
+	  -DERPS_PORT_HEADER='"my_erps_port.h"' $(PORT_LIB_SRC)
 
 # Other CPUs: big endian with 32 and 64 bits, and ARM. All tests run under QEMU user emulation.
 CROSS      := powerpc-linux-gnu:qemu-ppc s390x-linux-gnu:qemu-s390x \
@@ -216,7 +235,9 @@ $(CROSS_JOBS): cross-%:
 cov:
 	@rm -rf build/gcc-cov
 	$(MAKE) --no-print-directory CC=gcc COV=1 test
-	@python3 -I tools/covsum.py build/gcc-cov src/core
+	@python3 -I tools/covsum.py build/gcc-cov src/core 95
+	@python3 -I tools/covsum.py build/gcc-cov src/rt 90
+	@python3 -I tools/covsum.py build/gcc-cov src/cli 90
 
 # ---- benchmark --------------------------------------------------------------------------------
 .PHONY: bench
@@ -226,21 +247,24 @@ bench: $(BUILD)/bench
 	@$(BUILD)/bench
 
 # ---- fuzzing ----------------------------------------------------------------------------------
-FUZZ_SRC     := $(wildcard tests/fuzz/fuzz_*.c)
+# "make -j fuzz" runs the targets side by side
+FUZZ_NAMES   := $(patsubst tests/fuzz/%.c,%,$(wildcard tests/fuzz/fuzz_*.c))
 FUZZ_BUILD   := build/fuzz
 FUZZ_SECONDS ?= 60
 FUZZ_FLAGS   := -std=c11 -O1 -g -Iinclude -Isrc -Itests -DERPS_TESTING -D_DEFAULT_SOURCE \
-                -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all
-fuzz:
-	@mkdir -p $(FUZZ_BUILD)
-	@set -e; for f in $(FUZZ_SRC); do \
-	  n=$$(basename $$f .c); \
-	  clang $(FUZZ_FLAGS) -o $(FUZZ_BUILD)/$$n $$f $(LIB_SRC) $(SIM_SRC); \
-	  mkdir -p fuzz-corpus/$$n; \
-	  echo "== $$n ($(FUZZ_SECONDS)s)"; \
-	  $(FUZZ_BUILD)/$$n -max_total_time=$(FUZZ_SECONDS) -print_final_stats=1 \
-	    -dict=tests/fuzz/dict/erps.dict fuzz-corpus/$$n; \
-	done
+                -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -pthread
+.PHONY: fuzz $(addprefix run-,$(FUZZ_NAMES))
+$(FUZZ_BUILD)/%: tests/fuzz/%.c $(LIB_SRC) $(SIM_SRC) $(wildcard include/erps/*.h src/*/*.h)
+	@mkdir -p $(@D)
+	$(Q)clang $(FUZZ_FLAGS) -o $@ $< $(LIB_SRC) $(SIM_SRC)
+$(addprefix run-,$(FUZZ_NAMES)): run-%: $(FUZZ_BUILD)/%
+	@mkdir -p fuzz-corpus/$*
+	@echo "== $* ($(FUZZ_SECONDS)s)"
+	@$< -max_total_time=$(FUZZ_SECONDS) -print_final_stats=1 -dict=tests/fuzz/dict/erps.dict \
+	  -artifact_prefix=$(FUZZ_BUILD)/ fuzz-corpus/$* > $(FUZZ_BUILD)/$*.log 2>&1 || \
+	  { tail -40 $(FUZZ_BUILD)/$*.log; exit 1; }
+	@grep -E "number_of_executed|DONE" $(FUZZ_BUILD)/$*.log
+fuzz: $(addprefix run-,$(FUZZ_NAMES))
 
 # ---- install ----------------------------------------------------------------------------------
 install: lib $(SIMLIB)

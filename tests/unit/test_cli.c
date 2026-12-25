@@ -1,239 +1,117 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* Command layer: configuration, enable/disable, operator commands, show, running-config. */
-#include "erps/erps_cli.h"
-#include "erps/erps_pdu.h"
-#include "harness.h"
+/* The commands: configuration, enable and disable, operator commands, show, debug, running-config. */
+#include "nos.h"
 
-#include <stdlib.h>
-#include <string.h>
+static const char *const ring_r1 =
+    "erps ring R1 ring-id 1 raps-vid 100 port0 eth1 port1 eth2 role owner rpl-port 1 "
+    "protected-vlans 10-20";
 
-struct fake {
-    erps_time_t now;
-    int binds, unbinds;
-    unsigned port_masks[8][2];
-    unsigned flushes;
-    erps_cli_ring_extra_t last_extra;
-    bool port_fails;
-    uint32_t bind_handle0; /* if set: the platform changes these when a ring is enabled */
-    uint16_t bind_raps_vid;
-};
-
-struct capture {
-    char buf[65536];
-    size_t len;
-};
-
-static void cap_out(void *ctx, const char *text)
+static struct nos *with_r1(void)
 {
-    struct capture *c = ctx;
-    size_t n = strlen(text);
-    if (c->len + n < sizeof c->buf) {
-        memcpy(c->buf + c->len, text, n + 1);
-        c->len += n;
-    }
-}
-
-static erps_time_t f_now(void *ctx)
-{
-    return ((struct fake *)ctx)->now;
-}
-
-static int f_lookup(void *ctx, const char *name, uint32_t *handle, uint8_t mac[6])
-{
-    (void)ctx;
-    if (strncmp(name, "eth", 3) != 0)
-        return -1;
-    *handle = (uint32_t)atoi(name + 3);
-    mac[0] = 0x02;
-    mac[5] = (uint8_t)*handle;
-    return 0;
-}
-
-static int f_sysmac(void *ctx, uint8_t mac[6])
-{
-    (void)ctx;
-    static const uint8_t m[6] = { 0x02, 0xaa, 0, 0, 0, 0x01 };
-    memcpy(mac, m, 6);
-    return 0;
-}
-
-struct binding {
-    struct fake *f;
-    int slot;
-};
-
-static int b_tx(void *u, erps_port_t p, const uint8_t *fr, size_t n)
-{
-    (void)u, (void)p, (void)fr, (void)n;
-    return 0;
-}
-
-static int b_port(void *u, erps_port_t p, unsigned mask)
-{
-    struct binding *b = u;
-    if (b->f->port_fails)
-        return -5;
-    b->f->port_masks[b->slot][p] = mask;
-    return 0;
-}
-
-static int b_flush(void *u)
-{
-    struct binding *b = u;
-    b->f->flushes++;
-    return 0;
-}
-
-static void b_log(void *u, erps_log_level_t lvl, const char *msg)
-{
-    (void)u;
-    (void)lvl;
-    th_log("      log: %s\n", msg);
-}
-
-static int f_bind(void *ctx, erps_config_t *cfg, const erps_cli_ring_extra_t *x,
-                  erps_ops_t *ops, void **user, char *err, size_t errlen)
-{
-    struct fake *f = ctx;
-    if (f->bind_handle0)
-        cfg->port[0].handle = f->bind_handle0;
-    if (f->bind_raps_vid)
-        cfg->raps_vid = f->bind_raps_vid;
-    if (!erps_cli_vlan_test(x, 10) && erps_cli_vlan_test(x, 4000)) {
-        snprintf(err, errlen, "vlan 4000 not allowed");
-        return -1;
-    }
-    struct binding *b = calloc(1, sizeof *b);
-    b->f = f;
-    b->slot = f->binds++ % 8;
-    f->last_extra = *x;
-    ops->tx = b_tx;
-    ops->set_port_state = b_port;
-    ops->flush_fdb = b_flush;
-    ops->log = b_log;
-    *user = b;
-    return 0;
-}
-
-static void f_unbind(void *ctx, void *user)
-{
-    ((struct fake *)ctx)->unbinds++;
-    free(user);
-}
-
-static erps_cli_t *new_cli(struct fake *f)
-{
-    memset(f, 0, sizeof *f);
-    f->now = ERPS_SEC(100);
-    erps_cli_platform_t p = { .ctx = f, .now = f_now, .port_lookup = f_lookup,
-                              .system_mac = f_sysmac, .instance_bind = f_bind,
-                              .instance_unbind = f_unbind };
-    erps_cli_t *cli = erps_cli_create(&p);
-    REQUIRE(cli != NULL);
-    return cli;
-}
-
-static erps_err_t run(erps_cli_t *cli, struct capture *c, const char *line)
-{
-    c->len = 0;
-    c->buf[0] = '\0';
-    erps_err_t rc = erps_cli_exec(cli, line, cap_out, c);
-    th_log("    > %s\n%s", line, c->buf);
-    return rc;
+    struct nos *n = nos_new(NULL, NULL);
+    REQUIRE(run(n, ring_r1) == ERPS_OK);
+    REQUIRE(run(n, "erps ring R1 enable") == ERPS_OK);
+    return n;
 }
 
 TEST(cli_configure_enable_show)
 {
-    struct fake f;
-    struct capture c;
-    erps_cli_t *cli = new_cli(&f);
-    CHECK_EQ(run(cli, &c, "erps ring R1 ring-id 1 raps-vid 100 port0 eth1 port1 eth2"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "erps ring R1 role owner rpl-port 1"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "erps ring R1 timers wtr 1m guard 200ms holdoff 100ms"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "erps ring R1 protected-vlans 10-20,30"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "erps ring R1 enable"), ERPS_OK);
-    CHECK_EQ(f.binds, 1);
-    CHECK(erps_cli_vlan_test(&f.last_extra, 15));
-    CHECK(!erps_cli_vlan_test(&f.last_extra, 21));
-    CHECK(erps_cli_vlan_test(&f.last_extra, 30));
-    CHECK_EQ(f.port_masks[0][1], ERPS_BLOCK_TRAFFIC | ERPS_BLOCK_RAPS); /* RPL blocked */
-    CHECK_EQ(f.port_masks[0][0], 0);
+    struct nos *n = nos_new(NULL, NULL);
+    CHECK_EQ(run(n, "erps ring R1 ring-id 1 raps-vid 100 port0 eth1 port1 eth2"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring R1 role owner rpl-port 1"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring R1 timers wtr 1m guard 200ms holdoff 100ms"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring R1 protected-vlans 10-20,30"), ERPS_OK);
+    CHECK_EQ(n->ups, 0);
+    CHECK_EQ(run(n, "erps ring R1 enable"), ERPS_OK);
+    CHECK_EQ(n->ups, 1);
+    CHECK(erps_vlans_has(&n->vlans, 15) && !erps_vlans_has(&n->vlans, 21) && erps_vlans_has(&n->vlans, 30));
+    CHECK_EQ(nos_block(n, "R1", 2), BOTH_BLOCKED); /* the RPL */
+    CHECK_EQ(nos_block(n, "R1", 1), 0);
 
-    CHECK_EQ(run(cli, &c, "show erps"), ERPS_OK);
-    CHECK(strstr(c.buf, "R1") && strstr(c.buf, "Pending") && strstr(c.buf, "eth2:B"));
-    CHECK_EQ(run(cli, &c, "show erps ring R1 detail"), ERPS_OK);
-    CHECK(strstr(c.buf, "Role: rpl-owner, RPL port 1 (eth2)") != NULL);
-    CHECK(strstr(c.buf, "WTR 1m00s") != NULL);
-    CHECK_EQ(run(cli, &c, "show erps ring R1 json"), ERPS_OK);
-    CHECK(c.buf[0] == '{' && strstr(c.buf, "\"state\":\"Pending\""));
-    CHECK_EQ(run(cli, &c, "show erps summary json"), ERPS_OK);
-    CHECK(strstr(c.buf, "{\"rings\":[{\"name\":\"R1\"") != NULL);
+    CHECK_EQ(run(n, "show erps"), ERPS_OK);
+    CHECK(says(n, "R1") && says(n, "Pending") && says(n, "eth2:B"));
+    CHECK_EQ(run(n, "show erps ring R1 detail"), ERPS_OK);
+    CHECK(says(n, "Role: rpl-owner, RPL port 1 (eth2)") && says(n, "WTR 1m00s"));
+    CHECK_EQ(run(n, "show erps ring R1 json"), ERPS_OK);
+    CHECK(n->out[0] == '{' && says(n, "\"state\":\"Pending\""));
+    CHECK_EQ(run(n, "show erps summary json"), ERPS_OK);
+    CHECK(says(n, "{\"rings\":[{\"name\":\"R1\""));
 
     /* operator commands */
-    f.now += ERPS_SEC(1);
-    CHECK_EQ(run(cli, &c, "erps ring R1 force-switch port 0"), ERPS_OK);
-    CHECK_EQ(erps_get_config(erps_mgr_find(erps_cli_mgr(cli), "R1"))->ring_id, 1);
-    erps_status_t st;
-    erps_get_status(erps_mgr_find(erps_cli_mgr(cli), "R1"), &st);
-    CHECK_EQ(st.state, ERPS_STATE_FORCED_SWITCH);
-    CHECK_EQ(run(cli, &c, "erps ring R1 manual-switch port 1"), ERPS_E_REJECTED);
-    CHECK(strstr(c.buf, "% manual-switch rejected") != NULL);
-    CHECK_EQ(run(cli, &c, "erps ring R1 clear"), ERPS_OK);
+    nos_pass(n, ERPS_SEC(1));
+    CHECK_EQ(run(n, "erps ring R1 force-switch port 0"), ERPS_OK);
+    CHECK_EQ(status(n, "R1").status.state, ERPS_STATE_FORCED_SWITCH);
+    CHECK_EQ(run(n, "erps ring R1 manual-switch port 1"), ERPS_E_REJECTED);
+    CHECK(says(n, "% manual-switch rejected"));
+    CHECK_EQ(run(n, "erps ring R1 clear"), ERPS_OK);
 
-    /* live changes: timers yes, ring-id no */
-    CHECK_EQ(run(cli, &c, "erps ring R1 timers wtr 2m"), ERPS_OK);
-    CHECK_EQ(erps_get_config(erps_mgr_find(erps_cli_mgr(cli), "R1"))->wtr_ms, 120000);
-    CHECK_EQ(run(cli, &c, "erps ring R1 ring-id 5"), ERPS_E_STATE);
-    CHECK(strstr(c.buf, "disable it first") != NULL);
-    CHECK_EQ(run(cli, &c, "erps ring R1 timers wtr 13m"), ERPS_E_CONFIG);
+    /* live changes: timers yes, ring ID no */
+    CHECK_EQ(run(n, "erps ring R1 timers wtr 2m"), ERPS_OK);
+    CHECK_EQ(run(n, "show erps ring R1 config"), ERPS_OK);
+    CHECK(says(n, "WTR 2m00s"));
+    CHECK_EQ(run(n, "erps ring R1 ring-id 5"), ERPS_E_STATE);
+    CHECK(says(n, "disable it first"));
+    CHECK_EQ(run(n, "erps ring R1 timers wtr 13m"), ERPS_E_CONFIG);
 
-    CHECK_EQ(run(cli, &c, "debug erps ring R1 level debug"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "clear erps counters"), ERPS_OK);
-
-    CHECK_EQ(run(cli, &c, "erps ring R1 disable"), ERPS_OK);
-    CHECK_EQ(f.unbinds, 1);
-    CHECK_EQ(f.port_masks[0][0], ERPS_BLOCK_TRAFFIC | ERPS_BLOCK_RAPS); /* both blocked */
-    CHECK_EQ(run(cli, &c, "show erps"), ERPS_OK);
-    CHECK(strstr(c.buf, "Disabled") != NULL);
-    CHECK_EQ(run(cli, &c, "no erps ring R1"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "show erps ring R1"), ERPS_E_NOTFOUND);
-    erps_cli_destroy(cli);
+    CHECK_EQ(run(n, "erps ring R1 disable"), ERPS_OK);
+    CHECK_EQ(n->downs, 1);
+    CHECK_EQ(nos_block(n, "R1", 1), BOTH_BLOCKED);
+    CHECK_EQ(nos_block(n, "R1", 2), BOTH_BLOCKED);
+    CHECK_EQ(run(n, "show erps"), ERPS_OK);
+    CHECK(says(n, "Disabled"));
+    CHECK_EQ(run(n, "no erps ring R1"), ERPS_OK);
+    CHECK_EQ(run(n, "show erps ring R1"), ERPS_E_NOTFOUND);
+    nos_end(n);
 }
 
 TEST(cli_errors)
 {
-    struct fake f;
-    struct capture c;
-    erps_cli_t *cli = new_cli(&f);
-    CHECK_EQ(run(cli, &c, "erps ring R1 ring-id 300"), ERPS_E_INVAL);
-    CHECK(strstr(c.buf, "1..239") != NULL);
-    CHECK_EQ(run(cli, &c, "show erps"), ERPS_OK);
-    CHECK(strstr(c.buf, "no rings") != NULL); /* failed create leaves nothing behind */
-    CHECK_EQ(run(cli, &c, "erps ring R1 port0 bogus0"), ERPS_E_NOTFOUND);
-    CHECK_EQ(run(cli, &c, "erps ring R1 raps-vid 10 wtr 5x"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "erps ring R1 raps-vid 10 frobnicate"), ERPS_E_INVAL);
-    CHECK(strstr(c.buf, "unknown keyword") != NULL);
-    CHECK_EQ(run(cli, &c, "erps ring R1 raps-vid 10"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "erps ring R1 enable"), ERPS_E_CONFIG); /* ports missing */
-    CHECK_EQ(run(cli, &c, "erps ring R1 port0 eth1 port1 eth1"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "erps ring R1 enable"), ERPS_E_CONFIG); /* same port twice */
-    CHECK_EQ(run(cli, &c, "erps ring R1 port1 eth2 protected-vlans 4000"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "erps ring R1 enable"), ERPS_E_PLATFORM);
-    CHECK(strstr(c.buf, "vlan 4000 not allowed") != NULL);
-    CHECK_EQ(run(cli, &c, "erps ring R1 clear"), ERPS_E_STATE);
-    CHECK_EQ(run(cli, &c, "frobnicate"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "# a comment"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "   "), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "help"), ERPS_OK);
-    CHECK(strstr(c.buf, "force-switch") != NULL);
-    erps_cli_destroy(cli);
+    struct nos *n = nos_new(NULL, NULL);
+    CHECK_EQ(run(n, "erps ring R1 ring-id 300"), ERPS_E_INVAL);
+    CHECK(says(n, "1..239"));
+    CHECK_EQ(run(n, "show erps"), ERPS_OK);
+    CHECK(says(n, "no rings")); /* a line that fails leaves nothing behind */
+    CHECK_EQ(run(n, "erps ring R1 raps-vid 10 wtr 5x"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "erps ring R1 raps-vid 10 frobnicate"), ERPS_E_INVAL);
+    CHECK(says(n, "unknown keyword"));
+    CHECK_EQ(run(n, "erps ring R1 raps-vid 10"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring R1 enable"), ERPS_E_CONFIG); /* ports missing */
+    CHECK(says(n, "port0 is not set"));
+    CHECK_EQ(run(n, "erps ring R1 port0 eth1 port1 eth1 protected-vlans 4000"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring R1 enable"), ERPS_E_CONFIG);
+    CHECK(says(n, "same port"));
+    CHECK_EQ(run(n, "erps ring R1 port1 eth2"), ERPS_OK);
+    n->fail_up = true;
+    CHECK_EQ(run(n, "erps ring R1 enable"), ERPS_E_PLATFORM);
+    CHECK(says(n, "no free spanning tree group"));
+    CHECK_EQ(n->downs, 0); /* ring_up() has cleaned up itself */
+    n->ups = 0;
+    CHECK_EQ(run(n, "erps ring R1 clear"), ERPS_E_STATE);
+    CHECK_EQ(run(n, "frobnicate"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "# a comment"), ERPS_OK);
+    CHECK_EQ(run(n, "   "), ERPS_OK);
+    CHECK_EQ(run(n, "help"), ERPS_OK);
+    CHECK(says(n, "force-switch"));
+    nos_end(n);
+}
+
+/* Interfaces may come up after the configuration is read. */
+TEST(cli_port_must_exist_when_enabled)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    CHECK_EQ(run(n, "erps ring R1 raps-vid 100 port0 eth1 port1 eth99 protected-vlans 10"), ERPS_OK);
+    CHECK(says(n, "note: there is no port eth99"));
+    CHECK_EQ(run(n, "erps ring R1 enable"), ERPS_E_NOTFOUND);
+    CHECK(says(n, "there is no port eth99"));
+    CHECK_EQ(run(n, "erps ring R1 port1 eth2"), ERPS_OK);
+    CHECK(!says(n, "note"));
+    CHECK_EQ(run(n, "erps ring R1 enable"), ERPS_OK);
+    nos_end(n);
 }
 
 TEST(cli_running_config_round_trip)
 {
-    struct fake f;
-    struct capture c, c2;
-    erps_cli_t *cli = new_cli(&f);
+    struct nos *n = nos_new(NULL, NULL);
     const char *script = "erps ring R1 ring-id 3 raps-vid 200 mel 5 port0 eth1 port1 eth2\n"
                          "erps ring R1 node-id 02:00:00:00:00:42\n"
                          "erps ring R1 role neighbour rpl-port 0\n"
@@ -241,202 +119,203 @@ TEST(cli_running_config_round_trip)
                          "erps ring R1 non-revertive\n"
                          "erps ring R1 protected-vlans 1-5,7,9-10\n"
                          "erps ring R1 sw-forwarding on\n"
+                         "erps ring R1 shutdown-action keep\n"
                          "erps ring R1 enable\n"
-                         "erps ring R2 ring-id 4 raps-vid 201 port0 eth3 port1 eth4\n";
-    int line = 0;
-    CHECK_EQ(erps_cli_exec_script(cli, script, cap_out, &c, &line), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "show running-config erps"), ERPS_OK);
-    th_log("%s", c.buf);
-    CHECK(strstr(c.buf, "erps ring R1 timers wtr 7m guard 1s holdoff 300ms") != NULL);
-    CHECK(strstr(c.buf, "erps ring R1 protected-vlans 1-5,7,9-10") != NULL);
-    CHECK(strstr(c.buf, "erps ring R1 enable") != NULL);
-    CHECK(strstr(c.buf, "erps ring R2 enable") == NULL);
+                         "erps ring R2 ring-id 4 raps-vid 201 port0 eth3 port1 eth4\r\n"
+                         "erps ring R3 init-timer wtb pcp 5 fop-pm off fop-to on fop-timeout 30s "
+                         "relaxed-timers on wtr 1h guard 5ms compat-version 1 shutdown-action forward"; /* no \n */
+    int line = 7;
+    CHECK_EQ(erps_rt_exec_script(n->rt, script, NULL, NULL, &line), ERPS_OK);
+    CHECK_EQ(line, 0);
+    CHECK_EQ(run(n, "show running-config erps"), ERPS_OK);
+    CHECK(says(n, "erps ring R1 timers wtr 7m guard 1s holdoff 300ms\n"));
+    CHECK(says(n, "erps ring R1 protected-vlans 1-5,7,9-10\n"));
+    CHECK(says(n, "erps ring R1 shutdown-action keep\n"));
+    CHECK(says(n, "erps ring R1 enable\n") && !says(n, "erps ring R2 enable"));
+    CHECK(says(n, "wtr 1h guard 5ms"));
 
-    /* replaying the running-config on a fresh CLI reproduces it exactly */
-    struct fake f2;
-    erps_cli_t *cli2 = new_cli(&f2);
-    char saved[65536];
-    snprintf(saved, sizeof saved, "%s", c.buf);
-    CHECK_EQ(erps_cli_exec_script(cli2, saved, cap_out, &c2, &line), ERPS_OK);
-    CHECK_EQ(run(cli2, &c2, "show running-config erps"), ERPS_OK);
-    CHECK_STREQ(c2.buf, saved);
+    /* the same commands in a new runtime give exactly the same configuration */
+    struct nos *n2 = nos_new(NULL, NULL);
+    CHECK_EQ(erps_rt_exec_script(n2->rt, n->out, NULL, NULL, NULL), ERPS_OK);
+    static const char *const names[] = { "R1", "R2", "R3" };
+    for (int i = 0; i < 3; i++) {
+        erps_ring_config_t a, b;
+        CHECK_EQ(erps_rt_ring_get(n->rt, names[i], &a), ERPS_OK);
+        CHECK_EQ(erps_rt_ring_get(n2->rt, names[i], &b), ERPS_OK);
+        CHECK_MEMEQ(&a, &b, sizeof a);
+    }
+    CHECK_EQ(run(n2, "show running-config erps"), ERPS_OK);
+    CHECK_STREQ(n2->out, n->out);
 
-    /* script errors report the line */
-    CHECK_EQ(erps_cli_exec_script(cli2, "help\nerps ring X ring-id 999\nhelp\n", cap_out, &c2,
-                                  &line),
+    /* a script ends at the first error */
+    CHECK_EQ(erps_rt_exec_script(n2->rt, "help\nerps ring X ring-id 999\nno erps ring R2\n", NULL, NULL, &line),
              ERPS_E_INVAL);
     CHECK_EQ(line, 2);
-    erps_cli_destroy(cli);
-    erps_cli_destroy(cli2);
-}
-
-TEST(cli_attach_external_instance)
-{
-    struct fake f;
-    struct capture c;
-    erps_cli_t *cli = new_cli(&f);
-    erps_config_t cfg;
-    erps_config_init(&cfg);
-    snprintf(cfg.name, sizeof cfg.name, "ext");
-    cfg.raps_vid = 7;
-    cfg.node_id[0] = 2;
-    cfg.node_id[5] = 9;
-    erps_ops_t ops = { .tx = b_tx, .set_port_state = b_port, .flush_fdb = b_flush, .log = b_log };
-    struct binding b = { &f, 7 };
-    erps_t *e = NULL;
-    REQUIRE(erps_create(&cfg, &ops, &b, &e) == ERPS_OK);
-    erps_start(e, f.now);
-    CHECK_EQ(erps_cli_attach(cli, e), ERPS_OK);
-    CHECK_EQ(erps_cli_attach(cli, e), ERPS_E_EXISTS);
-    CHECK_EQ(run(cli, &c, "show erps ring ext status"), ERPS_OK);
-    CHECK(strstr(c.buf, "Pending") != NULL);
-    CHECK_EQ(run(cli, &c, "erps ring ext manual-switch port 1"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "erps ring ext ring-id 9"), ERPS_E_UNSUPPORTED);
-    CHECK_EQ(run(cli, &c, "show running-config erps"), ERPS_OK);
-    CHECK_EQ(c.len, 0);
-    erps_cli_destroy(cli); /* does not destroy external instances */
-    erps_destroy(e);
+    CHECK_EQ(run(n2, "show erps ring R2"), ERPS_OK);
+    nos_end(n);
+    nos_end(n2);
 }
 
 TEST(cli_command_table)
 {
-    size_t n = 0;
-    const erps_cli_cmd_t *t = erps_cli_commands(&n);
-    CHECK(n >= 20);
-    for (size_t i = 0; i < n; i++)
+    size_t count = 0;
+    const erps_rt_cmd_t *t = erps_rt_commands(&count);
+    CHECK(count >= 20);
+    for (size_t i = 0; i < count; i++)
         CHECK(t[i].syntax && t[i].help && t[i].syntax[0] && t[i].help[0]);
+    CHECK(erps_rt_commands(NULL) == t);
 }
 
 TEST(cli_views_and_misc_paths)
 {
-    struct fake f;
-    struct capture c;
-    erps_cli_t *cli = new_cli(&f);
-    CHECK_EQ(run(cli, &c,
-                 "erps ring R1 ring-id 2 raps-vid 300 port0 eth5 port1 eth6 node-id 02:00:00:00:00:09 "
-                 "pcp 5 fop-pm off fop-to on fop-timeout 30s relaxed-timers on wtr 20s compat-version 1 "
-                 "mel 3 role neighbor rpl-port port1"),
+    struct nos *n = nos_new(NULL, NULL);
+    CHECK_EQ(run(n, "erps ring R1 ring-id 2 raps-vid 300 port0 eth5 port1 eth6 node-id 02:00:00:00:00:09 "
+                    "pcp 5 fop-pm off fop-to on fop-timeout 30s relaxed-timers on wtr 20s compat-version 1 "
+                    "mel 3 role neighbor rpl-port port1 protected-vlans 7"),
              ERPS_OK);
-    CHECK_EQ(run(cli, &c, "show erps ring R1"), ERPS_OK); /* disabled: shows config */
-    CHECK(strstr(c.buf, "disabled") != NULL);
-    CHECK_EQ(run(cli, &c, "show erps ring R1 json"), ERPS_OK);
-    CHECK(strstr(c.buf, "\"enabled\":false") != NULL);
-    CHECK_EQ(run(cli, &c, "erps ring R1 enable"), ERPS_OK);
-    static const char *views[] = { "status", "config", "counters", "history", "detail" };
+    CHECK_EQ(run(n, "show erps ring R1"), ERPS_OK); /* disabled: shows the configuration */
+    CHECK(says(n, "disabled") && says(n, "erps ring R1 mel 3") == false && says(n, "mel 3"));
+    CHECK_EQ(run(n, "show erps ring R1 json"), ERPS_OK);
+    CHECK(says(n, "\"enabled\":false"));
+    CHECK_EQ(run(n, "erps ring R1 enable"), ERPS_OK);
+    static const char *const views[] = { "status", "config", "counters", "history", "detail" };
     for (size_t i = 0; i < 5; i++) {
         char cmd[64];
         snprintf(cmd, sizeof cmd, "show erps ring R1 %s", views[i]);
-        CHECK_EQ(run(cli, &c, cmd), ERPS_OK);
-        CHECK(c.len > 0);
+        CHECK_EQ(run(n, cmd), ERPS_OK);
+        CHECK(n->out_len > 0);
     }
-    CHECK_EQ(run(cli, &c, "show erps ring R1 bogus"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "show erps running-config"), ERPS_OK);
-    CHECK(strstr(c.buf, "pcp 5") && strstr(c.buf, "fop-pm off") && strstr(c.buf, "fop-to on") &&
-          strstr(c.buf, "fop-timeout 30s") && strstr(c.buf, "compat-version 1") &&
-          strstr(c.buf, "relaxed-timers on") && strstr(c.buf, "role neighbour rpl-port 1"));
-    CHECK_EQ(run(cli, &c, "show running-config"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "show running-config foo"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "show bogus"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "show erps foo bar"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "debug erps level info"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "debug erps level loud"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "debug erps ring R9 level info"), ERPS_E_NOTFOUND);
-    CHECK_EQ(run(cli, &c, "clear erps ring R1 counters"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "clear erps ring R9 counters"), ERPS_E_NOTFOUND);
-    CHECK_EQ(run(cli, &c, "clear erps bogus"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "erps ring R1 flush-event"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "erps ring R1 force-switch"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "erps ring R1 force-switch 1"), ERPS_E_REJECTED); /* compat v1 */
-    CHECK(strstr(c.buf, "compatible-version 1") != NULL);
-    CHECK_EQ(run(cli, &c, "erps ring R1 manual-switch 0"), ERPS_E_REJECTED);
-    CHECK_EQ(run(cli, &c, "erps ring R1 non-revertive"), ERPS_OK);  /* live */
-    CHECK_EQ(run(cli, &c, "erps ring R1 port0 eth7"), ERPS_E_STATE);
-    CHECK_EQ(run(cli, &c, "erps ring R1"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "erps ring R9 enable"), ERPS_E_NOTFOUND);
-    CHECK_EQ(run(cli, &c, "erps ring R9 clear"), ERPS_E_NOTFOUND);
-    CHECK_EQ(run(cli, &c, "no erps ring R9"), ERPS_E_NOTFOUND);
-    CHECK_EQ(run(cli, &c, "erps ring R2 node-id zz"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "erps ring R2 role boss"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "erps ring R2 sw-forwarding maybe"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "erps ring R2 protected-vlans 5-2"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "erps ring R2 raps-vid"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "erps ring R2 timers wtr 5"), ERPS_E_CONFIG); /* checked at config time */
-    CHECK(strstr(c.buf, "WTR") != NULL);
-    CHECK_EQ(run(cli, &c, "erps ring THIS-NAME-IS-WAY-TOO-LONG-FOR-A-RING ring-id 1"), ERPS_E_INVAL);
-    CHECK_EQ(erps_cli_exec(cli, NULL, cap_out, &c), ERPS_E_INVAL);
-    CHECK(erps_cli_ring_extra(cli, "R1") != NULL);
-    CHECK(erps_cli_ring_extra(cli, "nope") == NULL);
-    CHECK(erps_cli_mgr(cli) != NULL);
-    erps_cli_destroy(cli);
+    CHECK_EQ(run(n, "show erps ring R1 bogus"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "show erps running-config"), ERPS_OK);
+    CHECK(says(n, "pcp 5") && says(n, "fop-pm off") && says(n, "fop-to on") && says(n, "fop-timeout 30s") &&
+          says(n, "compat-version 1") && says(n, "relaxed-timers on") && says(n, "role neighbour rpl-port 1"));
+    CHECK_EQ(run(n, "show running-config"), ERPS_OK);
+    CHECK_EQ(run(n, "show running-config foo"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "show bogus"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "show erps foo bar"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "show"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "clear erps ring R1 counters"), ERPS_OK);
+    CHECK_EQ(run(n, "clear erps ring R9 counters"), ERPS_E_NOTFOUND);
+    CHECK_EQ(run(n, "clear erps bogus"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "clear erps"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "erps ring R1 flush-event"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring R1 force-switch"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "erps ring R1 force-switch 1"), ERPS_E_REJECTED); /* compat v1 */
+    CHECK(says(n, "compatible-version 1"));
+    CHECK_EQ(run(n, "erps ring R1 manual-switch 0"), ERPS_E_REJECTED);
+    CHECK_EQ(run(n, "erps ring R1 non-revertive"), ERPS_OK); /* live */
+    CHECK_EQ(run(n, "erps ring R1 port0 eth7"), ERPS_E_STATE);
+    CHECK_EQ(run(n, "erps ring R1"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "erps ring R9 enable"), ERPS_E_NOTFOUND);
+    CHECK_EQ(run(n, "erps ring R9 clear"), ERPS_E_NOTFOUND);
+    CHECK_EQ(run(n, "no erps ring R9"), ERPS_E_NOTFOUND);
+    CHECK_EQ(run(n, "no erps"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "erps ring R2 timers wtr 5"), ERPS_E_CONFIG); /* checked when it is entered */
+    CHECK(says(n, "WTR"));
+    CHECK_EQ(run(n, "show erps ring R1 detail"), ERPS_OK);
+    CHECK_EQ(erps_rt_exec(n->rt, NULL, nos_print, n), ERPS_E_INVAL);
+    CHECK_EQ(erps_rt_exec(NULL, "help", nos_print, n), ERPS_E_INVAL);
+    CHECK_EQ(erps_rt_exec_script(n->rt, NULL, nos_print, n, NULL), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "show version"), ERPS_OK);
+    CHECK(says(n, erps_version()));
+    nos_end(n);
+}
 
-    /* a CLI without platform hooks: numeric port handles, rings cannot be enabled */
-    erps_cli_t *bare = erps_cli_create(NULL);
-    REQUIRE(bare);
-    CHECK_EQ(erps_cli_exec(bare, "erps ring X raps-vid 10 port0 3 port1 4 node-id 02:00:00:00:00:01",
-                           cap_out, &c),
+TEST(cli_rejects_bad_values)
+{
+    static const char *const bad[] = {
+        "node-id zz",          "node-id 1:2:3:4:5",      "node-id 1:2:3:4:5:6:7", "node-id 1:2:3:4:5-6",
+        "node-id 123456789012", "role boss",             "sw-forwarding maybe",   "protected-vlans 5-2",
+        "protected-vlans 0",   "protected-vlans 4095",   "protected-vlans 1,,2",  "protected-vlans 1-",
+        "protected-vlans add", "protected-vlans add x",  "protected-vlans 1;2",   "raps-vid",
+        "raps-vid 0",          "raps-vid 4095",          "raps-vid 1x",           "raps-vid -1",
+        "raps-vid 99999999999999999999",                 "mel 8",                 "pcp 8",
+        "compat-version 3",    "wtr 5000000000",         "wtr 2000h",             "wtr s",
+        "wtr",                 "init-timer now",         "rpl-port 2",            "shutdown-action open",
+        "port0 a\"b",          "fop-timeout 0ms",        "timers wtr 20m",        "guard 3s",
+        "port0 a-name-that-is-longer-than-an-interface-name-can-be",
+    };
+    struct nos *n = nos_new(NULL, NULL);
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        char cmd[128];
+        snprintf(cmd, sizeof cmd, "erps ring R2 ring-id 2 %s", bad[i]);
+        erps_err_t rc = run(n, cmd);
+        if (rc != ERPS_E_INVAL && rc != ERPS_E_CONFIG)
+            th_fail(__FILE__, __LINE__, "accepted: %s", bad[i]);
+        CHECK_EQ(n->out[0], '%');
+        CHECK_EQ(run(n, "show erps ring R2"), ERPS_E_NOTFOUND);
+    }
+    CHECK_EQ(run(n, "erps ring THIS-NAME-IS-WAY-TOO-LONG-FOR-A-RING ring-id 1"), ERPS_E_INVAL);
+    /* what is unusual but clear is accepted */
+    CHECK_EQ(run(n, "erps ring R2 node-id 2-0-0-0-0-a protected-vlans none init-timer wtr fop-pm enable "
+                    "role none rpl-port port0 wtr 60000"),
              ERPS_OK);
-    CHECK_EQ(erps_cli_exec(bare, "erps ring X port0 eth1", cap_out, &c), ERPS_E_INVAL);
-    CHECK_EQ(erps_cli_exec(bare, "erps ring X enable", cap_out, &c), ERPS_E_UNSUPPORTED);
-    erps_cli_destroy(bare);
+    CHECK_EQ(run(n, "show erps ring R2"), ERPS_OK);
+    CHECK(says(n, "node-id 02:00:00:00:00:0a") && says(n, "wtr 1m"));
+    CHECK_EQ(run(n, "erps ring R2 node-id auto"), ERPS_OK);
+    CHECK_EQ(run(n, "show erps ring R2"), ERPS_OK);
+    CHECK(!says(n, "node-id"));
+    nos_end(n);
+}
+
+/* A NOS without port names: ports are numbers. */
+TEST(cli_ports_are_numbers_without_a_lookup)
+{
+    erps_platform_t p = nos_platform();
+    p.port_lookup = NULL;
+    p.system_mac = NULL;
+    struct nos *n = nos_new(&p, NULL);
+    CHECK_EQ(run(n, "erps ring X raps-vid 10 port0 3 port1 eth1 protected-vlans 5"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring X enable"), ERPS_E_INVAL);
+    CHECK(says(n, "port1 must be a number"));
+    CHECK_EQ(run(n, "erps ring X port1 4294967296"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring X enable"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "erps ring X port1 4"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring X enable"), ERPS_E_CONFIG);
+    CHECK(says(n, "node-id is not set"));
+    CHECK_EQ(run(n, "erps ring X node-id 02:00:00:00:00:01"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring X enable"), ERPS_OK);
+    CHECK_NE(nos_block(n, "X", 3), 99);
+    CHECK_NE(nos_block(n, "X", 4), 99);
+    nos_end(n);
 }
 
 /* review2-2: a fragmented VLAN set (every odd VID) must survive show running-config -> replay */
 TEST(cli_running_config_long_vlan_list_round_trip)
 {
-    struct fake f, f2;
-    struct capture *c = calloc(1, sizeof *c), *c2 = calloc(1, sizeof *c2);
-    REQUIRE(c && c2);
-    erps_cli_t *cli = new_cli(&f);
-    CHECK_EQ(run(cli, c, "erps ring R1 ring-id 1 raps-vid 4094 port0 eth1 port1 eth2"), ERPS_OK);
-    CHECK_EQ(run(cli, c, "erps ring R1 protected-vlans 1-2"), ERPS_OK);
+    struct nos *n = nos_new(NULL, NULL), *n2 = nos_new(NULL, NULL);
+    CHECK_EQ(run(n, "erps ring R1 ring-id 1 raps-vid 4094 port0 eth1 port1 eth2"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring R1 protected-vlans 1-2"), ERPS_OK);
     for (unsigned v = 3; v <= 4093; v += 2) {
         char cmd[64];
         snprintf(cmd, sizeof cmd, "erps ring R1 protected-vlans add %u", v);
-        REQUIRE(run(cli, c, cmd) == ERPS_OK);
+        REQUIRE(run(n, cmd) == ERPS_OK);
     }
-    CHECK_EQ(run(cli, c, "erps ring R1 protected-vlans remove 2"), ERPS_OK);
-    CHECK_EQ(run(cli, c, "erps ring R1 init-timer wtb"), ERPS_OK);
-    const erps_cli_ring_extra_t *x = erps_cli_ring_extra(cli, "R1");
-    REQUIRE(x);
-    CHECK(erps_cli_vlan_test(x, 1) && !erps_cli_vlan_test(x, 2) && erps_cli_vlan_test(x, 4093));
-    CHECK_EQ(run(cli, c, "show running-config erps"), ERPS_OK);
-    CHECK(strstr(c->buf, "...") == NULL);
-    CHECK(strstr(c->buf, "protected-vlans add ") != NULL); /* split over several lines */
-    CHECK(strstr(c->buf, "init-timer wtb") != NULL);
-    char *saved = strdup(c->buf);
-    erps_cli_t *cli2 = new_cli(&f2);
-    int line = 0;
-    CHECK_EQ(erps_cli_exec_script(cli2, saved, cap_out, c2, &line), ERPS_OK);
-    const erps_cli_ring_extra_t *x2 = erps_cli_ring_extra(cli2, "R1");
-    REQUIRE(x2);
-    CHECK_MEMEQ(x->vlans, x2->vlans, sizeof x->vlans);
-    CHECK_EQ(run(cli2, c2, "show running-config erps"), ERPS_OK);
-    CHECK_STREQ(c2->buf, saved);
-    free(saved);
-    erps_cli_destroy(cli);
-    erps_cli_destroy(cli2);
-    free(c);
-    free(c2);
+    CHECK_EQ(run(n, "erps ring R1 protected-vlans remove 2"), ERPS_OK);
+    erps_ring_config_t a, b;
+    REQUIRE(erps_rt_ring_get(n->rt, "R1", &a) == ERPS_OK);
+    CHECK(erps_vlans_has(&a.vlans, 1) && !erps_vlans_has(&a.vlans, 2) && erps_vlans_has(&a.vlans, 4093));
+    CHECK_EQ(run(n, "show running-config erps"), ERPS_OK);
+    CHECK(!says(n, "...") && says(n, "protected-vlans add ")); /* split over several lines */
+    CHECK_EQ(erps_rt_exec_script(n2->rt, n->out, NULL, NULL, NULL), ERPS_OK);
+    REQUIRE(erps_rt_ring_get(n2->rt, "R1", &b) == ERPS_OK);
+    CHECK_MEMEQ(&a, &b, sizeof a);
+    CHECK_EQ(run(n2, "show running-config erps"), ERPS_OK);
+    CHECK_STREQ(n2->out, n->out);
+    nos_end(n);
+    nos_end(n2);
 }
-
-static const char *const ring_r1 =
-    "erps ring R1 ring-id 1 raps-vid 100 port0 eth1 port1 eth2 role owner rpl-port 1 "
-    "protected-vlans 10-20";
 
 TEST(cli_runs_without_an_output_function)
 {
     static const char *const cmds[] = { "show erps", "show erps ring R1", "show erps ring R1 json",
                                         "show erps ring R1 detail", "show running-config erps",
-                                        "help", "nonsense" };
-    struct fake f;
-    struct capture c;
-    erps_cli_t *cli = new_cli(&f);
-    REQUIRE(run(cli, &c, ring_r1) == ERPS_OK);
-    REQUIRE(run(cli, &c, "erps ring R1 enable") == ERPS_OK);
+                                        "show erps tech-support", "help" };
+    struct nos *n = with_r1();
     for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++)
-        CHECK_EQ(erps_cli_exec(cli, cmds[i], NULL, NULL),
-                 strcmp(cmds[i], "nonsense") ? ERPS_OK : ERPS_E_INVAL);
-    erps_cli_destroy(cli);
+        CHECK_EQ(erps_rt_exec(n->rt, cmds[i], NULL, NULL), ERPS_OK);
+    CHECK_EQ(erps_rt_exec(n->rt, "nonsense", NULL, NULL), ERPS_E_INVAL);
+    nos_end(n);
 }
 
 /* "erps ring R1 clear counters" is an easy slip for "clear erps ring R1 counters". It used to
@@ -448,69 +327,59 @@ TEST(cli_rejects_extra_words)
         "erps ring R1 force-switch 1 now",   "erps ring R1 manual-switch port 1 now",
         "erps ring R1 flush-event now",      "erps ring R1 disable now",
         "erps ring R1 enable now",           "show erps ring R1 status now",
-        "show erps ring R1 status now json",
+        "show erps ring R1 status now json", "no erps ring R1 now",
+        "clear erps ring R1 counters now",   "debug erps ring R1 level debug now",
+        "show erps runtime now",             "show erps log 5 now",
+        "show version now",                  "show debugging erps now",
+        "no debug erps ring R1 all now",     "show erps tech-support json",
     };
-    struct fake f;
-    struct capture c;
-    erps_status_t st;
-    erps_cli_t *cli = new_cli(&f);
-    REQUIRE(run(cli, &c, ring_r1) == ERPS_OK);
-    REQUIRE(run(cli, &c, "erps ring R1 enable") == ERPS_OK);
-    REQUIRE(run(cli, &c, "erps ring R1 force-switch port 0") == ERPS_OK);
+    struct nos *n = with_r1();
+    REQUIRE(run(n, "erps ring R1 force-switch port 0") == ERPS_OK);
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
-        CHECK_EQ(run(cli, &c, bad[i]), ERPS_E_INVAL);
-        CHECK(strstr(c.buf, "usage") != NULL);
-        erps_t *e = erps_mgr_find(erps_cli_mgr(cli), "R1");
-        REQUIRE(e != NULL);
-        erps_get_status(e, &st);
-        CHECK_EQ(st.state, ERPS_STATE_FORCED_SWITCH);
+        CHECK_EQ(run(n, bad[i]), ERPS_E_INVAL);
+        CHECK(says(n, "usage"));
+        CHECK_EQ(status(n, "R1").status.state, ERPS_STATE_FORCED_SWITCH);
     }
-    erps_cli_destroy(cli);
+    nos_end(n);
 }
 
 /* Names end up in JSON, in log lines and in the control protocol. */
 TEST(cli_rejects_unprintable_names)
 {
     static const char *const bad[] = { "a\"b", "a\\b", "a'b", "a\001b", "a\177b", "a\303\251" };
-    struct fake f;
-    struct capture c;
-    erps_cli_t *cli = new_cli(&f);
+    struct nos *n = nos_new(NULL, NULL);
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         char cmd[96];
         snprintf(cmd, sizeof cmd, "erps ring %s ring-id 1", bad[i]);
-        CHECK_EQ(run(cli, &c, cmd), ERPS_E_INVAL);
+        CHECK_EQ(run(n, cmd), ERPS_E_INVAL);
         snprintf(cmd, sizeof cmd, "erps ring R1 port0 eth%s", bad[i]);
-        CHECK_EQ(run(cli, &c, cmd), ERPS_E_INVAL);
+        CHECK_EQ(run(n, cmd), ERPS_E_INVAL);
     }
-    CHECK_EQ(run(cli, &c, "show erps summary json"), ERPS_OK);
-    CHECK(strstr(c.buf, "\"rings\":[]") != NULL);
-    erps_cli_destroy(cli);
+    CHECK_EQ(run(n, "show erps summary json"), ERPS_OK);
+    CHECK(says(n, "\"rings\":[]"));
+    nos_end(n);
 }
 
 /* The operator must hear about ports that may still forward after the ring was stopped. */
 TEST(cli_disable_reports_unconfirmed_block)
 {
-    struct fake f;
-    struct capture c;
-    erps_cli_t *cli = new_cli(&f);
-    REQUIRE(run(cli, &c, ring_r1) == ERPS_OK);
-    REQUIRE(run(cli, &c, "erps ring R1 enable") == ERPS_OK);
-    f.port_fails = true;
-    CHECK_EQ(run(cli, &c, "erps ring R1 disable"), ERPS_E_PLATFORM);
-    CHECK(strstr(c.buf, "not confirm") != NULL);
-    CHECK_EQ(f.unbinds, 1);
-    CHECK_EQ(run(cli, &c, "show erps"), ERPS_OK);
-    CHECK(strstr(c.buf, "Disabled") != NULL);
-    CHECK_EQ(run(cli, &c, "erps ring R1 disable"), ERPS_OK); /* nothing left to stop */
+    struct nos *n = with_r1();
+    n->fail_state = true;
+    CHECK_EQ(run(n, "erps ring R1 disable"), ERPS_E_PLATFORM);
+    CHECK(says(n, "not confirm") && says(n, "loop"));
+    CHECK_EQ(n->downs, 1);
+    CHECK_EQ(run(n, "show erps"), ERPS_OK);
+    CHECK(says(n, "Disabled"));
+    CHECK_EQ(run(n, "erps ring R1 disable"), ERPS_OK); /* nothing left to stop */
 
-    f.port_fails = false;
-    REQUIRE(run(cli, &c, "erps ring R1 enable") == ERPS_OK);
-    f.port_fails = true;
-    CHECK_EQ(run(cli, &c, "no erps ring R1"), ERPS_E_PLATFORM);
-    CHECK(strstr(c.buf, "not confirm") != NULL);
-    CHECK_EQ(run(cli, &c, "no erps ring R1"), ERPS_OK); /* the second attempt deletes it */
-    CHECK_EQ(run(cli, &c, "show erps ring R1"), ERPS_E_NOTFOUND);
-    erps_cli_destroy(cli);
+    n->fail_state = false;
+    REQUIRE(run(n, "erps ring R1 enable") == ERPS_OK);
+    n->fail_state = true;
+    CHECK_EQ(run(n, "no erps ring R1"), ERPS_E_PLATFORM);
+    CHECK(says(n, "not confirm"));
+    CHECK_EQ(run(n, "no erps ring R1"), ERPS_OK); /* the second attempt deletes it */
+    CHECK_EQ(run(n, "show erps ring R1"), ERPS_E_NOTFOUND);
+    nos_end(n);
 }
 
 /* Two rings on one port must not both control the same VLAN, or each other's R-APS VLAN. */
@@ -523,92 +392,65 @@ TEST(cli_rejects_vlan_conflicts_on_a_shared_port)
         { "raps-vid 15 port0 eth2 port1 eth3 protected-vlans 30", "15" },
         { "raps-vid 101 port0 eth3 port1 eth1 protected-vlans 100", "100" },
         { "raps-vid 101 port0 eth3 port1 eth4 protected-vlans 101", "101" }, /* its own */
+        { "raps-vid 101 port0 eth3 port1 eth4 protected-vlans none", "nothing to protect" },
     };
-    struct fake f;
-    struct capture c;
-    erps_cli_t *cli = new_cli(&f);
-    REQUIRE(run(cli, &c, ring_r1) == ERPS_OK);
-    REQUIRE(run(cli, &c, "erps ring R1 enable") == ERPS_OK);
+    struct nos *n = with_r1();
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         char cmd[128];
         snprintf(cmd, sizeof cmd, "erps ring R2 ring-id 2 %s", bad[i].second);
-        CHECK_EQ(run(cli, &c, cmd), ERPS_OK);
-        CHECK_EQ(run(cli, &c, "erps ring R2 enable"), ERPS_E_CONFIG);
-        CHECK(strstr(c.buf, bad[i].word) != NULL);
+        CHECK_EQ(run(n, cmd), ERPS_OK);
+        CHECK_EQ(run(n, "erps ring R2 enable"), ERPS_E_CONFIG);
+        CHECK(says(n, bad[i].word));
     }
     /* the same VLANs on other ports, or other VLANs on a shared port, are fine */
-    CHECK_EQ(run(cli, &c, "erps ring R2 raps-vid 101 port0 eth3 port1 eth4 protected-vlans 10-20"),
+    CHECK_EQ(run(n, "erps ring R2 raps-vid 101 port0 eth3 port1 eth4 protected-vlans 10-20"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring R2 enable"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring R3 ring-id 3 raps-vid 102 port0 eth1 port1 eth2 protected-vlans 21-30"),
              ERPS_OK);
-    CHECK_EQ(run(cli, &c, "erps ring R2 enable"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "erps ring R3 ring-id 3 raps-vid 102 port0 eth1 port1 eth2 "
-                          "protected-vlans 21-30"),
-             ERPS_OK);
-    CHECK_EQ(run(cli, &c, "erps ring R3 enable"), ERPS_OK);
-    erps_cli_destroy(cli);
+    CHECK_EQ(run(n, "erps ring R3 enable"), ERPS_OK);
+    /* instances on the same physical ring need different R-APS VLANs, whatever the ring ID (10.1.1) */
+    CHECK_EQ(run(n, "erps ring R4 ring-id 4 raps-vid 102 port0 eth2 port1 eth1 protected-vlans 31"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring R4 enable"), ERPS_E_EXISTS);
+    CHECK(says(n, "102") && says(n, "R3"));
+    nos_end(n);
 }
 
 /* A wrong R-APS VLAN or ring ID on one side is the most common wiring mistake: show it. */
 TEST(cli_shows_raps_that_matches_no_ring)
 {
-    struct fake f;
-    struct capture c;
-    erps_cli_t *cli = new_cli(&f);
-    REQUIRE(run(cli, &c, ring_r1) == ERPS_OK);
-    REQUIRE(run(cli, &c, "erps ring R1 enable") == ERPS_OK);
-    CHECK_EQ(run(cli, &c, "show erps"), ERPS_OK);
-    CHECK(strstr(c.buf, "no ring here") == NULL);
+    struct nos *n = with_r1();
+    CHECK_EQ(run(n, "show erps"), ERPS_OK);
+    CHECK(!says(n, "no ring here"));
 
-    erps_frame_params_t fp;
-    memset(&fp, 0, sizeof fp);
-    fp.ring_id = 7;
-    fp.vid = 101;
-    fp.mel = 7;
-    fp.version = 1;
-    fp.src[0] = 2;
-    erps_raps_msg_t msg;
-    memset(&msg, 0, sizeof msg);
-    msg.node_id[0] = 2;
     uint8_t frame[128];
-    size_t n = erps_frame_encode(&fp, &msg, frame, sizeof frame);
-    REQUIRE(n > 0);
-    erps_mgr_t *m = erps_cli_mgr(cli);
-    CHECK_EQ(erps_mgr_rx_frame(m, 2, frame, n, f.now), ERPS_E_NOTFOUND);
-    CHECK_EQ(erps_mgr_rx_frame(m, 2, frame, n, f.now), ERPS_E_NOTFOUND);
-    CHECK_EQ(run(cli, &c, "show erps"), ERPS_OK);
-    CHECK(strstr(c.buf, "2 R-APS frames") && strstr(c.buf, "eth2") && strstr(c.buf, "VLAN 101") &&
-          strstr(c.buf, "ring ID 7"));
-    CHECK_EQ(run(cli, &c, "show erps summary json"), ERPS_OK);
-    CHECK(strstr(c.buf, "\"unmatched_raps\":{\"count\":2,\"port\":\"eth2\",\"vid\":101,"
-                        "\"ring_id\":7}") != NULL);
-    CHECK_EQ(run(cli, &c, "clear erps counters"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "show erps"), ERPS_OK);
-    CHECK(strstr(c.buf, "no ring here") == NULL);
-    erps_cli_destroy(cli);
+    size_t len = raps_frame(frame, sizeof frame, 7, 101, ERPS_RAPS_NR, 9);
+    CHECK_EQ(erps_rt_rx(n->rt, 2, frame, len), ERPS_OK);
+    CHECK_EQ(erps_rt_rx(n->rt, 2, frame, len), ERPS_OK);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    CHECK_EQ(run(n, "show erps"), ERPS_OK);
+    CHECK(says(n, "2 R-APS frames") && says(n, "eth2") && says(n, "VLAN 101") && says(n, "ring ID 7"));
+    CHECK_EQ(run(n, "show erps summary json"), ERPS_OK);
+    CHECK(says(n, "\"unmatched_raps\":{\"count\":2,\"port\":\"eth2\",\"vid\":101,\"ring_id\":7}"));
+    CHECK_EQ(run(n, "clear erps counters"), ERPS_OK);
+    CHECK_EQ(run(n, "show erps"), ERPS_OK);
+    CHECK(!says(n, "no ring here"));
+    nos_end(n);
 }
 
-/* An interface that was deleted and created again has a new handle, which only the platform knows.
- * The conflict check must use what is really running. */
+/* An interface that was deleted and created again has a new handle. The conflict check must use what is
+ * really running. */
 TEST(cli_vlan_conflict_check_uses_the_running_config)
 {
-    struct fake f;
-    struct capture c;
-    erps_cli_t *cli = new_cli(&f);
-    REQUIRE(run(cli, &c, ring_r1) == ERPS_OK);
-    f.bind_handle0 = 10; /* R1 configured on eth1 = 1, but that is port 10 by now */
-    REQUIRE(run(cli, &c, "erps ring R1 enable") == ERPS_OK);
-    f.bind_handle0 = 0;
-    CHECK_EQ(run(cli, &c, "erps ring R2 ring-id 2 raps-vid 101 port0 eth10 port1 eth3 "
-                          "protected-vlans 10"),
-             ERPS_OK);
-    CHECK_EQ(run(cli, &c, "erps ring R2 enable"), ERPS_E_CONFIG);
-    CHECK_EQ(f.binds, f.unbinds + 1); /* only R1 is still bound */
-
-    f.bind_raps_vid = 21; /* the platform picks an R-APS VLAN that R3 itself protects */
-    CHECK_EQ(run(cli, &c, "erps ring R3 ring-id 3 raps-vid 102 port0 eth5 port1 eth6 "
-                          "protected-vlans 21"),
-             ERPS_OK);
-    CHECK_EQ(run(cli, &c, "erps ring R3 enable"), ERPS_E_CONFIG);
-    erps_cli_destroy(cli);
+    struct nos *n = nos_new(NULL, NULL);
+    REQUIRE(run(n, ring_r1) == ERPS_OK);
+    n->handle_shift = 9; /* eth1 is port 10 now */
+    REQUIRE(run(n, "erps ring R1 enable") == ERPS_OK);
+    n->handle_shift = 0;
+    CHECK_EQ(run(n, "erps ring R2 ring-id 2 raps-vid 101 port0 eth10 port1 eth3 protected-vlans 10"), ERPS_OK);
+    CHECK_EQ(run(n, "erps ring R2 enable"), ERPS_E_CONFIG);
+    CHECK(says(n, "VLAN 10 is already protected by ring R1"));
+    CHECK_EQ(n->ups, 1);
+    nos_end(n);
 }
 
 /* Messages repeat what was typed. A control character in them would break the framing of the control
@@ -617,17 +459,143 @@ TEST(cli_rejects_control_characters)
 {
     static const char *const bad[] = { "show erps ring bad\036name", "un\033[2Jknown", "show \177",
                                        "erps ring R1 role \0369" };
-    struct fake f;
-    struct capture c;
-    erps_cli_t *cli = new_cli(&f);
+    struct nos *n = nos_new(NULL, NULL);
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
-        CHECK_EQ(run(cli, &c, bad[i]), ERPS_E_INVAL);
-        for (const char *p = c.buf; *p; p++)
+        CHECK_EQ(run(n, bad[i]), ERPS_E_INVAL);
+        for (const char *p = n->out; *p; p++)
             CHECK(*p == '\n' || (*p >= ' ' && *p <= '~'));
     }
-    CHECK_EQ(run(cli, &c, "# any text in a comment: \303\251"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "\tshow erps\r"), ERPS_OK);
-    CHECK_EQ(run(cli, &c, "help me"), ERPS_E_INVAL);
-    CHECK_EQ(run(cli, &c, "show erps running-config json"), ERPS_E_INVAL);
-    erps_cli_destroy(cli);
+    CHECK_EQ(run(n, "# any text in a comment: \303\251"), ERPS_OK);
+    CHECK_EQ(run(n, "\tshow erps\r"), ERPS_OK);
+    CHECK_EQ(run(n, "help me"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "show erps running-config json"), ERPS_E_INVAL);
+    nos_end(n);
+}
+
+/* What a user types is quoted in the log: it must not forge a line there or control a terminal. */
+TEST(cli_log_text_is_printable)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    CHECK_EQ(run(n, "debug erps level info"), ERPS_OK);
+    CHECK_EQ(run(n, "erps\033[2J x\r"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "bad\1 word"), ERPS_E_INVAL);
+    erps_rt_log(n->rt, ERPS_LOG_WARN, "no\nname", "line one\nline two \xff");
+    CHECK_EQ(run(n, "show erps log"), ERPS_OK);
+    CHECK(strstr(n->out, "command 'erps?[2J x"));
+    CHECK(strstr(n->out, "line one?line two ?"));
+    CHECK(!strstr(n->out, "no?name"));
+    for (const char *p = n->out; *p; p++)
+        CHECK(*p == '\n' || (*p >= ' ' && *p <= '~'));
+    nos_end(n);
+}
+
+TEST(cli_line_limits)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    char line[2300];
+    memset(line, ' ', sizeof line);
+    memcpy(line + 2030, "help", 5);
+    CHECK_EQ(run(n, line), ERPS_OK);
+    memset(line, 'x', 2048);
+    line[2048] = '\0';
+    CHECK_EQ(run(n, line), ERPS_E_INVAL);
+    CHECK(says(n, "too long"));
+    for (int i = 0; i < 100; i += 2)
+        memcpy(line + i, "a ", 3);
+    CHECK_EQ(run(n, line), ERPS_E_INVAL);
+    CHECK(says(n, "too many words"));
+    nos_end(n);
+}
+
+TEST(cli_debug_levels_and_categories)
+{
+    struct nos *n = with_r1();
+    CHECK_EQ(run(n, "show debugging erps"), ERPS_OK);
+    CHECK(says(n, "(runtime)") && says(n, "R1               notice   -"));
+    CHECK_EQ(run(n, "debug erps ring R1 level debug"), ERPS_OK);
+    CHECK_EQ(run(n, "debug erps ring R1 rx"), ERPS_OK);
+    CHECK_EQ(run(n, "debug erps ring R1 fsm"), ERPS_OK);
+    CHECK_EQ(run(n, "show debugging"), ERPS_OK);
+    CHECK(says(n, "R1               debug    fsm rx") && says(n, "(runtime)        notice   -"));
+    CHECK_EQ(run(n, "no debug erps ring R1 rx"), ERPS_OK);
+    CHECK_EQ(run(n, "show debugging erps"), ERPS_OK);
+    CHECK(says(n, "debug    fsm\n"));
+    CHECK_EQ(run(n, "no debug erps"), ERPS_OK);
+    CHECK_EQ(run(n, "debug erps level warn"), ERPS_OK); /* all rings, and those to come */
+    CHECK_EQ(run(n, "erps ring R2 ring-id 2"), ERPS_OK);
+    CHECK_EQ(run(n, "show debugging erps"), ERPS_OK);
+    CHECK(says(n, "(runtime)        warning  -") && says(n, "R1               warning  -") &&
+          says(n, "R2               warning  -"));
+    CHECK_EQ(run(n, "debug erps all"), ERPS_OK);
+    CHECK_EQ(run(n, "show debugging erps"), ERPS_OK);
+    CHECK(says(n, "fsm") && says(n, "platform") && says(n, "cli"));
+
+    /* a live change of something else keeps them */
+    CHECK_EQ(run(n, "erps ring R1 wtr 3m"), ERPS_OK);
+    erps_ring_config_t c;
+    CHECK_EQ(erps_rt_ring_get(n->rt, "R1", &c), ERPS_OK);
+    CHECK_EQ(c.cfg.debug, ERPS_CAT_ALL);
+    CHECK_EQ(c.cfg.log_level, ERPS_LOG_WARN);
+
+    CHECK_EQ(run(n, "debug erps level loud"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "debug erps"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "debug erps nothing"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "no debug erps level debug"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "debug erps ring R9 level info"), ERPS_E_NOTFOUND);
+    nos_end(n);
+}
+
+TEST(cli_log_and_runtime)
+{
+    erps_rt_opts_t opts = { .log_entries = 8 };
+    struct nos *n = nos_new(NULL, &opts);
+    CHECK_EQ(run(n, "show erps log"), ERPS_OK);
+    CHECK_EQ(n->out_len, 0);
+    CHECK_EQ(run(n, "debug erps level info"), ERPS_OK);
+    REQUIRE(run(n, ring_r1) == ERPS_OK);
+    REQUIRE(run(n, "erps ring R1 enable") == ERPS_OK);
+    CHECK_EQ(run(n, "erps ring R1 frob"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "show erps log 1"), ERPS_OK);
+    CHECK(says(n, "command 'erps ring ...' failed") && strchr(n->out, '\n')[1] == '\0');
+    for (int i = 0; i < 20; i++)
+        CHECK_EQ(run(n, "nonsense"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "show erps log"), ERPS_OK);
+    int lines = 0;
+    for (const char *p = n->out; *p; p++)
+        lines += *p == '\n';
+    CHECK_EQ(lines, 8);
+    CHECK_EQ(run(n, "show erps log 0"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "clear erps log"), ERPS_OK);
+    CHECK_EQ(run(n, "show erps log"), ERPS_OK);
+    CHECK_EQ(n->out_len, 0);
+
+    CHECK_EQ(run(n, "show erps runtime"), ERPS_OK);
+    CHECK(says(n, "R-APS received"));
+    CHECK_EQ(run(n, "show erps runtime json"), ERPS_OK);
+    CHECK(says(n, "{\"rx_raps\":0,") && says(n, "\"call_max_name\":\"\"}"));
+    CHECK_EQ(run(n, "show erps tech-support"), ERPS_OK);
+    CHECK(says(n, "==== running-config\nerps ring R1") && says(n, "==== ring R1\n") && says(n, "==== end\n"));
+
+    CHECK_EQ(run(n, "show erps ring R1 history"), ERPS_OK);
+    CHECK(says(n, "#1 "));
+    CHECK_EQ(run(n, "clear erps ring R1 history"), ERPS_OK);
+    CHECK_EQ(run(n, "show erps ring R1 history"), ERPS_OK);
+    CHECK(!says(n, "#1 "));
+    nos_end(n);
+}
+
+/* Why a port has failed is the first question of an operator. */
+TEST(cli_shows_failed_ports)
+{
+    struct nos *n = with_r1();
+    CHECK_EQ(erps_rt_link(n->rt, 1, false), ERPS_OK);
+    CHECK_EQ(erps_rt_sf(n->rt, 1, true), ERPS_OK);
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    CHECK_EQ(run(n, "show erps"), ERPS_OK);
+    CHECK(says(n, "eth1:B!") && says(n, "eth2:F "));
+    CHECK_EQ(run(n, "show erps json"), ERPS_OK);
+    CHECK(says(n, "{\"name\":\"eth1\",\"blocked\":true,\"signal_fail\":true}"));
+    CHECK_EQ(run(n, "show erps ring R1"), ERPS_OK);
+    CHECK(says(n, "Port 0 (eth1) has failed: link down reported by the platform"));
+    nos_end(n);
 }

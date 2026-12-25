@@ -111,7 +111,108 @@ void erps_port_default_log(int level, unsigned cat, const char *ring, const char
 #define ERPS_HISTORY_MAX 128
 #endif
 
-/* ---- 5. Compiler ------------------------------------------------------------------------------- */
+/* Longest received frame that the runtime accepts, in octets. R-APS have 60 and CCM 93, and options
+ * (TLVs) may follow. One queue entry takes 16 octets more. */
+#ifndef ERPS_PORT_FRAME_MAX
+#define ERPS_PORT_FRAME_MAX 240
+#endif
+
+/* Longest message kept for "show erps log", in octets. */
+#ifndef ERPS_PORT_LOG_KEEP
+#define ERPS_PORT_LOG_KEEP 160
+#endif
+
+/* ---- 5. Operating system ------------------------------------------------------------------------ */
+
+/*
+ * Used by the runtime (erps_rt.h) only; the protocol core needs none of this. The defaults use POSIX
+ * threads. For another system replace all of them: define ERPS_PORT_MUTEX_T and the rest here, or in your
+ * own header.
+ *
+ *   ERPS_PORT_MUTEX_T                    a mutex. Held for a few hundred nanoseconds at most
+ *   ERPS_PORT_MUTEX_INIT(m)              0 = done
+ *   ERPS_PORT_MUTEX_LOCK(m), _UNLOCK(m), _DESTROY(m)
+ *
+ *   ERPS_PORT_EVENT_T                    a binary semaphore, empty after _INIT
+ *   ERPS_PORT_EVENT_INIT(e)              0 = done
+ *   ERPS_PORT_EVENT_SET(e)               from any thread; setting it twice is like once
+ *   ERPS_PORT_EVENT_WAIT(e, us)          wait until it is set or @us microseconds have passed, then
+ *                                        empty it. us = ERPS_PORT_FOREVER: no limit
+ *   ERPS_PORT_EVENT_DESTROY(e)           may follow directly after _WAIT, also when _SET is just returning
+ *
+ *   ERPS_PORT_THREAD_T                   a thread, for erps_rt_start()
+ *   ERPS_PORT_THREAD_CREATE(t, fn, arg)  0 = done. fn is void (*)(void *). Choose stack (16 KB is
+ *                                        enough: the library uses 10 KB, your platform functions the rest), priority and name here
+ *   ERPS_PORT_THREAD_JOIN(t)             wait until fn has returned
+ *   ERPS_PORT_THREAD_ID_T, ERPS_PORT_THREAD_SELF(), ERPS_PORT_THREAD_SAME(a, b)
+ *
+ *   ERPS_PORT_NOW_US()                   monotonic clock in microseconds (uint64_t), from any thread
+ *
+ * All pointers are to objects inside the runtime; the library never copies them.
+ */
+#ifdef ERPS_PORT_USE_OS
+#ifndef ERPS_PORT_MUTEX_T
+#include <pthread.h>
+#include <stdint.h>
+#define ERPS_PORT_POSIX_THREADS 1
+
+typedef struct {
+    pthread_mutex_t lock;
+    pthread_cond_t cond;
+    int set;
+} erps_port_event_t;
+#ifdef __cplusplus
+extern "C" {
+#endif
+int erps_port_event_init(erps_port_event_t *e);
+void erps_port_event_set(erps_port_event_t *e);
+void erps_port_event_wait(erps_port_event_t *e, uint64_t us);
+void erps_port_event_destroy(erps_port_event_t *e);
+int erps_port_thread_create(pthread_t *t, void (*fn)(void *), void *arg);
+uint64_t erps_port_now_us(void);
+#ifdef __cplusplus
+}
+#endif
+
+#define ERPS_PORT_MUTEX_T pthread_mutex_t
+#define ERPS_PORT_MUTEX_INIT(m) pthread_mutex_init((m), NULL)
+#define ERPS_PORT_MUTEX_LOCK(m) ((void)pthread_mutex_lock(m))
+#define ERPS_PORT_MUTEX_UNLOCK(m) ((void)pthread_mutex_unlock(m))
+#define ERPS_PORT_MUTEX_DESTROY(m) ((void)pthread_mutex_destroy(m))
+#define ERPS_PORT_EVENT_T erps_port_event_t
+#define ERPS_PORT_EVENT_INIT(e) erps_port_event_init(e)
+#define ERPS_PORT_EVENT_SET(e) erps_port_event_set(e)
+#define ERPS_PORT_EVENT_WAIT(e, us) erps_port_event_wait((e), (us))
+#define ERPS_PORT_EVENT_DESTROY(e) erps_port_event_destroy(e)
+#define ERPS_PORT_THREAD_T pthread_t
+#define ERPS_PORT_THREAD_CREATE(t, fn, arg) erps_port_thread_create((t), (fn), (arg))
+#define ERPS_PORT_THREAD_JOIN(t) ((void)pthread_join(*(t), NULL))
+#define ERPS_PORT_THREAD_ID_T pthread_t
+#define ERPS_PORT_THREAD_SELF() pthread_self()
+#define ERPS_PORT_THREAD_SAME(a, b) (pthread_equal((a), (b)) != 0)
+#endif
+
+#ifndef ERPS_PORT_FOREVER
+#include <stdint.h>
+#define ERPS_PORT_FOREVER UINT64_MAX
+#endif
+
+#ifndef ERPS_PORT_NOW_US
+#define ERPS_PORT_NOW_US() erps_port_now_us()
+#endif
+
+/* Linux: wait in epoll, so that the runtime can also watch file descriptors (erps_rt_fd_add), show itself
+ * as one (erps_rt_fd), and be a daemon (erps_main). 0: wait with ERPS_PORT_EVENT_WAIT. */
+#ifndef ERPS_PORT_LINUX_LOOP
+#if defined(__linux__) && defined(ERPS_PORT_POSIX_THREADS)
+#define ERPS_PORT_LINUX_LOOP 1
+#else
+#define ERPS_PORT_LINUX_LOOP 0
+#endif
+#endif
+#endif /* ERPS_PORT_USE_OS */
+
+/* ---- 6. Compiler ------------------------------------------------------------------------------- */
 
 #ifndef ERPS_PORT_PRINTF
 #if defined(__GNUC__)

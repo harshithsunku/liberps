@@ -1,0 +1,259 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* "show ...". */
+#include "cli.h"
+
+/* ---- one line per ring ---------------------------------------------------------------------------------- */
+
+static void summary_json(struct cli *c, const erps_mgr_unmatched_t *um)
+{
+    const erps_rt_t *rt = c->rt;
+    cli_out(c, "{\"rings\":[");
+    for (size_t i = 0; i < rt->n_rings; i++) {
+        const struct rt_ring *r = rt->rings[i];
+        const erps_config_t *cfg = &r->cfg.cfg;
+        erps_status_t st;
+        ERPS_PORT_MEMSET(&st, 0, sizeof st);
+        if (r->e)
+            (void)erps_get_status(r->e, &st);
+        char top[112];
+        (void)erps_req_format(&st.top, top, sizeof top);
+        cli_out(c,
+                "%s{\"name\":\"%s\",\"enabled\":%s,\"ring_id\":%u,\"raps_vid\":%u,\"role\":\"%s\","
+                "\"state\":\"%s\",\"ports\":[",
+                i ? "," : "", cfg->name, r->e ? "true" : "false", cfg->ring_id, cfg->raps_vid,
+                erps_role_str(cfg->role), r->e ? erps_state_str(st.state) : "Disabled");
+        for (int p = 0; p < 2; p++)
+            cli_out(c, "%s{\"name\":\"%s\",\"blocked\":%s,\"signal_fail\":%s}", p ? "," : "",
+                    cfg->port[p].name, st.port[p].blocked ? "true" : "false",
+                    r->reasons[p] ? "true" : "false");
+        cli_out(c, "],\"top_request\":\"%s\"}", top);
+    }
+    cli_out(c, "]");
+    if (um->count)
+        cli_out(c, ",\"unmatched_raps\":{\"count\":%llu,\"port\":\"%s\",\"vid\":%u,\"ring_id\":%u}",
+                (unsigned long long)um->count, rt_port_name(rt, um->handle), um->vid, um->ring_id);
+    cli_out(c, "}\n");
+}
+
+static void summary_text(struct cli *c, const erps_mgr_unmatched_t *um)
+{
+    const erps_rt_t *rt = c->rt;
+    cli_out(c, "%-12s %-4s %-5s %-13s %-14s %-18s %-18s %s\n", "Ring", "ID", "VID", "Role", "State", "Port0",
+            "Port1", "Top request");
+    for (size_t i = 0; i < rt->n_rings; i++) {
+        const struct rt_ring *r = rt->rings[i];
+        const erps_config_t *cfg = &r->cfg.cfg;
+        erps_status_t st;
+        ERPS_PORT_MEMSET(&st, 0, sizeof st);
+        char port[2][48], top[112] = "-";
+        if (r->e) {
+            (void)erps_get_status(r->e, &st);
+            (void)erps_req_format(&st.top, top, sizeof top);
+        }
+        for (int p = 0; p < 2; p++)
+            (void)ERPS_PORT_SNPRINTF(port[p], sizeof port[p], "%s:%s%s",
+                                     cfg->port[p].name[0] ? cfg->port[p].name : "-",
+                                     !r->e                   ? "-"
+                                     : st.port[p].blocked ? "B"
+                                                          : "F",
+                                     r->reasons[p] ? "!" : "");
+        cli_out(c, "%-12s %-4u %-5u %-13s %-14s %-18s %-18s %s\n", cfg->name, cfg->ring_id, cfg->raps_vid,
+                erps_role_str(cfg->role), r->e ? erps_state_str(st.state) : "Disabled", port[0], port[1], top);
+    }
+    if (!rt->n_rings)
+        cli_out(c, "(no rings configured)\n");
+    else
+        cli_out(c, "B = blocked, F = forwarding, ! = failed\n");
+    if (um->count)
+        cli_out(c,
+                "%llu R-APS frames belong to no ring here (last: port %s, VLAN %u, ring ID %u); check raps-vid "
+                "and ring-id on both sides\n",
+                (unsigned long long)um->count, rt_port_name(rt, um->handle), um->vid, um->ring_id);
+}
+
+static void show_summary(struct cli *c, bool json)
+{
+    erps_mgr_unmatched_t um;
+    erps_mgr_get_unmatched(c->rt->mgr, &um);
+    if (json)
+        summary_json(c, &um);
+    else
+        summary_text(c, &um);
+}
+
+/* ---- one ring --------------------------------------------------------------------------------------------- */
+
+static void show_dump(struct cli *c, const struct rt_ring *r, unsigned what, erps_fmt_t fmt)
+{
+    int n = erps_dump(r->e, what, fmt, NULL, 0);
+    char *p = n > 0 ? cli_reserve(c, (size_t)n) : NULL;
+    if (!p)
+        return;
+    (void)erps_dump(r->e, what, fmt, p, (size_t)n + 1u);
+    c->out->len += (size_t)n;
+    if (fmt == ERPS_FMT_JSON)
+        cli_out(c, "\n");
+}
+
+static void show_failures(struct cli *c, const struct rt_ring *r)
+{
+    for (int p = 0; p < 2; p++)
+        if (r->reasons[p])
+            cli_out(c, "Port %d (%s) has failed:%s%s%s\n", p, r->run.cfg.port[p].name,
+                    r->reasons[p] & ERPS_SF_LINK ? " link down" : "",
+                    r->reasons[p] & ERPS_SF_CC ? " continuity check" : "",
+                    r->reasons[p] & ERPS_SF_EXTERNAL ? " reported by the platform" : "");
+}
+
+static erps_err_t show_ring(struct cli *c, const char *name, const char *view, bool json)
+{
+    static const struct {
+        const char *word;
+        unsigned what;
+    } views[] = { { "detail", ERPS_DUMP_ALL },
+                  { "status", ERPS_DUMP_STATUS },
+                  { "config", ERPS_DUMP_CONFIG },
+                  { "counters", ERPS_DUMP_COUNTERS },
+                  { "history", ERPS_DUMP_HISTORY } };
+    const struct rt_ring *r = rt_ring_find(c->rt, name);
+    if (!r)
+        return cli_fail(c, ERPS_E_NOTFOUND, "no ring %s", name);
+    unsigned what = view ? 0u : ERPS_DUMP_CONFIG | ERPS_DUMP_STATUS;
+    for (size_t i = 0; i < sizeof views / sizeof views[0]; i++)
+        if (cli_is(view, views[i].word))
+            what = views[i].what;
+    if (!what)
+        return cli_fail(c, ERPS_E_INVAL, "unknown view '%s'", view);
+    if (r->e) {
+        show_dump(c, r, what, json ? ERPS_FMT_JSON : ERPS_FMT_TEXT);
+        if (!json && (what & ERPS_DUMP_STATUS))
+            show_failures(c, r);
+    } else if (json) {
+        cli_out(c, "{\"name\":\"%s\",\"enabled\":false}\n", r->cfg.cfg.name);
+    } else {
+        cli_out(c, "ERP instance %s: disabled\n", r->cfg.cfg.name);
+        cli_running_config(c, r);
+    }
+    return ERPS_OK;
+}
+
+/* ---- the runtime -------------------------------------------------------------------------------------------- */
+
+static void show_runtime(struct cli *c, bool json)
+{
+    erps_rt_stats_t s;
+    rt_get_stats(c->rt, &s);
+    const struct {
+        const char *name, *text;
+        uint64_t value;
+    } rows[] = {
+        { "rx_raps", "R-APS received", s.rx_raps },
+        { "rx_ccm", "CCM received", s.rx_ccm },
+        { "rx_other", "other frames received, ignored", s.rx_other },
+        { "rx_too_long", "R-APS lost: too long", s.rx_too_long },
+        { "rx_raps_full", "R-APS lost: queue full", s.rx_raps_full },
+        { "rx_ccm_full", "CCM lost: queue full", s.rx_ccm_full },
+        { "rx_raps_peak", "most R-APS waiting", s.rx_raps_peak },
+        { "rx_ccm_peak", "most CCM waiting", s.rx_ccm_peak },
+        { "raps_unmatched", "R-APS that belong to no ring", s.raps_unmatched },
+        { "ccm_unmatched", "CCM that belong to no session", s.ccm_unmatched },
+        { "stale_cc_events", "events of deleted CC sessions", s.stale_cc_events },
+        { "resyncs", "states read again", s.resyncs },
+        { "runs", "rounds of the ERPS thread", s.runs },
+        { "late_max_us", "longest delay of a timer, us", s.late_max_us },
+        { "call_max_us", "longest platform call, us", s.call_max_us },
+    };
+    if (json)
+        cli_out(c, "{");
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+        if (json)
+            cli_out(c, "\"%s\":%llu,", rows[i].name, (unsigned long long)rows[i].value);
+        else
+            cli_out(c, "%-34s %llu\n", rows[i].text, (unsigned long long)rows[i].value);
+    }
+    if (json)
+        cli_out(c, "\"call_max_name\":\"%s\"}\n", s.call_max_name);
+    else if (s.call_max_name[0])
+        cli_out(c, "%-34s %s\n", "  which was", s.call_max_name);
+}
+
+static void show_log(struct cli *c, uint32_t count)
+{
+    uint32_t n = rt_log_count(c->rt);
+    for (uint32_t i = count < n ? n - count : 0u; i < n; i++) {
+        const struct rt_log_entry *en = rt_log_at(c->rt, i);
+        cli_out(c, "%6llu.%06llu %-7s %-8s %s: %s\n", (unsigned long long)(en->time / 1000000u),
+                (unsigned long long)(en->time % 1000000u), erps_log_level_str((erps_log_level_t)en->level),
+                erps_cat_str(en->cat), en->ring, en->text);
+    }
+}
+
+static void show_tech_support(struct cli *c)
+{
+    erps_rt_t *rt = c->rt;
+    cli_out(c, "==== version\nliberps %s\n==== time\n%llu us\n==== running-config\n", erps_version(),
+            (unsigned long long)rt->now);
+    cli_running_config(c, NULL);
+    cli_out(c, "==== summary\n");
+    show_summary(c, false);
+    for (size_t i = 0; i < rt->n_rings; i++) {
+        cli_out(c, "==== ring %s\n", rt->rings[i]->cfg.cfg.name);
+        (void)show_ring(c, rt->rings[i]->cfg.cfg.name, "detail", false);
+    }
+    cli_out(c, "==== runtime\n");
+    show_runtime(c, false);
+    cli_out(c, "==== debugging\n");
+    cli_show_debugging(c);
+    cli_out(c, "==== log\n");
+    show_log(c, UINT32_MAX);
+    cli_out(c, "==== end\n");
+}
+
+/* ---- dispatch ------------------------------------------------------------------------------------------------- */
+
+erps_err_t cli_cmd_show(struct cli *c, char **t, int n)
+{
+    static const char usage[] = "usage: show erps [summary] | show erps ring <name> [view] | show erps log "
+                                "[<count>] | runtime | tech-support | running-config";
+    if (n == 2 && cli_is(t[1], "version")) {
+        cli_out(c, "liberps %s\n", erps_version());
+        return ERPS_OK;
+    }
+    if ((n == 2 || (n == 3 && cli_is(t[2], "erps"))) && cli_is(t[1], "running-config")) {
+        cli_running_config(c, NULL);
+        return ERPS_OK;
+    }
+    if ((n == 2 || (n == 3 && cli_is(t[2], "erps"))) && cli_is(t[1], "debugging")) {
+        cli_show_debugging(c);
+        return ERPS_OK;
+    }
+    if (n < 2 || !cli_is(t[1], "erps"))
+        return cli_fail(c, ERPS_E_INVAL, "%s", usage);
+    if (n == 3 && cli_is(t[2], "running-config")) {
+        cli_running_config(c, NULL);
+        return ERPS_OK;
+    }
+    if (n == 3 && cli_is(t[2], "tech-support")) {
+        show_tech_support(c);
+        return ERPS_OK;
+    }
+    uint32_t count = UINT32_MAX;
+    if (n >= 3 && cli_is(t[2], "log") && (n == 3 || (n == 4 && cli_parse_uint(t[3], 1, UINT32_MAX, &count)))) {
+        show_log(c, count);
+        return ERPS_OK;
+    }
+    bool json = n > 2 && cli_is(t[n - 1], "json");
+    if (json)
+        n--;
+    if (n == 2 || (n == 3 && cli_is(t[2], "summary"))) {
+        show_summary(c, json);
+        return ERPS_OK;
+    }
+    if (n == 3 && cli_is(t[2], "runtime")) {
+        show_runtime(c, json);
+        return ERPS_OK;
+    }
+    if ((n == 4 || n == 5) && cli_is(t[2], "ring"))
+        return show_ring(c, t[3], n == 5 ? t[4] : NULL, json);
+    return cli_fail(c, ERPS_E_INVAL, "%s", usage);
+}

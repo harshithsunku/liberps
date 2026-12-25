@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #define NL_MAX_DGRAM (1024u * 1024u)
@@ -46,14 +47,13 @@ int lnx_nl_open(lnx_t *l)
 {
     l->nl_fd = nl_socket(0, false);
     if (l->nl_fd < 0)
-        return -1;
+        return -errno;
     l->link_fd = nl_socket(RTMGRP_LINK, true);
     if (l->link_fd < 0) {
         int saved = errno;
         close(l->nl_fd);
         l->nl_fd = -1;
-        errno = saved;
-        return -1;
+        return -saved;
     }
     return 0;
 }
@@ -142,6 +142,13 @@ static size_t nl_step(const struct nlmsghdr *m, size_t remain)
     return NLMSG_ALIGN(m->nlmsg_len);
 }
 
+static uint64_t now_us(void)
+{
+    struct timespec ts;
+    (void)clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+
 static int nl_request_inner(lnx_t *l, struct nlmsghdr *h, size_t capacity, enum nl_mode mode,
                             nl_reply_fn callback, void *ctx)
 {
@@ -158,10 +165,10 @@ static int nl_request_inner(lnx_t *l, struct nlmsghdr *h, size_t capacity, enum 
         return -errno;
     if ((size_t)sent != h->nlmsg_len)
         return -EIO;
-    erps_time_t until = lnx_now() + ERPS_SEC(5);
+    const uint64_t until = now_us() + 5000000u;
     int callback_error = 0;
     for (;;) {
-        erps_time_t now = lnx_now();
+        const uint64_t now = now_us();
         if (now >= until)
             return -ETIMEDOUT;
         int wait_ms = (int)((until - now + 999u) / 1000u);
@@ -364,48 +371,25 @@ int lnx_nl_bridge_filtering(lnx_t *l, int master)
     return info.vlan_filtering ? 0 : -EINVAL;
 }
 
-static bool link_failed(unsigned flags)
+bool lnx_nl_link_up(unsigned flags)
 {
-    return !(flags & IFF_UP && flags & IFF_LOWER_UP);
+    return (flags & IFF_UP) && (flags & IFF_LOWER_UP);
 }
 
-static void set_port_sf(lnx_t *l, lnx_port_t *p, bool sf)
+void lnx_nl_link_events(void *ctx, int fd, unsigned events)
 {
-    if (p->sf == sf)
-        return;
-    p->sf = sf;
-    lnx_log(l, ERPS_LOG_NOTICE, "port ifindex %d signal fail %s", p->ifindex, sf ? "on" : "off");
-    (void)erps_mgr_set_signal_fail(erps_cli_mgr(l->cli), (uint32_t)p->ifindex, sf, lnx_now());
-}
-
-/* Read the state of every ring port again, after the kernel dropped events. */
-static void resync_links(lnx_t *l)
-{
-    l->links_stale = false;
-    for (lnx_port_t *p = l->ports; p; p = p->next) {
-        lnx_link_info_t link;
-        int rc = lnx_nl_get_link(l, p->ifindex, &link);
-        if (rc == 0 || rc == -ENODEV) {
-            set_port_sf(l, p, rc != 0 || link_failed(link.flags));
-        } else {
-            lnx_log(l, ERPS_LOG_ERR, "read link state of ifindex %d: %s", p->ifindex,
-                    strerror(-rc));
-            l->links_stale = true; /* lnx_run() tries again in 100 ms */
-        }
-    }
-}
-
-void lnx_nl_link_events(lnx_t *l)
-{
+    lnx_t *l = ctx;
+    (void)events;
     for (unsigned batch = 0; batch < 64; batch++) {
         uint8_t *data = NULL;
         size_t len = 0;
         struct sockaddr_nl sender;
-        int rc = nl_read_datagram(l->link_fd, true, &data, &len, &sender);
+        int rc = nl_read_datagram(fd, true, &data, &len, &sender);
         if (rc == -EAGAIN || rc == -EWOULDBLOCK) {
-            /* Only now: events that were still queued are older than what we read here. */
+            /* Only now: events that were still queued are older than what is read then. */
             if (l->links_stale)
-                resync_links(l);
+                erps_rt_resync(l->rt);
+            l->links_stale = false;
             return;
         }
         if (rc == -ENOBUFS || rc == -EMSGSIZE || rc == -ENOMEM) {
@@ -434,10 +418,11 @@ void lnx_nl_link_events(lnx_t *l)
                 m->nlmsg_len < NLMSG_LENGTH(sizeof(struct ifinfomsg)))
                 continue;
             const struct ifinfomsg *ifi = (const void *)((const uint8_t *)m + NLMSG_HDRLEN);
-            for (lnx_port_t *p = l->ports; p && !l->links_stale; p = p->next)
-                if (p->ifindex == ifi->ifi_index)
-                    set_port_sf(l, p,
-                                m->nlmsg_type == RTM_DELLINK || link_failed(ifi->ifi_flags));
+            /* For a bridge port the kernel sends messages of two families. RTM_DELLINK of AF_BRIDGE
+             * says that the port has left the bridge or changed its VLANs, not that it is gone. */
+            if (!l->links_stale && ifi->ifi_family == AF_UNSPEC)
+                (void)erps_rt_link(l->rt, (uint32_t)ifi->ifi_index,
+                                   m->nlmsg_type == RTM_NEWLINK && lnx_nl_link_up(ifi->ifi_flags));
         }
         if (remain != 0) {
             lnx_log(l, ERPS_LOG_WARN, "malformed link netlink datagram");
@@ -478,15 +463,15 @@ static int vlan_run(lnx_t *l, int ifindex, unsigned first, unsigned last, bool a
     return nl_request(l, &req.n, sizeof req, NL_ACK, NULL, NULL);
 }
 
-int lnx_nl_vlan(lnx_t *l, int ifindex, const erps_cli_ring_extra_t *x, bool add)
+int lnx_nl_vlan(lnx_t *l, int ifindex, const erps_vlans_t *vlans, bool add)
 {
     for (unsigned vid = 1; vid <= 4094;) {
-        if (!erps_cli_vlan_test(x, vid)) {
+        if (!erps_vlans_has(vlans, vid)) {
             vid++;
             continue;
         }
         unsigned first = vid;
-        while (vid < 4094 && erps_cli_vlan_test(x, vid + 1))
+        while (vid < 4094 && erps_vlans_has(vlans, vid + 1))
             vid++;
         unsigned last = vid++;
         int rc = vlan_run(l, ifindex, first, last, add);
@@ -514,7 +499,7 @@ typedef struct {
 } fdb_entry_t;
 
 typedef struct {
-    const lnx_inst_t *inst;
+    const erps_ring_config_t *ring;
     fdb_entry_t *entries;
     size_t count;
 } fdb_dump_t;
@@ -528,8 +513,8 @@ static int collect_fdb(const struct nlmsghdr *m, void *arg)
     if (ndm->ndm_family != AF_BRIDGE ||
         (ndm->ndm_state & (NUD_PERMANENT | NUD_NOARP)) ||
         (ndm->ndm_flags & (NTF_EXT_LEARNED | NTF_STICKY)) ||
-        (ndm->ndm_ifindex != d->inst->port[0]->ifindex &&
-         ndm->ndm_ifindex != d->inst->port[1]->ifindex))
+        (ndm->ndm_ifindex != (int)d->ring->cfg.port[0].handle &&
+         ndm->ndm_ifindex != (int)d->ring->cfg.port[1].handle))
         return 0;
     uint16_t vid = 0;
     uint8_t mac[6];
@@ -552,7 +537,7 @@ static int collect_fdb(const struct nlmsghdr *m, void *arg)
     }
     if (len != 0)
         return -EPROTO;
-    if (!has_mac || !erps_cli_vlan_test(&d->inst->extra, vid))
+    if (!has_mac || !erps_vlans_has(&d->ring->vlans, vid))
         return 0;
     if (d->count == FDB_MAX_ENTRIES)
         return -ENOSPC;
@@ -563,11 +548,11 @@ static int collect_fdb(const struct nlmsghdr *m, void *arg)
     return 0;
 }
 
-static int flush_fallback(lnx_t *l, const lnx_inst_t *inst)
+static int flush_fallback(lnx_t *l, const erps_ring_config_t *ring)
 {
     fdb_dump_t d;
     memset(&d, 0, sizeof d);
-    d.inst = inst;
+    d.ring = ring;
     d.entries = calloc(FDB_MAX_ENTRIES, sizeof *d.entries);
     if (!d.entries)
         return -ENOMEM;
@@ -608,12 +593,12 @@ static int flush_fallback(lnx_t *l, const lnx_inst_t *inst)
     return first_error;
 }
 
-int lnx_nl_flush(lnx_t *l, const lnx_inst_t *inst)
+int lnx_nl_flush(lnx_t *l, const erps_ring_config_t *ring)
 {
     int first_error = 0;
     for (int port = 0; port < 2; port++) {
         for (unsigned vid = 1; vid <= 4094; vid++) {
-            if (!erps_cli_vlan_test(&inst->extra, vid))
+            if (!erps_vlans_has(&ring->vlans, vid))
                 continue;
             struct {
                 struct nlmsghdr n;
@@ -625,7 +610,7 @@ int lnx_nl_flush(lnx_t *l, const lnx_inst_t *inst)
             req.n.nlmsg_type = RTM_DELNEIGH;
             req.n.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK | NLM_F_BULK;
             req.ndm.ndm_family = AF_BRIDGE;
-            req.ndm.ndm_ifindex = inst->port[port]->ifindex;
+            req.ndm.ndm_ifindex = (int)ring->cfg.port[port].handle;
             req.ndm.ndm_flags = NTF_MASTER;
             uint16_t vlan = (uint16_t)vid;
             uint16_t state_mask = NUD_NOARP | NUD_PERMANENT;
@@ -637,7 +622,7 @@ int lnx_nl_flush(lnx_t *l, const lnx_inst_t *inst)
             int rc = nl_request(l, &req.n, sizeof req, NL_ACK, NULL, NULL);
             if (rc == -EOPNOTSUPP || rc == -EINVAL) {
                 lnx_log(l, ERPS_LOG_INFO, "kernel bulk FDB delete unavailable; using dump fallback");
-                return flush_fallback(l, inst);
+                return flush_fallback(l, ring);
             }
             if (rc < 0) {
                 /* A removed interface has no entries. In any case go on with the other port. */

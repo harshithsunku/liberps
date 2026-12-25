@@ -21,7 +21,9 @@ typedef struct {
 
 static void usage(FILE *out)
 {
-    fprintf(out, "usage: erpsctl [-s socket] [command words...]\n");
+    fprintf(out, "usage: erpsctl [-s socket] [command words...]\n"
+                 "Without a command: read commands from standard input. \"help\" lists them.\n"
+                 "\"monitor\" shows all messages as they come, until you press Ctrl-C.\n");
 }
 
 static int write_all(int fd, const char *s, size_t len)
@@ -109,6 +111,7 @@ int main(int argc, char **argv)
         perror("erpsctl: signal SIGPIPE");
         return 1;
     }
+    (void)setvbuf(stdout, NULL, _IOLBF, 0); /* for "monitor" */
     const char *path = "/run/erpsd.sock";
     int opt;
     while ((opt = getopt(argc, argv, "s:h")) != -1) {
