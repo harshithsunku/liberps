@@ -117,7 +117,7 @@ __attribute__((format(printf, 2, 3))) static void outf(struct out *o, const char
         o->fn(o->ctx, buf);
         return;
     }
-    char *big = malloc((size_t)n + 1);
+    char *big = (char *)malloc((size_t)n + 1);
     if (!big)
         return;
     va_start(ap, fmt);
@@ -146,7 +146,7 @@ static void out_dump(struct out *o, const erps_t *e, unsigned what, erps_fmt_t f
     int need = erps_dump(e, what, fmt, NULL, 0);
     if (need <= 0)
         return;
-    char *buf = malloc((size_t)need + 1);
+    char *buf = (char *)malloc((size_t)need + 1);
     if (!buf)
         return;
     erps_dump(e, what, fmt, buf, (size_t)need + 1);
@@ -379,7 +379,7 @@ static struct ring *new_ring(erps_cli_t *cli, const char *name)
 {
     if (cli->n == cli->cap) {
         size_t cap = cli->cap ? cli->cap * 2 : 4;
-        struct ring *r = realloc(cli->rings, cap * sizeof *r);
+        struct ring *r = (struct ring *)realloc(cli->rings, cap * sizeof *r);
         if (!r)
             return NULL;
         cli->rings = r;
@@ -440,36 +440,46 @@ static unsigned common_vlan(const erps_cli_ring_extra_t *a, const erps_cli_ring_
     return 0;
 }
 
-static bool rings_share_port(const struct ring *a, const struct ring *b)
+/* What the ring runs with. The platform may have changed the configured values, e.g. the handle of an
+ * interface that was created again. */
+static const erps_config_t *active_cfg(const struct ring *r)
+{
+    return r->e ? erps_get_config(r->e) : &r->cfg;
+}
+
+static bool share_port(const erps_config_t *a, const erps_config_t *b)
 {
     for (int i = 0; i < 4; i++)
-        if (a->cfg.port[i & 1].handle == b->cfg.port[i >> 1].handle)
+        if (a->port[i & 1].handle == b->port[i >> 1].handle)
             return true;
     return false;
 }
 
 /* On one port a VLAN has one owner. If two rings protected the same VLAN, one could unblock what
- * the other blocks; if a ring protected an R-APS VLAN, it could cut the protocol messages. */
-static erps_err_t check_vlans(const erps_cli_t *cli, const struct ring *r, struct out *o)
+ * the other blocks; if a ring protected an R-APS VLAN, it could cut the protocol messages.
+ * @p c is the configuration ring @p r is about to start with. */
+static erps_err_t check_vlans(const erps_cli_t *cli, const struct ring *r, const erps_config_t *c,
+                              struct out *o)
 {
-    if (erps_cli_vlan_test(&r->x, r->cfg.raps_vid))
+    if (erps_cli_vlan_test(&r->x, c->raps_vid))
         return fail(o, ERPS_E_CONFIG, "ring %s: R-APS VLAN %u must not be a protected VLAN",
-                    r->cfg.name, r->cfg.raps_vid);
+                    c->name, c->raps_vid);
     for (size_t i = 0; i < cli->n; i++) {
         const struct ring *s = &cli->rings[i];
-        if (s == r || !s->enabled || !rings_share_port(r, s))
+        const erps_config_t *sc = active_cfg(s);
+        if (s == r || !s->enabled || !share_port(c, sc))
             continue;
         unsigned v = common_vlan(&r->x, &s->x);
         if (v)
             return fail(o, ERPS_E_CONFIG,
                         "ring %s: VLAN %u is already protected by ring %s on a shared port",
-                        r->cfg.name, v, s->cfg.name);
-        if (erps_cli_vlan_test(&s->x, r->cfg.raps_vid))
+                        c->name, v, sc->name);
+        if (erps_cli_vlan_test(&s->x, c->raps_vid))
             return fail(o, ERPS_E_CONFIG, "ring %s: R-APS VLAN %u is protected by ring %s",
-                        r->cfg.name, r->cfg.raps_vid, s->cfg.name);
-        if (erps_cli_vlan_test(&r->x, s->cfg.raps_vid))
+                        c->name, c->raps_vid, sc->name);
+        if (erps_cli_vlan_test(&r->x, sc->raps_vid))
             return fail(o, ERPS_E_CONFIG, "ring %s: VLAN %u is the R-APS VLAN of ring %s",
-                        r->cfg.name, s->cfg.raps_vid, s->cfg.name);
+                        c->name, sc->raps_vid, sc->name);
     }
     return ERPS_OK;
 }
@@ -488,9 +498,6 @@ static erps_err_t ring_enable(erps_cli_t *cli, struct ring *r, struct out *o)
         return fail(o, ERPS_E_CONFIG, "ring %s: %s", r->cfg.name, why);
     if (!r->cfg.port[0].name[0] || !r->cfg.port[1].name[0])
         return fail(o, ERPS_E_CONFIG, "ring %s: port0 and port1 must be set", r->cfg.name);
-    erps_err_t rc = check_vlans(cli, r, o);
-    if (rc != ERPS_OK)
-        return rc;
     if (!cli->plat.instance_bind)
         return fail(o, ERPS_E_UNSUPPORTED, "this platform cannot create rings");
     erps_ops_t ops;
@@ -504,6 +511,12 @@ static erps_err_t ring_enable(erps_cli_t *cli, struct ring *r, struct out *o)
         if (cli->plat.instance_unbind)
             cli->plat.instance_unbind(cli->plat.ctx, user);
         return fail(o, ERPS_E_CONFIG, "ring %s: platform config: %s", r->cfg.name, why);
+    }
+    erps_err_t rc = check_vlans(cli, r, &run, o);
+    if (rc != ERPS_OK) {
+        if (cli->plat.instance_unbind)
+            cli->plat.instance_unbind(cli->plat.ctx, user);
+        return rc;
     }
     rc = erps_mgr_add(cli->mgr, &run, &ops, user, &r->e);
     if (rc != ERPS_OK) {
@@ -734,10 +747,12 @@ static erps_err_t ring_config(erps_cli_t *cli, struct ring *r, char **t, int n, 
 
 static const char *port_name(const erps_cli_t *cli, uint32_t handle)
 {
-    for (size_t i = 0; i < cli->n; i++)
+    for (size_t i = 0; i < cli->n; i++) {
+        const erps_config_t *c = active_cfg(&cli->rings[i]);
         for (int p = 0; p < 2; p++)
-            if (cli->rings[i].cfg.port[p].handle == handle)
-                return cli->rings[i].cfg.port[p].name;
+            if (c->port[p].handle == handle)
+                return c->port[p].name;
+    }
     return "?";
 }
 
@@ -809,7 +824,7 @@ struct vlan_emit {
 
 static void emit_vlan_line(void *ctx, const char *chunk, bool first)
 {
-    struct vlan_emit *ve = ctx;
+    struct vlan_emit *ve = (struct vlan_emit *)ctx;
     outf(ve->o, "erps ring %s protected-vlans %s%s\n", ve->ring, first ? "" : "add ", chunk);
 }
 
@@ -870,6 +885,7 @@ static void running_config(erps_cli_t *cli, struct out *o)
 static erps_err_t cmd_show(erps_cli_t *cli, char **t, int n, struct out *o)
 {
     /* t[0] = "show" */
+    static const char usage[] = "usage: show erps [summary] | show erps ring <name> [view] [json]";
     if (n >= 2 && !strcmp(t[1], "running-config")) {
         if (n == 2 || (n == 3 && !strcmp(t[2], "erps"))) {
             running_config(cli, o);
@@ -878,16 +894,16 @@ static erps_err_t cmd_show(erps_cli_t *cli, char **t, int n, struct out *o)
         return fail(o, ERPS_E_INVAL, "usage: show running-config erps");
     }
     if (n < 2 || strcmp(t[1], "erps"))
-        return fail(o, ERPS_E_INVAL, "usage: show erps ...");
+        return fail(o, ERPS_E_INVAL, "%s", usage);
+    if (n == 3 && !strcmp(t[2], "running-config")) {
+        running_config(cli, o);
+        return ERPS_OK;
+    }
     bool json = n > 2 && !strcmp(t[n - 1], "json");
     if (json)
         n--;
     if (n == 2 || (n == 3 && !strcmp(t[2], "summary"))) {
         show_summary(cli, o, json);
-        return ERPS_OK;
-    }
-    if (n == 3 && !strcmp(t[2], "running-config")) {
-        running_config(cli, o);
         return ERPS_OK;
     }
     if (n >= 4 && !strcmp(t[2], "ring")) {
@@ -896,7 +912,7 @@ static erps_err_t cmd_show(erps_cli_t *cli, char **t, int n, struct out *o)
             return fail(o, ERPS_E_NOTFOUND, "no ring %s", t[3]);
         unsigned what = ERPS_DUMP_CONFIG | ERPS_DUMP_STATUS;
         if (n > 5)
-            goto usage;
+            return fail(o, ERPS_E_INVAL, "%s", usage);
         if (n == 5) {
             if (!strcmp(t[4], "detail"))
                 what = ERPS_DUMP_ALL;
@@ -923,8 +939,7 @@ static erps_err_t cmd_show(erps_cli_t *cli, char **t, int n, struct out *o)
         out_dump(o, r->e, what, json ? ERPS_FMT_JSON : ERPS_FMT_TEXT);
         return ERPS_OK;
     }
-usage:
-    return fail(o, ERPS_E_INVAL, "usage: show erps [summary] | show erps ring <name> [view] [json]");
+    return fail(o, ERPS_E_INVAL, "%s", usage);
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1065,8 +1080,13 @@ erps_err_t erps_cli_exec(erps_cli_t *cli, const char *line, erps_cli_out_fn out,
         return fail(&o, ERPS_E_INVAL, "too many words");
     if (n == 0 || tok[0][0] == '#' || tok[0][0] == '!')
         return ERPS_OK;
+    /* Messages repeat parts of the command: keep control characters out of them. */
+    for (int i = 0; i < n; i++)
+        for (const char *p = tok[i]; *p; p++)
+            if (*p < '!' || *p > '~')
+                return fail(&o, ERPS_E_INVAL, "invalid character in word %d", i + 1);
 
-    if (!strcmp(tok[0], "help") || !strcmp(tok[0], "?")) {
+    if (n == 1 && (!strcmp(tok[0], "help") || !strcmp(tok[0], "?"))) {
         size_t k;
         const erps_cli_cmd_t *c = erps_cli_commands(&k);
         for (size_t i = 0; i < k; i++)
@@ -1133,7 +1153,7 @@ erps_err_t erps_cli_exec_script(erps_cli_t *cli, const char *script, erps_cli_ou
 
 erps_cli_t *erps_cli_create(const erps_cli_platform_t *platform)
 {
-    erps_cli_t *cli = calloc(1, sizeof *cli);
+    erps_cli_t *cli = (erps_cli_t *)calloc(1, sizeof *cli);
     if (!cli)
         return NULL;
     if (platform)

@@ -14,6 +14,8 @@ struct fake {
     unsigned flushes;
     erps_cli_ring_extra_t last_extra;
     bool port_fails;
+    uint32_t bind_handle0; /* if set: the platform changes these when a ring is enabled */
+    uint16_t bind_raps_vid;
 };
 
 struct capture {
@@ -86,7 +88,10 @@ static int f_bind(void *ctx, erps_config_t *cfg, const erps_cli_ring_extra_t *x,
                   erps_ops_t *ops, void **user, char *err, size_t errlen)
 {
     struct fake *f = ctx;
-    (void)cfg;
+    if (f->bind_handle0)
+        cfg->port[0].handle = f->bind_handle0;
+    if (f->bind_raps_vid)
+        cfg->raps_vid = f->bind_raps_vid;
     if (!erps_cli_vlan_test(x, 10) && erps_cli_vlan_test(x, 4000)) {
         snprintf(err, errlen, "vlan 4000 not allowed");
         return -1;
@@ -570,5 +575,51 @@ TEST(cli_shows_raps_that_matches_no_ring)
     CHECK_EQ(run(cli, &c, "clear erps counters"), ERPS_OK);
     CHECK_EQ(run(cli, &c, "show erps"), ERPS_OK);
     CHECK(strstr(c.buf, "no ring here") == NULL);
+    erps_cli_destroy(cli);
+}
+
+/* An interface that was deleted and created again has a new handle, which only the platform knows.
+ * The conflict check must use what is really running. */
+TEST(cli_vlan_conflict_check_uses_the_running_config)
+{
+    struct fake f;
+    struct capture c;
+    erps_cli_t *cli = new_cli(&f);
+    REQUIRE(run(cli, &c, ring_r1) == ERPS_OK);
+    f.bind_handle0 = 10; /* R1 configured on eth1 = 1, but that is port 10 by now */
+    REQUIRE(run(cli, &c, "erps ring R1 enable") == ERPS_OK);
+    f.bind_handle0 = 0;
+    CHECK_EQ(run(cli, &c, "erps ring R2 ring-id 2 raps-vid 101 port0 eth10 port1 eth3 "
+                          "protected-vlans 10"),
+             ERPS_OK);
+    CHECK_EQ(run(cli, &c, "erps ring R2 enable"), ERPS_E_CONFIG);
+    CHECK_EQ(f.binds, f.unbinds + 1); /* only R1 is still bound */
+
+    f.bind_raps_vid = 21; /* the platform picks an R-APS VLAN that R3 itself protects */
+    CHECK_EQ(run(cli, &c, "erps ring R3 ring-id 3 raps-vid 102 port0 eth5 port1 eth6 "
+                          "protected-vlans 21"),
+             ERPS_OK);
+    CHECK_EQ(run(cli, &c, "erps ring R3 enable"), ERPS_E_CONFIG);
+    erps_cli_destroy(cli);
+}
+
+/* Messages repeat what was typed. A control character in them would break the framing of the control
+ * socket, or act on the terminal of the operator. */
+TEST(cli_rejects_control_characters)
+{
+    static const char *const bad[] = { "show erps ring bad\036name", "un\033[2Jknown", "show \177",
+                                       "erps ring R1 role \0369" };
+    struct fake f;
+    struct capture c;
+    erps_cli_t *cli = new_cli(&f);
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK_EQ(run(cli, &c, bad[i]), ERPS_E_INVAL);
+        for (const char *p = c.buf; *p; p++)
+            CHECK(*p == '\n' || (*p >= ' ' && *p <= '~'));
+    }
+    CHECK_EQ(run(cli, &c, "# any text in a comment: \303\251"), ERPS_OK);
+    CHECK_EQ(run(cli, &c, "\tshow erps\r"), ERPS_OK);
+    CHECK_EQ(run(cli, &c, "help me"), ERPS_E_INVAL);
+    CHECK_EQ(run(cli, &c, "show erps running-config json"), ERPS_E_INVAL);
     erps_cli_destroy(cli);
 }

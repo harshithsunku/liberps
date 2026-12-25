@@ -390,7 +390,7 @@ static void resync_links(lnx_t *l)
         } else {
             lnx_log(l, ERPS_LOG_ERR, "read link state of ifindex %d: %s", p->ifindex,
                     strerror(-rc));
-            l->links_stale = true; /* lnx_run() tries again */
+            l->links_stale = true; /* lnx_run() tries again in 100 ms */
         }
     }
 }
@@ -411,7 +411,7 @@ void lnx_nl_link_events(lnx_t *l)
         if (rc == -ENOBUFS || rc == -EMSGSIZE || rc == -ENOMEM) {
             lnx_log(l, ERPS_LOG_WARN, "lost link events (%s): reading the link state again",
                     strerror(-rc));
-            l->links_stale = true;
+            l->links_stale = true; /* do not act on the queued events: they may be outdated */
             continue;
         }
         if (rc < 0) {
@@ -434,7 +434,7 @@ void lnx_nl_link_events(lnx_t *l)
                 m->nlmsg_len < NLMSG_LENGTH(sizeof(struct ifinfomsg)))
                 continue;
             const struct ifinfomsg *ifi = (const void *)((const uint8_t *)m + NLMSG_HDRLEN);
-            for (lnx_port_t *p = l->ports; p; p = p->next)
+            for (lnx_port_t *p = l->ports; p && !l->links_stale; p = p->next)
                 if (p->ifindex == ifi->ifi_index)
                     set_port_sf(l, p,
                                 m->nlmsg_type == RTM_DELLINK || link_failed(ifi->ifi_flags));
@@ -580,8 +580,9 @@ static int flush_fallback(lnx_t *l, const lnx_inst_t *inst)
     req.n.nlmsg_type = RTM_GETNEIGH;
     req.n.nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP;
     req.ndm.ndm_family = AF_BRIDGE;
-    int rc = nl_request(l, &req.n, sizeof req, NL_DUMP, collect_fdb, &d);
-    for (size_t i = 0; rc == 0 && i < d.count; i++) {
+    int first_error = nl_request(l, &req.n, sizeof req, NL_DUMP, collect_fdb, &d);
+    /* One entry that cannot be deleted must not keep the others. */
+    for (size_t i = 0; i < d.count; i++) {
         struct {
             struct nlmsghdr n;
             struct ndmsg ndm;
@@ -596,15 +597,15 @@ static int flush_fallback(lnx_t *l, const lnx_inst_t *inst)
         del.ndm.ndm_flags = NTF_MASTER;
         if (!nl_attr(&del.n, sizeof del, NDA_LLADDR, d.entries[i].mac, 6) ||
             !nl_attr(&del.n, sizeof del, NDA_VLAN, &d.entries[i].vid, sizeof(uint16_t))) {
-            rc = -E2BIG;
+            first_error = -E2BIG;
             break;
         }
-        rc = nl_request(l, &del.n, sizeof del, NL_ACK, NULL, NULL);
-        if (rc == -ENOENT || rc == -ENODEV)
-            rc = 0;
+        int rc = nl_request(l, &del.n, sizeof del, NL_ACK, NULL, NULL);
+        if (rc < 0 && rc != -ENOENT && rc != -ENODEV && !first_error)
+            first_error = rc;
     }
     free(d.entries);
-    return rc;
+    return first_error;
 }
 
 int lnx_nl_flush(lnx_t *l, const lnx_inst_t *inst)

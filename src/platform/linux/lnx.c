@@ -498,7 +498,14 @@ static int client_read(lnx_t *l, lnx_client_t *c)
 
 static void client_event(lnx_t *l, lnx_client_t *c, uint32_t events)
 {
-    if (events & (EPOLLERR | EPOLLHUP)) {
+    if (events & EPOLLERR) {
+        client_close(l, c);
+        return;
+    }
+    if (events & EPOLLHUP) {
+        /* The client is gone. What it sent before is still carried out; nobody reads the answers. */
+        for (unsigned i = 0; i < 1024 && !c->read_closed && client_read(l, c) == 0; i++)
+            c->out_len = c->out_off = 0;
         client_close(l, c);
         return;
     }
@@ -567,6 +574,8 @@ static void accept_clients(lnx_t *l)
 static int arm_timer(lnx_t *l)
 {
     erps_time_t deadline = erps_mgr_next_deadline(erps_cli_mgr(l->cli));
+    if (l->links_stale && deadline > lnx_now() + ERPS_MSEC(100))
+        deadline = lnx_now() + ERPS_MSEC(100);
     struct itimerspec ts;
     memset(&ts, 0, sizeof ts);
     if (deadline != ERPS_TIME_NEVER) {
@@ -741,6 +750,8 @@ int lnx_run(lnx_t *l)
                 } while (got < 0 && errno == EINTR);
                 if (got < 0 && errno != EAGAIN)
                     lnx_log(l, ERPS_LOG_ERR, "timerfd: %s", strerror(errno));
+                if (l->links_stale)
+                    lnx_nl_link_events(l);
             } else if (fd == l->ctl_fd) {
                 accept_clients(l);
             } else if (fd == l->link_fd) {
@@ -764,8 +775,6 @@ int lnx_run(lnx_t *l)
                 }
             }
             sync_initial_sf(l);
-            if (l->links_stale)
-                lnx_nl_link_events(l);
             (void)erps_mgr_poll(erps_cli_mgr(l->cli), lnx_now());
             if (arm_timer(l) < 0) {
                 lnx_log(l, ERPS_LOG_ERR, "timer arm: %s", strerror(errno));

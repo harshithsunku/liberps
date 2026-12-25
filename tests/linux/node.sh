@@ -116,6 +116,31 @@ while_stopped ip link set peer1 up
 check "so is the recovery" eventually json status 'not r["status"]["ports"][1]["sf"]'
 check "the daemon really lost events in this test" log_has 'lost link events'
 
+# Only the truth counts, not the old events that were still queued: a wrong signal fail would start a
+# five-minute wait-to-restore.
+flap_then_flood() {
+    ip link set ring1 down
+    ip link set ring1 up
+    ip -batch "$tmp/flood"
+}
+: >"$tmp/log"
+kill -STOP "$pid"
+flap_then_flood
+sleep 1.5
+kill -CONT "$pid"
+check "the daemon lost events again" eventually log_has 'lost link events'
+sleep 0.3
+check "outdated link events are not acted on" not log_has 'signal fail'
+
+# --- a client that sends a command and leaves at once -----------------------------------------
+python3 -Ic 'import socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+s.sendall(b"erps ring GONE ring-id 7\nerps ring GONE raps-vid 107\n")
+s.close()' "$tmp/sock"
+check "its commands are carried out" eventually \
+    sh -c "'$client' -s '$tmp/sock' show erps | grep -q 'GONE  *7  *107'"
+
 # --- the interface itself disappears, while it is forwarding ----------------------------------
 check "port 0 is forwarding" json status 'not r["status"]["ports"][0]["blocked"]'
 while_stopped ip link del peer0
