@@ -14,10 +14,14 @@ list(JOIN version "." version)
 project(erps VERSION ${version} LANGUAGES C)
 
 string(COMPARE EQUAL "${CMAKE_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}" top_level)
-option(BUILD_SHARED_LIBS "Build liberps.so instead of liberps.a" OFF)
-option(ERPS_PROGRAMS "Build erpsd, erpsctl, erps-node (Linux) and erps-sim" ${top_level})
-option(ERPS_INSTALL "Install the library" ${top_level})
 set(ERPS_PORT_HEADER "" CACHE FILEPATH "Your own erps_port.h; empty: the one of the library")
+set(programs ${top_level})
+if(ERPS_PORT_HEADER) # it may need functions of yours, which the programs do not have
+  set(programs OFF)
+endif()
+option(BUILD_SHARED_LIBS "Build liberps.so instead of liberps.a" OFF)
+option(ERPS_PROGRAMS "Build erpsd, erpsctl, erps-node (Linux) and erps-sim" ${programs})
+option(ERPS_INSTALL "Install the library" ${top_level})
 
 include(GNUInstallDirs)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES AND top_level)
@@ -38,13 +42,16 @@ set_target_properties(erps PROPERTIES
   VERSION ${PROJECT_VERSION}
   SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}) # before 1.0 a minor version may change the ABI
 if(ERPS_PORT_HEADER)
-  # Your code needs it too: it may change sizes of types in the public headers.
   get_filename_component(port_header "${ERPS_PORT_HEADER}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
   if(NOT EXISTS "${port_header}")
     message(FATAL_ERROR "ERPS_PORT_HEADER: there is no ${port_header}")
   endif()
   get_filename_component(port_dir "${port_header}" DIRECTORY)
   get_filename_component(port_name "${port_header}" NAME)
+  if(port_name STREQUAL "erps_port.h")
+    message(FATAL_ERROR "ERPS_PORT_HEADER: the library has a header erps_port.h, so give yours another name")
+  endif()
+  # PUBLIC, for those who include erps/erps_port.h to use its macros.
   target_compile_definitions(erps PUBLIC "ERPS_PORT_HEADER=\"${port_name}\"")
   target_include_directories(erps PUBLIC $<BUILD_INTERFACE:${port_dir}>)
 endif()
@@ -81,6 +88,8 @@ if(ERPS_INSTALL)
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   install(DIRECTORY include/erps DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+  file(GLOB guides docs/*.md)
+  install(FILES ${guides} DESTINATION ${CMAKE_INSTALL_DOCDIR})
   if(ERPS_PORT_HEADER)
     install(FILES ${port_header} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
   endif()

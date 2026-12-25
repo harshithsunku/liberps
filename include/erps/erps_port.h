@@ -15,11 +15,17 @@
  *
  * Only the library sources include this file. Your own code needs erps.h and friends only.
  */
+#ifdef ERPS_PORT_READS_YOURS
+#error \
+    "ERPS_PORT_HEADER leads back to erps/erps_port.h. Give your header another name, and do not include this one in it"
+#endif
 #ifndef ERPS_PORT_H
 #define ERPS_PORT_H
 
 #ifdef ERPS_PORT_HEADER
+#define ERPS_PORT_READS_YOURS
 #include ERPS_PORT_HEADER
+#undef ERPS_PORT_READS_YOURS
 #endif
 
 /* ---- 1. Messages ------------------------------------------------------------------------------ */

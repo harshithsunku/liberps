@@ -227,6 +227,8 @@ mock_switch_t *mock_switch_new(unsigned number, bool has_oam)
     (void)pthread_condattr_destroy(&monotonic);
     (void)pthread_mutex_init(&sw->calling, NULL);
     if (pthread_create(&sw->thread, NULL, run, sw) != 0) {
+        (void)pthread_cond_destroy(&sw->work);
+        (void)pthread_mutex_destroy(&sw->calling);
         free(sw);
         return NULL;
     }

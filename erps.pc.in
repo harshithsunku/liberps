@@ -5,6 +5,6 @@ includedir=${prefix}/include
 Name: erps
 Description: ITU-T G.8032 Ethernet Ring Protection Switching (single ring)
 Version: @VERSION@
-Libs: -L${libdir} -lerps
+Libs: -L"${libdir}" -lerps
 Libs.private: -pthread
-Cflags: -I${includedir}
+Cflags: -I"${includedir}"

@@ -7,7 +7,7 @@ After=network.target
 
 [Service]
 Type=notify
-ExecStart=@PREFIX@/sbin/erpsd -c /etc/erpsd.conf
+ExecStart="@PREFIX@/sbin/erpsd" -c /etc/erpsd.conf
 Restart=on-failure
 RestartSec=1
 

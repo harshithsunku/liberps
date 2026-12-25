@@ -111,6 +111,13 @@ find_package() { # <ON or OFF: shared>
 }
 own_header() {
     if cmake -S sub -B sub/build2 -DERPS_PORT_HEADER=nosuch.h; then return 1; fi
+    # The compiler would find the header of the library in its place, so nothing of this one would count.
+    mkdir other
+    cp one/mine.h other/erps_port.h
+    if cmake -S sub -B sub/build2 -DERPS_PORT_HEADER=other/erps_port.h; then return 1; fi
+    if "${CC:-cc}" -fsyntax-only -DERPS_PORT_HEADER='"erps_port.h"' -Iother -I"$repo/include" -I"$repo/src" \
+        "$repo/src/core/pdu.c" 2>error; then return 1; fi
+    grep -q "Give your header another name" error
     cmake_build sub sub/build3 -DERPS_PORT_HEADER=one/mine.h
     ./sub/build3/user | tee own
     grep -q "memory from mine.h" own

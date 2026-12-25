@@ -352,22 +352,24 @@ fuzz: $(addprefix run-,$(FUZZ_NAMES))
 # ---- install ----------------------------------------------------------------------------------
 # On Linux also the daemon with its systemd unit and a sample configuration
 install: lib $(SIMLIB) $(if $(filter Linux,$(UNAME_S)),install-daemon)
-	install -d $(DESTDIR)$(PREFIX)/include/erps $(DESTDIR)$(PREFIX)/lib $(DESTDIR)$(PREFIX)/lib/pkgconfig
-	install -m 644 include/erps/*.h $(DESTDIR)$(PREFIX)/include/erps/
-	install -m 644 $(STATIC) $(SIMLIB) $(DESTDIR)$(PREFIX)/lib/
-	install -m 755 $(SHARED) $(DESTDIR)$(PREFIX)/lib/liberps.so.$(SOVERSION)
-	ln -sf liberps.so.$(SOVERSION) $(DESTDIR)$(PREFIX)/lib/liberps.so
-	sed -e 's|@PREFIX@|$(PREFIX)|g' -e 's|@VERSION@|$(VERSION)|g' erps.pc.in > $(DESTDIR)$(PREFIX)/lib/pkgconfig/erps.pc
+	install -d "$(DESTDIR)$(PREFIX)/include/erps" "$(DESTDIR)$(PREFIX)/lib" "$(DESTDIR)$(PREFIX)/lib/pkgconfig" \
+	  "$(DESTDIR)$(PREFIX)/share/doc/liberps"
+	install -m 644 docs/*.md "$(DESTDIR)$(PREFIX)/share/doc/liberps/"
+	install -m 644 include/erps/*.h "$(DESTDIR)$(PREFIX)/include/erps/"
+	install -m 644 $(STATIC) $(SIMLIB) "$(DESTDIR)$(PREFIX)/lib/"
+	install -m 755 $(SHARED) "$(DESTDIR)$(PREFIX)/lib/liberps.so.$(SOVERSION)"
+	ln -sf liberps.so.$(SOVERSION) "$(DESTDIR)$(PREFIX)/lib/liberps.so"
+	sed -e 's|@PREFIX@|$(PREFIX)|g' -e 's|@VERSION@|$(VERSION)|g' erps.pc.in > "$(DESTDIR)$(PREFIX)/lib/pkgconfig/erps.pc"
 
 .PHONY: install-daemon
 install-daemon: $(BUILD)/erpsd $(BUILD)/erpsctl
-	install -d $(DESTDIR)$(PREFIX)/sbin $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib/systemd/system \
-	  $(DESTDIR)$(PREFIX)/share/doc/liberps
-	install -m 755 $(BUILD)/erpsd $(DESTDIR)$(PREFIX)/sbin/erpsd
-	install -m 755 $(BUILD)/erpsctl $(DESTDIR)$(PREFIX)/bin/erpsctl
-	install -m 644 packaging/erpsd.conf $(DESTDIR)$(PREFIX)/share/doc/liberps/erpsd.conf
+	install -d "$(DESTDIR)$(PREFIX)/sbin" "$(DESTDIR)$(PREFIX)/bin" "$(DESTDIR)$(PREFIX)/lib/systemd/system" \
+	  "$(DESTDIR)$(PREFIX)/share/doc/liberps"
+	install -m 755 $(BUILD)/erpsd "$(DESTDIR)$(PREFIX)/sbin/erpsd"
+	install -m 755 $(BUILD)/erpsctl "$(DESTDIR)$(PREFIX)/bin/erpsctl"
+	install -m 644 packaging/erpsd.conf "$(DESTDIR)$(PREFIX)/share/doc/liberps/erpsd.conf"
 	sed -e 's|@PREFIX@|$(PREFIX)|g' packaging/erpsd.service.in \
-	  > $(DESTDIR)$(PREFIX)/lib/systemd/system/erpsd.service
+	  > "$(DESTDIR)$(PREFIX)/lib/systemd/system/erpsd.service"
 
 clean:
 	rm -rf $(BUILD)

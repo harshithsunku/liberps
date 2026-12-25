@@ -15,12 +15,12 @@
 static bool start_erps(struct nos *n, const erps_ring_config_t *ring)
 {
     erps_rt_t *rt;
-    char why[160];
+    char why[160] = "";
     if (erps_rt_create(&nos_platform, n, NULL, &rt) != ERPS_OK)
         return false;
     if (erps_rt_start(rt) == ERPS_OK && erps_rt_ring_apply(rt, ring, 0, why, sizeof why) == ERPS_OK)
         return true;
-    fprintf(stderr, "cannot start: %s\n", why);
+    fprintf(stderr, "cannot start: %s\n", why[0] ? why : "no thread");
     (void)erps_rt_destroy(rt);
     n->rt = NULL;
     return false;
