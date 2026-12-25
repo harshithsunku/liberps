@@ -12,8 +12,6 @@
  */
 #include "erps_internal.h"
 
-#include <string.h>
-
 /* ------------------------------------------------------------------------------------------ */
 /* Actions a)–r)                                                                               */
 /* ------------------------------------------------------------------------------------------ */
@@ -171,13 +169,13 @@ static uint8_t bpr_for(const erps_t *e, erps_port_t subject)
 static void tx(erps_t *e, uint8_t code, bool rb, bool dnf, erps_port_t subject)
 {
     erps_raps_msg_t m;
-    memset(&m, 0, sizeof m);
+    ERPS_PORT_MEMSET(&m, 0, sizeof m);
     m.req = code;
     m.rb = rb;
     m.dnf = dnf;
     m.bpr = bpr_for(e, subject);
     m.status = erps_status_octet(rb, dnf, m.bpr);
-    memcpy(m.node_id, e->cfg.node_id, 6);
+    ERPS_PORT_MEMCPY(m.node_id, e->cfg.node_id, 6);
     erps__tx_start(e, &m);
 }
 
@@ -519,7 +517,9 @@ static erps_state_t raps_nr_pending(erps_t *e, const erps_req_t *r, erps_state_t
 /* ------------------------------------------------------------------------------------------ */
 
 struct fsm_row {
-    uint8_t row;
+    uint8_t row;            /* row number in Table 10-2 */
+    erps_state_t state;
+    erps_req_type_t req;
     fsm_fn fn;
     erps_state_t next;
 };
@@ -530,104 +530,105 @@ struct fsm_row {
 #define D ERPS_STATE_FORCED_SWITCH
 #define E ERPS_STATE_PENDING
 
-#define R(n, f, s) { (n), (f), (s) }
+/* Rows 2..71 in the order of the Recommendation: per state, the requests by falling priority. That is
+ * also the order of erps_req_type_t, so the row of a (state, request) pair is found by arithmetic. */
+#define FSM_REQS 14
+#define FSM_FIRST_ROW 2
 
-static const struct fsm_row fsm_table[ERPS_STATE_COUNT][ERPS_REQ_COUNT] = {
-    [ERPS_STATE_IDLE] = {
-        [ERPS_REQ_CLEAR]          = R( 2, no_action,                 A),
-        [ERPS_REQ_FS]             = R( 3, fs_switch,                 D),
-        [ERPS_REQ_RAPS_FS]        = R( 4, raps_fs,                   D),
-        [ERPS_REQ_LOCAL_SF]       = R( 5, local_sf,                  B),
-        [ERPS_REQ_LOCAL_CLEAR_SF] = R( 6, no_action,                 A),
-        [ERPS_REQ_RAPS_SF]        = R( 7, unblock_non_failed_stop_tx, B),
-        [ERPS_REQ_RAPS_MS]        = R( 8, unblock_non_failed_stop_tx, C),
-        [ERPS_REQ_MS]             = R( 9, ms_switch,                 C),
-        [ERPS_REQ_WTR_EXPIRES]    = R(10, no_action,                 A),
-        [ERPS_REQ_WTR_RUNNING]    = R(11, no_action,                 A),
-        [ERPS_REQ_WTB_EXPIRES]    = R(12, no_action,                 A),
-        [ERPS_REQ_WTB_RUNNING]    = R(13, no_action,                 A),
-        [ERPS_REQ_RAPS_NR_RB]     = R(14, raps_nr_rb_idle,           A),
-        [ERPS_REQ_RAPS_NR]        = R(15, raps_nr_idle,              A),
-    },
-    [ERPS_STATE_PROTECTION] = {
-        [ERPS_REQ_CLEAR]          = R(16, no_action,                 B),
-        [ERPS_REQ_FS]             = R(17, fs_switch,                 D),
-        [ERPS_REQ_RAPS_FS]        = R(18, raps_fs,                   D),
-        [ERPS_REQ_LOCAL_SF]       = R(19, local_sf,                  B),
-        [ERPS_REQ_LOCAL_CLEAR_SF] = R(20, clear_sf_protection,       E),
-        [ERPS_REQ_RAPS_SF]        = R(21, no_action,                 B),
-        [ERPS_REQ_RAPS_MS]        = R(22, no_action,                 B),
-        [ERPS_REQ_MS]             = R(23, no_action,                 B),
-        [ERPS_REQ_WTR_EXPIRES]    = R(24, no_action,                 B),
-        [ERPS_REQ_WTR_RUNNING]    = R(25, no_action,                 B),
-        [ERPS_REQ_WTB_EXPIRES]    = R(26, no_action,                 B),
-        [ERPS_REQ_WTB_RUNNING]    = R(27, no_action,                 B),
-        [ERPS_REQ_RAPS_NR_RB]     = R(28, no_action,                 E),
-        [ERPS_REQ_RAPS_NR]        = R(29, owner_start_wtr,           E),
-    },
-    [ERPS_STATE_MANUAL_SWITCH] = {
-        [ERPS_REQ_CLEAR]          = R(30, clear_command,             E),
-        [ERPS_REQ_FS]             = R(31, fs_switch,                 D),
-        [ERPS_REQ_RAPS_FS]        = R(32, raps_fs,                   D),
-        [ERPS_REQ_LOCAL_SF]       = R(33, local_sf,                  B),
-        [ERPS_REQ_LOCAL_CLEAR_SF] = R(34, no_action,                 C),
-        [ERPS_REQ_RAPS_SF]        = R(35, unblock_non_failed_stop_tx, B),
-        [ERPS_REQ_RAPS_MS]        = R(36, raps_ms_in_ms,             E),
-        [ERPS_REQ_MS]             = R(37, no_action,                 C),
-        [ERPS_REQ_WTR_EXPIRES]    = R(38, no_action,                 C),
-        [ERPS_REQ_WTR_RUNNING]    = R(39, no_action,                 C),
-        [ERPS_REQ_WTB_EXPIRES]    = R(40, no_action,                 C),
-        [ERPS_REQ_WTB_RUNNING]    = R(41, no_action,                 C),
-        [ERPS_REQ_RAPS_NR_RB]     = R(42, no_action,                 E),
-        [ERPS_REQ_RAPS_NR]        = R(43, owner_start_wtb,           E),
-    },
-    [ERPS_STATE_FORCED_SWITCH] = {
-        [ERPS_REQ_CLEAR]          = R(44, clear_command,             E),
-        [ERPS_REQ_FS]             = R(45, fs_in_fs,                  D),
-        [ERPS_REQ_RAPS_FS]        = R(46, no_action,                 D),
-        [ERPS_REQ_LOCAL_SF]       = R(47, no_action,                 D),
-        [ERPS_REQ_LOCAL_CLEAR_SF] = R(48, no_action,                 D),
-        [ERPS_REQ_RAPS_SF]        = R(49, no_action,                 D),
-        [ERPS_REQ_RAPS_MS]        = R(50, no_action,                 D),
-        [ERPS_REQ_MS]             = R(51, no_action,                 D),
-        [ERPS_REQ_WTR_EXPIRES]    = R(52, no_action,                 D),
-        [ERPS_REQ_WTR_RUNNING]    = R(53, no_action,                 D),
-        [ERPS_REQ_WTB_EXPIRES]    = R(54, no_action,                 D),
-        [ERPS_REQ_WTB_RUNNING]    = R(55, no_action,                 D),
-        [ERPS_REQ_RAPS_NR_RB]     = R(56, no_action,                 E),
-        [ERPS_REQ_RAPS_NR]        = R(57, owner_start_wtb,           E),
-    },
-    [ERPS_STATE_PENDING] = {
-        [ERPS_REQ_CLEAR]          = R(58, clear_pending,             A),
-        [ERPS_REQ_FS]             = R(59, fs_switch_from_pending,    D),
-        [ERPS_REQ_RAPS_FS]        = R(60, raps_fs_from_pending,      D),
-        [ERPS_REQ_LOCAL_SF]       = R(61, local_sf_from_pending,     B),
-        [ERPS_REQ_LOCAL_CLEAR_SF] = R(62, no_action,                 E),
-        [ERPS_REQ_RAPS_SF]        = R(63, unblock_non_failed_stop_tx_from_pending, B),
-        [ERPS_REQ_RAPS_MS]        = R(64, unblock_non_failed_stop_tx_from_pending, C),
-        [ERPS_REQ_MS]             = R(65, ms_switch_from_pending,    C),
-        [ERPS_REQ_WTR_EXPIRES]    = R(66, wtr_expires,               A),
-        [ERPS_REQ_WTR_RUNNING]    = R(67, no_action,                 E),
-        [ERPS_REQ_WTB_EXPIRES]    = R(68, wtb_expires,               A),
-        [ERPS_REQ_WTB_RUNNING]    = R(69, no_action,                 E),
-        [ERPS_REQ_RAPS_NR_RB]     = R(70, raps_nr_rb_pending,        A),
-        [ERPS_REQ_RAPS_NR]        = R(71, raps_nr_pending,           E),
-    },
+static const struct fsm_row fsm_table[5 * FSM_REQS] = {
+    {  2, A, ERPS_REQ_CLEAR,          no_action,                               A },
+    {  3, A, ERPS_REQ_FS,             fs_switch,                               D },
+    {  4, A, ERPS_REQ_RAPS_FS,        raps_fs,                                 D },
+    {  5, A, ERPS_REQ_LOCAL_SF,       local_sf,                                B },
+    {  6, A, ERPS_REQ_LOCAL_CLEAR_SF, no_action,                               A },
+    {  7, A, ERPS_REQ_RAPS_SF,        unblock_non_failed_stop_tx,              B },
+    {  8, A, ERPS_REQ_RAPS_MS,        unblock_non_failed_stop_tx,              C },
+    {  9, A, ERPS_REQ_MS,             ms_switch,                               C },
+    { 10, A, ERPS_REQ_WTR_EXPIRES,    no_action,                               A },
+    { 11, A, ERPS_REQ_WTR_RUNNING,    no_action,                               A },
+    { 12, A, ERPS_REQ_WTB_EXPIRES,    no_action,                               A },
+    { 13, A, ERPS_REQ_WTB_RUNNING,    no_action,                               A },
+    { 14, A, ERPS_REQ_RAPS_NR_RB,     raps_nr_rb_idle,                         A },
+    { 15, A, ERPS_REQ_RAPS_NR,        raps_nr_idle,                            A },
+
+    { 16, B, ERPS_REQ_CLEAR,          no_action,                               B },
+    { 17, B, ERPS_REQ_FS,             fs_switch,                               D },
+    { 18, B, ERPS_REQ_RAPS_FS,        raps_fs,                                 D },
+    { 19, B, ERPS_REQ_LOCAL_SF,       local_sf,                                B },
+    { 20, B, ERPS_REQ_LOCAL_CLEAR_SF, clear_sf_protection,                     E },
+    { 21, B, ERPS_REQ_RAPS_SF,        no_action,                               B },
+    { 22, B, ERPS_REQ_RAPS_MS,        no_action,                               B },
+    { 23, B, ERPS_REQ_MS,             no_action,                               B },
+    { 24, B, ERPS_REQ_WTR_EXPIRES,    no_action,                               B },
+    { 25, B, ERPS_REQ_WTR_RUNNING,    no_action,                               B },
+    { 26, B, ERPS_REQ_WTB_EXPIRES,    no_action,                               B },
+    { 27, B, ERPS_REQ_WTB_RUNNING,    no_action,                               B },
+    { 28, B, ERPS_REQ_RAPS_NR_RB,     no_action,                               E },
+    { 29, B, ERPS_REQ_RAPS_NR,        owner_start_wtr,                         E },
+
+    { 30, C, ERPS_REQ_CLEAR,          clear_command,                           E },
+    { 31, C, ERPS_REQ_FS,             fs_switch,                               D },
+    { 32, C, ERPS_REQ_RAPS_FS,        raps_fs,                                 D },
+    { 33, C, ERPS_REQ_LOCAL_SF,       local_sf,                                B },
+    { 34, C, ERPS_REQ_LOCAL_CLEAR_SF, no_action,                               C },
+    { 35, C, ERPS_REQ_RAPS_SF,        unblock_non_failed_stop_tx,              B },
+    { 36, C, ERPS_REQ_RAPS_MS,        raps_ms_in_ms,                           E },
+    { 37, C, ERPS_REQ_MS,             no_action,                               C },
+    { 38, C, ERPS_REQ_WTR_EXPIRES,    no_action,                               C },
+    { 39, C, ERPS_REQ_WTR_RUNNING,    no_action,                               C },
+    { 40, C, ERPS_REQ_WTB_EXPIRES,    no_action,                               C },
+    { 41, C, ERPS_REQ_WTB_RUNNING,    no_action,                               C },
+    { 42, C, ERPS_REQ_RAPS_NR_RB,     no_action,                               E },
+    { 43, C, ERPS_REQ_RAPS_NR,        owner_start_wtb,                         E },
+
+    { 44, D, ERPS_REQ_CLEAR,          clear_command,                           E },
+    { 45, D, ERPS_REQ_FS,             fs_in_fs,                                D },
+    { 46, D, ERPS_REQ_RAPS_FS,        no_action,                               D },
+    { 47, D, ERPS_REQ_LOCAL_SF,       no_action,                               D },
+    { 48, D, ERPS_REQ_LOCAL_CLEAR_SF, no_action,                               D },
+    { 49, D, ERPS_REQ_RAPS_SF,        no_action,                               D },
+    { 50, D, ERPS_REQ_RAPS_MS,        no_action,                               D },
+    { 51, D, ERPS_REQ_MS,             no_action,                               D },
+    { 52, D, ERPS_REQ_WTR_EXPIRES,    no_action,                               D },
+    { 53, D, ERPS_REQ_WTR_RUNNING,    no_action,                               D },
+    { 54, D, ERPS_REQ_WTB_EXPIRES,    no_action,                               D },
+    { 55, D, ERPS_REQ_WTB_RUNNING,    no_action,                               D },
+    { 56, D, ERPS_REQ_RAPS_NR_RB,     no_action,                               E },
+    { 57, D, ERPS_REQ_RAPS_NR,        owner_start_wtb,                         E },
+
+    { 58, E, ERPS_REQ_CLEAR,          clear_pending,                           A },
+    { 59, E, ERPS_REQ_FS,             fs_switch_from_pending,                  D },
+    { 60, E, ERPS_REQ_RAPS_FS,        raps_fs_from_pending,                    D },
+    { 61, E, ERPS_REQ_LOCAL_SF,       local_sf_from_pending,                   B },
+    { 62, E, ERPS_REQ_LOCAL_CLEAR_SF, no_action,                               E },
+    { 63, E, ERPS_REQ_RAPS_SF,        unblock_non_failed_stop_tx_from_pending, B },
+    { 64, E, ERPS_REQ_RAPS_MS,        unblock_non_failed_stop_tx_from_pending, C },
+    { 65, E, ERPS_REQ_MS,             ms_switch_from_pending,                  C },
+    { 66, E, ERPS_REQ_WTR_EXPIRES,    wtr_expires,                             A },
+    { 67, E, ERPS_REQ_WTR_RUNNING,    no_action,                               E },
+    { 68, E, ERPS_REQ_WTB_EXPIRES,    wtb_expires,                             A },
+    { 69, E, ERPS_REQ_WTB_RUNNING,    no_action,                               E },
+    { 70, E, ERPS_REQ_RAPS_NR_RB,     raps_nr_rb_pending,                      A },
+    { 71, E, ERPS_REQ_RAPS_NR,        raps_nr_pending,                         E },
 };
 
-#undef R
 #undef A
 #undef B
 #undef C
 #undef D
 #undef E
 
+static_assert(ERPS_REQ_CLEAR - ERPS_REQ_RAPS_NR + 1 == FSM_REQS, "Table 10-2 has 14 requests");
+static_assert(ERPS_STATE_PENDING - ERPS_STATE_IDLE + 1 == 5, "Table 10-2 has 5 states");
+static_assert(FSM_FIRST_ROW + 5 * FSM_REQS - 1 == ERPS_ROWS, "Table 10-2 ends with row 71");
+
 static const struct fsm_row *row_for(erps_state_t s, erps_req_type_t t)
 {
-    if (s <= ERPS_STATE_INIT || s >= ERPS_STATE_COUNT || t <= ERPS_REQ_NONE || t >= ERPS_REQ_INIT)
+    if (!erps__state_valid(s) || (int)t < (int)ERPS_REQ_RAPS_NR || (int)t > (int)ERPS_REQ_CLEAR)
         return NULL;
-    const struct fsm_row *row = &fsm_table[s][t];
-    return row->fn ? row : NULL;
+    const struct fsm_row *row =
+        &fsm_table[((int)s - ERPS_STATE_IDLE) * FSM_REQS + (ERPS_REQ_CLEAR - (int)t)];
+    return row->state == s && row->req == t ? row : NULL;
 }
 
 uint8_t erps__fsm_row(erps_state_t s, erps_req_type_t t)
@@ -669,9 +670,9 @@ static void set_state(erps_t *e, erps_state_t to, uint8_t row, erps_req_type_t r
     if (from == ERPS_STATE_FORCED_SWITCH)
         e->fs_active = false;
 
-    erps__log(e, ERPS_LOG_INFO, "state %s -> %s (row %u, %s)", erps_state_str(from),
+    ERPS_LOG(e, INFO, FSM, "state %s -> %s (row %u, %s)", erps_state_str(from),
               erps_state_str(to), row, erps_req_type_str(req));
-    erps_event_t ev = { .type = ERPS_EV_STATE_CHANGE };
+    erps_event_t ev = erps__event(ERPS_EV_STATE_CHANGE);
     ev.u.state.from = from;
     ev.u.state.to = to;
     ev.u.state.row = row;
@@ -681,7 +682,10 @@ static void set_state(erps_t *e, erps_state_t to, uint8_t row, erps_req_type_t r
 
 void erps__fsm_init(erps_t *e)
 {
-    erps_req_t req = { .type = ERPS_REQ_INIT, .port = ERPS_PORT_NONE };
+    erps_req_t req;
+    ERPS_PORT_MEMSET(&req, 0, sizeof req);
+    req.type = ERPS_REQ_INIT;
+    req.port = ERPS_PORT_NONE;
     erps__trace_begin(e, &req, 1);
 
     /* Row 1 */
@@ -721,9 +725,8 @@ void erps__fsm_run(erps_t *e, const erps_req_t *req)
 {
     const struct fsm_row *row = row_for(e->state, req->type);
     if (!row) {
-        /* Only reachable through a bug: every (state, request) pair of Table 10-2 is defined. */
-        erps__log(e, ERPS_LOG_ERR, "no Table 10-2 row for state %s request %s",
-                  erps_state_str(e->state), erps_req_type_str(req->type));
+        /* Every (state, request) pair of Table 10-2 is defined, so one of the two is damaged. */
+        erps__internal_error(e, "no row of Table 10-2 for this state and request");
         return;
     }
 

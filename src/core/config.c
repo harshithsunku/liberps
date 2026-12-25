@@ -2,15 +2,12 @@
 /* Configuration defaults and validation. Ranges are those of G.8032 §10.1.4/5/8 and §10.1.13. */
 #include "erps_internal.h"
 
-#include <stdio.h>
-#include <string.h>
-
 void erps_config_init(erps_config_t *c)
 {
     if (!c)
         return;
-    memset(c, 0, sizeof *c);
-    snprintf(c->name, sizeof c->name, "erps");
+    ERPS_PORT_MEMSET(c, 0, sizeof *c);
+    ERPS_PORT_SNPRINTF(c->name, sizeof c->name, "erps");
     c->ring_id = 1;
     c->raps_vid = 0; /* must be set by the caller */
     c->mel = 7;
@@ -39,7 +36,7 @@ void erps_config_init(erps_config_t *c)
 #define FAIL(...)                                                                            \
     do {                                                                                     \
         if (why && why_len)                                                                  \
-            snprintf(why, why_len, __VA_ARGS__);                                             \
+            ERPS_PORT_SNPRINTF(why, why_len, __VA_ARGS__);                                             \
         return ERPS_E_CONFIG;                                                                \
     } while (0)
 
@@ -95,7 +92,7 @@ bool erps_name_valid(const char *name)
 
 erps_err_t erps_config_validate(const erps_config_t *c, char *why, size_t why_len)
 {
-    static const uint8_t zero[6];
+    static const uint8_t zero[6] = { 0 };
     if (why && why_len)
         why[0] = '\0';
     if (!c)

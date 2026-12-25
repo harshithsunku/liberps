@@ -19,6 +19,22 @@ jobs:
       - name: simulator demo script
         run: build/gcc/erps-sim -q -f examples/appendix3.erps
 
+  cxx:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang g++
+      - name: library compiled as C++17, same tests
+        run: make check-cxx
+
+  other-cpus:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: PowerPC, s390x (big endian) and ARM under QEMU
+        run: make check-cross
+
   coverage:
     runs-on: ubuntu-24.04
     steps:

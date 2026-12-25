@@ -220,8 +220,8 @@ static int one_seed(uint64_t seed, bool verbose)
         for (unsigned n = 0; n < r.nodes; n++) {
             erps_counters_t ct;
             erps_get_counters(erps_sim_node(s, n), &ct);
-            if ((ct.platform_errors && r.hwfail <= 0) || ct.clock_backwards) {
-                snprintf(why, sizeof why, "node %u platform errors / clock", n);
+            if ((ct.platform_errors && r.hwfail <= 0) || ct.clock_backwards || ct.internal_errors) {
+                snprintf(why, sizeof why, "node %u platform errors / clock / internal", n);
                 bad = 3;
             }
         }

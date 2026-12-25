@@ -120,6 +120,7 @@ static void setup(struct bench *b, size_t rings)
         c.node_id[5] = 1;
         c.port[0].handle = 1;
         c.port[1].handle = 2;
+        c.log_level = ERPS_LOG_ERR; /* measure the protocol, not the output of messages */
         erps_t *e;
         if (erps_mgr_add(b->m, &c, &ops, NULL, &e) != ERPS_OK || erps_start(e, b->now) != ERPS_OK)
             die("start");

@@ -23,7 +23,10 @@ In return it calls you back:
 | `set_port_state(user, port, mask)` | a ring port is blocked or unblocked | `mask` = `ERPS_BLOCK_TRAFFIC\|ERPS_BLOCK_RAPS`, or 0 to forward: remove/add the instance's protected VIDs on that port (§9.4) and stop forwarding the R-APS VID through it (§9.5) |
 | `flush_fdb(user)` | topology changed | flush MACs learned on both ring ports, for this instance's VIDs only (§9.6) |
 | `notify(user, ev)` *(optional)* | state change, port change, flush, FOP-PM/TO, rejected command, signal fail, platform error | alarms, SNMP traps, logs |
-| `log(user, level, msg)` *(optional)* | diagnostics | your logger; the level is set per instance |
+| `log(user, level, msg)` *(optional)* | diagnostics | your logger, one finished line |
+| `log_record(user, rec)` *(optional)* | diagnostics | the same with level, category, ring name and text separate; used instead of `log` |
+
+With neither `log` nor `log_record`, messages go to `ERPS_PORT_LOG`, by default stderr (section 8).
 
 **Return codes.** A callback returns 0 on success.
 - A failed `set_port_state` is retried every 100 ms, blocks first. While a block is not confirmed, the instance
@@ -51,7 +54,7 @@ char why[160];
 if (erps_config_validate(&cfg, why, sizeof why) != ERPS_OK) { puts(why); ... }
 
 erps_t *e;
-erps_create(&cfg, &ops, platform_ctx, &e);  /* or erps_init_static(mem, size, ...) */
+erps_create(&cfg, &ops, platform_ctx, &e);  /* or erps_init_static() with an erps_static_t */
 erps_start(e, now());                       /* Table 10-2 row 1: ports programmed, Tx starts */
 ...
 erps_stop(e, now(), true);                  /* stop, leaving both ring ports blocked */
@@ -70,6 +73,9 @@ erps_destroy(e);
 - `erps_set_timers()` changes the timers.
 - `erps_set_revertive()` changes the mode. Going non-revertive cancels a pending WTR/WTB.
 - `erps_set_log_level()` changes the log level.
+- `erps_set_debug()` turns debug and trace messages on for parts of the library, whatever the level is:
+  `erps_set_debug(e, ERPS_CAT_RX | ERPS_CAT_FSM)`. The parts are `fsm`, `prio`, `rx`, `tx`, `timer`, `flush`, `port`,
+  `cc`, `platform` and `cli`.
 - Any other change needs stop, destroy and create. The command layer does this for you.
 
 ## 3. Driving it
@@ -120,6 +126,9 @@ if (erps_command(e, ERPS_CMD_MANUAL_SWITCH, ERPS_PORT0, now(), &why) == ERPS_E_R
 - The library never blocks, sleeps, allocates after creation (with `erps_init_static` it never allocates at all)
   or reads a clock.
 - A `now` earlier than a previous call is clamped and counted (`clock_backwards`).
+- If the library finds its own state impossible (a bug, or memory overwritten by something else), it counts
+  `internal_errors`, calls `ERPS_PORT_PANIC` and restarts the ring from row 1 with one ring port blocked. Signal fail
+  and an active operator command are applied again. Watch this counter: it must stay 0.
 
 ## 5. Observability
 
@@ -179,3 +188,21 @@ erps_cli_exec(cli, "show erps ring R1 detail json", out, ctx);
 6. **Timers.** Arm a timer to `erps_next_deadline()`. The resolution should be ≤ 1 ms for the 3.33 ms burst.
 7. **Node ID.** Use a MAC unique to the node, the same for all instances.
 8. **Validation.** Run `tests/` on the target compiler, and check `erps_get_row_coverage()` after your system tests.
+
+## 8. Porting header
+
+[include/erps/erps_port.h](../include/erps/erps_port.h) holds everything the library takes from its environment, as
+macros with working defaults. Change them in that file, or keep your own header outside the tree and build with
+`-DERPS_PORT_HEADER='"my_erps_port.h"'`. [examples/my_erps_port.h](../examples/my_erps_port.h) is a template.
+
+| Macro | Default | Change it to |
+|---|---|---|
+| `ERPS_PORT_LOG(level, cat, ring, text)` | one line on stderr | use your logger; the text is finished, no format string |
+| `ERPS_PORT_LOG_MAX` | 5, everything | 3 leaves debug and trace messages out of the binary |
+| `ERPS_PORT_PANIC(text)` | nothing, or `abort()` with `ERPS_PORT_DEBUG=1` | report an internal error |
+| `ERPS_PORT_MALLOC`, `ERPS_PORT_FREE` | libc | use your memory pool; called only when rings are created and deleted |
+| `ERPS_PORT_MEMCPY`, `_MEMSET`, `_SNPRINTF`, `_VSNPRINTF` | libc | use checked or RTOS versions |
+| `ERPS_HISTORY_MAX` | 128 entries of 88 octets per ring | save memory |
+
+The library sources also compile as C++17 (`make CXXLIB=g++`), so a macro body may be C++ code. No function of the core
+uses more than 2 KB of stack; the build fails otherwise.

@@ -14,16 +14,14 @@
  */
 #include "erps_internal.h"
 
-#include <string.h>
-
 static void raise_event(erps_t *e, erps_event_type_t type, bool raised, erps_port_t p,
                         const uint8_t *node)
 {
-    erps_event_t ev = { .type = type };
+    erps_event_t ev = erps__event(type);
     ev.u.fop.raised = raised;
     ev.u.fop.port = p;
     if (node)
-        memcpy(ev.u.fop.node_id, node, 6);
+        ERPS_PORT_MEMCPY(ev.u.fop.node_id, node, 6);
     erps__notify(e, &ev);
 }
 
@@ -45,7 +43,7 @@ void erps__fop_rx(erps_t *e, erps_port_t p, const erps_raps_msg_t *m)
     if (e->cfg.fop_to_enable) {
         if (pp->fop_to) {
             pp->fop_to = false;
-            erps__log(e, ERPS_LOG_NOTICE, "FOP-TO cleared on port %d", (int)p);
+            ERPS_LOG(e, NOTICE, RX, "FOP-TO cleared on port %d", (int)p);
             raise_event(e, ERPS_EV_FOP_TO, false, p, NULL);
         }
         pp->fop_to_deadline = erps__deadline_after(e, e->cfg.fop_timeout_ms);
@@ -58,7 +56,7 @@ void erps__fop_rx(erps_t *e, erps_port_t p, const erps_raps_msg_t *m)
             erps__fmt_mac(m->node_id, b, sizeof b);
             e->fop_pm = true;
             e->ctr.fop_pm++;
-            erps__log(e, ERPS_LOG_WARN, "FOP-PM: R-APS(NR,RB) from %s on port %d: another RPL owner?",
+            ERPS_LOG(e, WARN, RX, "FOP-PM: R-APS(NR,RB) from %s on port %d: another RPL owner?",
                       b, (int)p);
             raise_event(e, ERPS_EV_FOP_PM, true, p, m->node_id);
         }
@@ -80,7 +78,7 @@ void erps__fop_poll(erps_t *e)
     if (e->fop_pm && e->now >= e->fop_pm_deadline) {
         e->fop_pm = false;
         e->fop_pm_deadline = ERPS_TIME_NEVER;
-        erps__log(e, ERPS_LOG_NOTICE, "FOP-PM cleared");
+        ERPS_LOG(e, NOTICE, RX, "FOP-PM cleared");
         raise_event(e, ERPS_EV_FOP_PM, false, ERPS_PORT_NONE, NULL);
     }
     if (!e->cfg.fop_to_enable)
@@ -98,7 +96,7 @@ void erps__fop_poll(erps_t *e)
         if (!pp->fop_to) {
             pp->fop_to = true;
             e->ctr.fop_to++;
-            erps__log(e, ERPS_LOG_WARN, "FOP-TO: no R-APS on port %d for %u ms", (int)p,
+            ERPS_LOG(e, WARN, RX, "FOP-TO: no R-APS on port %d for %u ms", (int)p,
                       e->cfg.fop_timeout_ms);
             raise_event(e, ERPS_EV_FOP_TO, true, p, NULL);
         }

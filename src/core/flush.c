@@ -14,8 +14,6 @@
  */
 #include "erps_internal.h"
 
-#include <string.h>
-
 static bool pair_equal(const struct erps_port *pp, const erps_raps_msg_t *m)
 {
     return pp->pair_valid && pp->pair_bpr == m->bpr && memcmp(pp->pair_node, m->node_id, 6) == 0;
@@ -34,7 +32,7 @@ void erps__flush_rx(erps_t *e, erps_port_t p, const erps_raps_msg_t *m)
         return;
 
     pp->pair_valid = true;
-    memcpy(pp->pair_node, m->node_id, 6);
+    ERPS_PORT_MEMCPY(pp->pair_node, m->node_id, 6);
     pp->pair_bpr = m->bpr;
 
     if (pair_equal(po, m))
@@ -42,10 +40,10 @@ void erps__flush_rx(erps_t *e, erps_port_t p, const erps_raps_msg_t *m)
     if (m->dnf || memcmp(m->node_id, e->cfg.node_id, 6) == 0)
         return;
 
-    if (e->ops.log && e->cfg.log_level >= ERPS_LOG_DEBUG) {
+    if (ERPS_DBG_ON(e, FLUSH)) {
         char b[24];
         erps__fmt_mac(m->node_id, b, sizeof b);
-        erps__log(e, ERPS_LOG_DEBUG, "flush logic: new (%s, %u) on port %d", b, m->bpr, (int)p);
+        ERPS_DBG(e, FLUSH, "flush logic: new (%s, %u) on port %d", b, m->bpr, (int)p);
     }
     erps__flush_request(e);
 }
@@ -77,7 +75,7 @@ void erps__flush_commit(erps_t *e)
         return;
     }
     e->ctr.flushes++;
-    erps__log(e, ERPS_LOG_INFO, "FDB flushed");
-    erps_event_t ev = { .type = ERPS_EV_FLUSH };
+    ERPS_LOG(e, INFO, FLUSH, "FDB flushed");
+    erps_event_t ev = erps__event(ERPS_EV_FLUSH);
     erps__notify(e, &ev);
 }

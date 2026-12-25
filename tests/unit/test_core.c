@@ -585,13 +585,14 @@ TEST(api_static_init_and_size)
 {
     erps_config_t c;
     mock_cfg(&c, ERPS_ROLE_NONE, ERPS_PORT0);
-    static unsigned char mem[1 << 16];
+    static erps_static_t mem;
     REQUIRE(erps_instance_size() <= sizeof mem);
     erps_t *e = NULL;
-    CHECK_EQ(erps_init_static(mem, 16, &c, &mock_ops, NULL, &e), ERPS_E_NOMEM);
+    CHECK_EQ(erps_init_static(&mem, 16, &c, &mock_ops, NULL, &e), ERPS_E_NOMEM);
+    CHECK_EQ(erps_init_static((char *)&mem + 1, sizeof mem - 1, &c, &mock_ops, NULL, &e), ERPS_E_INVAL);
     struct mock mk;
     memset(&mk, 0, sizeof mk);
-    CHECK_EQ(erps_init_static(mem, sizeof mem, &c, &mock_ops, &mk, &e), ERPS_OK);
+    CHECK_EQ(erps_init_static(&mem, sizeof mem, &c, &mock_ops, &mk, &e), ERPS_OK);
     mk.e = e;
     CHECK_EQ(erps_start(e, 0), ERPS_OK);
     erps_destroy(e); /* not heap: must not free */

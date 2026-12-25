@@ -202,6 +202,30 @@ typedef enum {
     ERPS_LOG_TRACE
 } erps_log_level_t;
 
+/** Parts of the library that write messages: a bit mask for erps_set_debug(). */
+typedef enum {
+    ERPS_CAT_FSM = 1 << 0,      /**< Table 10-2 rows, state changes */
+    ERPS_CAT_PRIO = 1 << 1,     /**< priority logic, commands */
+    ERPS_CAT_RX = 1 << 2,       /**< received R-APS */
+    ERPS_CAT_TX = 1 << 3,       /**< transmitted R-APS */
+    ERPS_CAT_TIMER = 1 << 4,    /**< WTR, WTB, guard, hold-off */
+    ERPS_CAT_FLUSH = 1 << 5,    /**< flush logic */
+    ERPS_CAT_PORT = 1 << 6,     /**< port blocking, signal fail */
+    ERPS_CAT_CC = 1 << 7,       /**< continuity check */
+    ERPS_CAT_PLATFORM = 1 << 8, /**< calls into the platform and their errors */
+    ERPS_CAT_CLI = 1 << 9,      /**< commands and configuration */
+    ERPS_CAT_ALL = (1 << 10) - 1
+} erps_cat_t;
+
+/** One log message, for erps_ops_t.log_record(). Valid during the call only. */
+typedef struct {
+    erps_log_level_t level;
+    unsigned category;   /**< one ERPS_CAT_* bit */
+    const char *ring;    /**< name of the ring */
+    const char *text;    /**< without the ring name and without a newline */
+    erps_time_t time;
+} erps_log_record_t;
+
 /* ------------------------------------------------------------------------------------------ */
 /* Configuration                                                                              */
 /* ------------------------------------------------------------------------------------------ */
@@ -251,11 +275,13 @@ typedef struct {
 
     uint16_t history_depth;    /**< transitions kept for erps_get_history(); <= ERPS_HISTORY_MAX */
     erps_log_level_t log_level;/**< default ERPS_LOG_NOTICE */
+    uint32_t debug;            /**< ERPS_CAT_* whose debug and trace messages are on at any
+                                    log_level; default 0 */
 } erps_config_t;
 
 #define ERPS_TX_VERSION_AUTO 0xFF
 #ifndef ERPS_HISTORY_MAX
-#define ERPS_HISTORY_MAX 128
+#define ERPS_HISTORY_MAX 128 /* also in erps_port.h, which the library itself uses */
 #endif
 
 /** Fill @p cfg with spec defaults. Caller must still set node_id and raps_vid. */
@@ -328,6 +354,9 @@ typedef struct {
     void (*notify)(void *user, const erps_event_t *ev);
     /** Optional: log sink. @p msg has no trailing newline. */
     void (*log)(void *user, erps_log_level_t level, const char *msg);
+    /** Optional: like log, with the parts separate; used instead of log. If both are NULL,
+     *  messages go to ERPS_PORT_LOG (erps_port.h), by default stderr. */
+    void (*log_record)(void *user, const erps_log_record_t *rec);
 } erps_ops_t;
 
 /* ------------------------------------------------------------------------------------------ */
@@ -341,8 +370,12 @@ ERPS_API erps_err_t erps_create(const erps_config_t *cfg, const erps_ops_t *ops,
 /** Size of an instance, for erps_init_static(). */
 ERPS_API size_t erps_instance_size(void);
 
-/** Initialise an instance in caller-provided memory (no malloc; e.g. embedded NOS). @p mem must
- *  be aligned like malloc() memory, otherwise ERPS_E_INVAL is returned. */
+/** Initialise an instance in caller-provided memory (no malloc). Use erps_static_t, which has the
+ *  right size and alignment:
+ *      static erps_static_t mem;
+ *      erps_init_static(&mem, sizeof mem, &cfg, &ops, user, &e);
+ *  Memory from elsewhere needs erps_instance_size() octets, aligned like malloc() memory.
+ *  ERPS_E_INVAL: not aligned; ERPS_E_NOMEM: too small. */
 ERPS_API erps_err_t erps_init_static(void *mem, size_t mem_len, const erps_config_t *cfg,
                                      const erps_ops_t *ops, void *user, erps_t **out);
 
@@ -370,6 +403,10 @@ ERPS_API erps_err_t erps_set_timers(erps_t *e, uint32_t wtr_ms, uint32_t guard_m
 ERPS_API erps_err_t erps_set_revertive(erps_t *e, bool revertive);
 
 ERPS_API void erps_set_log_level(erps_t *e, erps_log_level_t level);
+
+/** Turn debug and trace messages on for some parts of the library, whatever the log level is:
+ *  a mask of ERPS_CAT_*, 0 = off. */
+ERPS_API void erps_set_debug(erps_t *e, uint32_t categories);
 ERPS_API const erps_config_t *erps_get_config(const erps_t *e);
 ERPS_API void *erps_get_user(const erps_t *e);
 
@@ -478,6 +515,7 @@ typedef struct {
     uint64_t fop_pm, fop_to;   /**< raise events */
     uint64_t platform_errors;
     uint64_t clock_backwards;  /**< calls with a time earlier than a previous call */
+    uint64_t internal_errors;  /**< impossible state found (see ERPS_PORT_PANIC); expected: 0 */
 } erps_counters_t;
 
 /** Actions recorded in the transition history (Table 10-2 action list, effective ones). */
@@ -507,6 +545,14 @@ typedef struct {
     uint32_t repeats;          /**< further identical no-action runs folded into this entry */
     erps_time_t last_time;     /**< time of the last folded repeat */
 } erps_trace_t;
+
+/** Memory for one instance, see erps_init_static(). The members are not for direct use. If you build
+ *  the library with another ERPS_HISTORY_MAX, build your code with the same value. */
+typedef union {
+    erps_time_t time_;
+    void *ptr_;
+    unsigned char mem_[1536 + sizeof(erps_trace_t) * ERPS_HISTORY_MAX];
+} erps_static_t;
 
 ERPS_API erps_err_t erps_get_status(const erps_t *e, erps_status_t *st);
 ERPS_API erps_err_t erps_get_counters(const erps_t *e, erps_counters_t *c);
@@ -551,6 +597,7 @@ ERPS_API const char *erps_msg_kind_str(erps_msg_kind_t k);
 ERPS_API const char *erps_action_str(erps_action_t a);
 ERPS_API const char *erps_event_str(erps_event_type_t t);
 ERPS_API const char *erps_log_level_str(erps_log_level_t l);
+ERPS_API const char *erps_cat_str(unsigned category);   /**< one ERPS_CAT_* bit: "fsm", "rx", ... */
 
 /** "R-APS(SF,DNF) 00:11:22:33:44:55 bpr1" style rendering. Returns snprintf-style length. */
 ERPS_API int erps_raps_msg_format(const erps_raps_msg_t *m, char *buf, size_t len);

@@ -2,8 +2,6 @@
 /* Enum names and small formatting helpers. */
 #include "erps_internal.h"
 
-#include <stdio.h>
-
 #define STR_(x) #x
 #define STR(x) STR_(x)
 
@@ -189,6 +187,18 @@ const char *erps_event_str(erps_event_type_t t)
     return "?";
 }
 
+const char *erps_cat_str(unsigned category)
+{
+    static const char *const names[] = { "fsm",   "prio", "rx", "tx",       "timer",
+                                         "flush", "port", "cc", "platform", "cli" };
+    static_assert(1u << (sizeof names / sizeof names[0]) == (unsigned)ERPS_CAT_ALL + 1u,
+                  "one name per category");
+    for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (category == 1u << i)
+            return names[i];
+    return "?";
+}
+
 const char *erps_log_level_str(erps_log_level_t l)
 {
     switch (l) {
@@ -204,7 +214,7 @@ const char *erps_log_level_str(erps_log_level_t l)
 
 int erps__fmt_mac(const uint8_t m[6], char *buf, size_t len)
 {
-    return snprintf(buf, len, "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4],
+    return ERPS_PORT_SNPRINTF(buf, len, "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4],
                     m[5]);
 }
 
@@ -223,17 +233,21 @@ static const char *raps_code_str(uint8_t req)
 int erps_raps_msg_format(const erps_raps_msg_t *m, char *buf, size_t len)
 {
     char mac[24];
+    if (!buf)
+        len = 0;
     if (!m)
-        return snprintf(buf, len, "(null)");
+        return ERPS_PORT_SNPRINTF(buf, len, "(null)");
     erps__fmt_mac(m->node_id, mac, sizeof mac);
-    return snprintf(buf, len, "R-APS(%s%s%s) %s bpr%u", raps_code_str(m->req), m->rb ? ",RB" : "",
+    return ERPS_PORT_SNPRINTF(buf, len, "R-APS(%s%s%s) %s bpr%u", raps_code_str(m->req), m->rb ? ",RB" : "",
                     m->dnf ? ",DNF" : "", mac, m->bpr);
 }
 
 int erps_req_format(const erps_req_t *r, char *buf, size_t len)
 {
+    if (!buf)
+        len = 0;
     if (!r)
-        return snprintf(buf, len, "(null)");
+        return ERPS_PORT_SNPRINTF(buf, len, "(null)");
     switch (r->type) {
     case ERPS_REQ_RAPS_NR:
     case ERPS_REQ_RAPS_NR_RB:
@@ -242,16 +256,16 @@ int erps_req_format(const erps_req_t *r, char *buf, size_t len)
     case ERPS_REQ_RAPS_FS: {
         char m[80];
         erps_raps_msg_format(&r->raps, m, sizeof m);
-        return snprintf(buf, len, "%s @p%d", m, (int)r->port);
+        return ERPS_PORT_SNPRINTF(buf, len, "%s @p%d", m, (int)r->port);
     }
     case ERPS_REQ_LOCAL_SF:
-        return snprintf(buf, len, "local-SF p%s%s", (r->ports & 1u) ? "0" : "",
+        return ERPS_PORT_SNPRINTF(buf, len, "local-SF p%s%s", (r->ports & 1u) ? "0" : "",
                         (r->ports & 2u) ? ((r->ports & 1u) ? ",1" : "1") : "");
     case ERPS_REQ_FS:
     case ERPS_REQ_MS:
     case ERPS_REQ_LOCAL_CLEAR_SF:
-        return snprintf(buf, len, "%s p%d", erps_req_type_str(r->type), (int)r->port);
+        return ERPS_PORT_SNPRINTF(buf, len, "%s p%d", erps_req_type_str(r->type), (int)r->port);
     default:
-        return snprintf(buf, len, "%s", erps_req_type_str(r->type));
+        return ERPS_PORT_SNPRINTF(buf, len, "%s", erps_req_type_str(r->type));
     }
 }

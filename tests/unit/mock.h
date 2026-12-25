@@ -115,6 +115,14 @@ static void mock_log_cb(void *user, erps_log_level_t lvl, const char *msg)
     th_log("      log: %s\n", msg);
 }
 
+/* For callback tables without a struct mock: messages only with -l. */
+static inline void quiet_log(void *user, erps_log_level_t lvl, const char *msg)
+{
+    (void)user;
+    (void)lvl;
+    th_log("      log: %s\n", msg);
+}
+
 static const erps_ops_t mock_ops = {
     .tx = mock_tx_cb,
     .set_port_state = mock_port_cb,

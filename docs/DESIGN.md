@@ -50,7 +50,8 @@
 ## Key decisions
 
 **Table-driven state machine (fsm.c).**
-- The table is `fsm_table[state][request] = {row, action function, next state}`.
+- `fsm_table` lists rows 2 to 71 in the order of the Recommendation: `{row, state, request, action, next state}`. The
+  request type has the same order, so a row is found by arithmetic, and each entry can be read against the standard.
 - Action functions are named after the action lists they implement (`fs_switch`, `local_sf`, `owner_revert`, …).
   Rows sharing an action list share the function.
 - The primitives mirror spec actions a)–r): `block_failed`, `unblock_non_rpl`, `tx(code, rb, dnf)`, …
@@ -93,13 +94,21 @@ happens on the new topology.
   buffer therefore keeps real transitions even after hours in Protection.
 - Every dropped frame increments a reason counter.
 
+**Impossible states.** Each input first checks the state, and the state machine checks that the row exists. A failed
+check is counted and logged, then the ring restarts from row 1, which blocks a ring port. This is the safe reaction to
+memory damaged by other code: a wrong state must not leave both ports open.
+
 **Re-entrancy safety.**
 - Callbacks run inside the call that caused them.
 - A nested call into the same instance returns `ERPS_E_BUSY`.
 - `erps_destroy` from a callback is deferred until the outer call unwinds.
 
 **Memory.**
-- One instance is about 12 KB (12,408 bytes on x86-64). Most of that is the 128-entry history; `ERPS_HISTORY_MAX` sets the size.
+- One instance is about 12 KB (12,496 bytes on x86-64). Most of that is the 128-entry history; `ERPS_HISTORY_MAX` sets the size.
+- `struct erps` is ordered by use: what every frame and poll touches comes first (at most 640 bytes, checked at compile
+  time), then configuration and counters, last the history.
+- The next deadline is computed only when somebody asks after an input, then kept. Polling 128 idle rings costs about
+  75 ns (`make bench`).
 - Nothing is allocated after `erps_create`. `erps_init_static` allows fully static allocation.
 
 ## Simulator (src/platform/sim)

@@ -14,14 +14,29 @@
  *   names.c     enum <-> string, formatting helpers
  *   config.c    defaults and validation (§10.1.4, §10.1.5, §10.1.8, §10.1.13)
  *   pdu.c       R-APS PDU codec (§10.3)
+ *   mgr.c       several rings: frame to ring lookup, signal fail for all rings of a port, polling
+ *   port.c      default log output (erps_port.h)
+ *
+ * Every input runs to completion: enter(), change the state, call the platform, leave().
  */
 #ifndef ERPS_INTERNAL_H
 #define ERPS_INTERNAL_H
 
+#include "erps/erps_port.h" /* first: it may change sizes used in erps.h */
 #include "erps/erps.h"
 #include "erps/erps_pdu.h"
 
+#include <assert.h>
 #include <stdarg.h>
+#include <stddef.h>
+#include <string.h>
+
+#ifdef __cplusplus
+extern "C" {
+#define ERPS_ALIGNOF(type) alignof(type)
+#else
+#define ERPS_ALIGNOF(type) _Alignof(type)
+#endif
 
 #define ERPS_MAGIC 0x45525053u /* "ERPS" */
 #define ERPS_ROWS 71           /* Table 10-2 */
@@ -30,7 +45,8 @@
 
 struct erps_port {
     bool blocked;          /* PortState as decided by the state machine */
-    bool hw_synced;        /* the platform accepted the last set_port_state() */
+    bool hw_synced;        /* the hardware has the state in `blocked` */
+    bool hw_known;         /* the platform accepted a set_port_state() at least once */
     bool hw_open;          /* last state the hardware confirmed: forwarding */
     bool unblock_held;     /* unblock not programmed yet: waits for the other port's block */
     bool ssf;              /* raw ETH_CI_SSF */
@@ -59,73 +75,122 @@ struct erps_txslot {
     erps_time_t next;
 };
 
+/*
+ * One ring. The members are ordered by use: first what every received message and every poll touches,
+ * then configuration and counters, last the history, which is large and is written only when the
+ * state machine runs a row.
+ */
 struct erps {
     uint32_t magic;
-    erps_config_t cfg;
-    erps_ops_t ops;
-    void *user;
-    bool heap;             /* allocated by erps_create() */
-
-    bool running;
-    erps_state_t state;
-    erps_time_t now;       /* time of the input being processed */
-    bool now_valid;
     int depth;             /* re-entrancy guard */
-    bool destroy_pending;  /* erps_destroy() called from a callback: free on unwind */
-
-    struct erps_port port[2];
-
-    /* latched local operator commands (§10.1.9) */
-    bool fs_active;
+    erps_state_t state;
+    erps_port_t cmd_port;  /* port of the latched operator command */
+    bool running;
+    bool now_valid;
+    bool fs_active;        /* latched local operator commands (§10.1.9) */
     bool ms_active;
-    erps_port_t cmd_port;
+    bool state_changed;    /* set by a state machine run that changed state */
+    bool flush_pending;    /* coalesced flush, committed when the input completes */
+    bool flush_retry;      /* the platform failed the last flush: retried from erps_poll() */
+    bool fop_pm;
+    bool heap;             /* allocated by erps_create() */
+    bool destroy_pending;  /* erps_destroy() called from a callback: free on unwind */
+    bool reinit;           /* internal error found: run row 1 when the input completes */
+    uint8_t last_row;
+
+    erps_time_t now;       /* time of the input being processed */
+    erps_time_t next;      /* earliest deadline of all, 0 = not computed since the last input */
 
     /* timers; ERPS_TIME_NEVER when stopped */
     erps_time_t wtr_deadline;
     erps_time_t wtb_deadline;
     erps_time_t guard_deadline;
     erps_time_t retry_deadline;
+    erps_time_t fop_pm_deadline;
+    erps_time_t flush_ind_until; /* Event flush indication active until (§10.1.6: 10 ms) */
+    erps_time_t last_change;
 
+    struct erps_port port[2];
+    erps_req_t top;        /* last request signalled to the state machine */
     struct erps_txslot tx; /* continuous message */
     struct erps_txslot ev; /* event burst (parallel, §10.1.3) */
+    erps_ops_t ops;
+    void *user;
 
-    /* priority logic bookkeeping */
-    erps_req_t top;        /* last request signalled to the state machine */
-    uint8_t last_row;
-    erps_time_t last_change;
-    bool state_changed;    /* set by a state machine run that changed state */
-
-    bool fop_pm;
-    erps_time_t fop_pm_deadline;
-
-    bool flush_pending;    /* coalesced flush, committed when the input completes */
-    bool flush_retry;      /* the platform failed the last flush: retried from erps_poll() */
-    erps_time_t flush_ind_until; /* Event flush indication active until (§10.1.6: 10 ms) */
+    erps_config_t cfg;
+    erps_counters_t ctr;
 
     /* debugging */
     erps_trace_t *cur;     /* == &pend while a row is running, else NULL */
     erps_trace_t pend;     /* entry being filled; stored in hist[] when the row completes */
-    erps_trace_t hist[ERPS_HISTORY_MAX];
-    uint32_t hist_next;    /* next slot to write */
-    uint32_t hist_count;
     uint32_t seq;
     uint8_t rows_hit[9];
-    erps_counters_t ctr;
+    uint32_t hist_next;    /* next slot to write */
+    uint32_t hist_count;
+    erps_trace_t hist[ERPS_HISTORY_MAX];
 };
 
+static_assert(offsetof(struct erps, cfg) <= 640, "the part used by every input has grown");
+static_assert(offsetof(struct erps, hist) + sizeof(erps_trace_t[ERPS_HISTORY_MAX]) ==
+                  sizeof(struct erps),
+              "the history must stay last");
+static_assert(sizeof(struct erps) <= sizeof(erps_static_t), "erps_static_t is too small");
+static_assert(ERPS_ALIGNOF(struct erps) <= ERPS_ALIGNOF(erps_static_t), "erps_static_t: alignment");
+
+/* ---- messages -------------------------------------------------------------------------------
+ *
+ *   ERPS_LOG(e, NOTICE, PORT, "port %d: signal fail", p);     level ERR WARN NOTICE INFO
+ *   ERPS_DBG(e, RX, "dropped: %s", why);                      "debug erps rx"
+ *   ERPS_TRC(e, RX, "%s", dump);                              same switch, more detail
+ *
+ * The arguments are not evaluated while the message is off. If preparing them takes more than an
+ * expression, put it under "if (ERPS_DBG_ON(e, RX))". */
+#define ERPS_MSG_ON(e, lvl, cat)                                                             \
+    ((int)(lvl) <= ERPS_PORT_LOG_MAX &&                                                      \
+     ERPS_PORT_UNLIKELY((lvl) <= (e)->cfg.log_level ||                                       \
+                        ((e)->cfg.debug & (unsigned)(cat)) != 0u))
+#define ERPS_LOG(e, lvl, cat, ...)                                                           \
+    do {                                                                                     \
+        if (ERPS_MSG_ON(e, ERPS_LOG_##lvl, ERPS_CAT_##cat))                                  \
+            erps__log(e, ERPS_LOG_##lvl, ERPS_CAT_##cat, __VA_ARGS__);                       \
+    } while (0)
+#define ERPS_DBG(e, cat, ...) ERPS_LOG(e, DEBUG, cat, __VA_ARGS__)
+#define ERPS_TRC(e, cat, ...) ERPS_LOG(e, TRACE, cat, __VA_ARGS__)
+#define ERPS_DBG_ON(e, cat) ERPS_MSG_ON(e, ERPS_LOG_DEBUG, ERPS_CAT_##cat)
+#define ERPS_TRC_ON(e, cat) ERPS_MSG_ON(e, ERPS_LOG_TRACE, ERPS_CAT_##cat)
+
+ERPS_PORT_COLD ERPS_PORT_PRINTF(4, 5) void erps__log(erps_t *e, erps_log_level_t lvl, unsigned cat,
+                                                     const char *fmt, ...);
+
+/* The state of the ring is impossible. Count it, report it, and restart from row 1. */
+ERPS_PORT_COLD void erps__internal_error(erps_t *e, const char *what);
+
 /* ---- erps.c ---------------------------------------------------------------------------- */
-void erps__log(erps_t *e, erps_log_level_t lvl, const char *fmt, ...)
-    __attribute__((format(printf, 3, 4)));
 void erps__notify(erps_t *e, erps_event_t *ev);
 void erps__platform_error(erps_t *e, const char *op, int rc, erps_port_t port);
 void erps__port_set(erps_t *e, erps_port_t p, bool blocked);
 erps_time_t erps__deadline_after(const erps_t *e, uint64_t ms);
 bool erps__blocks_confirmed(const erps_t *e);
+erps_time_t erps__next(erps_t *e); /* erps_next_deadline() that keeps the result */
 
 /* Saturating time addition: never wraps into the past, never reaches ERPS_TIME_NEVER. */
 static inline erps_time_t erps__tadd(erps_time_t t, erps_time_t d)
 {
     return (t >= ERPS_TIME_NEVER - 1 - d) ? ERPS_TIME_NEVER - 1 : t + d;
+}
+
+static inline erps_event_t erps__event(erps_event_type_t type)
+{
+    erps_event_t ev;
+    ERPS_PORT_MEMSET(&ev, 0, sizeof ev);
+    ev.type = type;
+    return ev;
+}
+
+/* A running ring is in one of the states A..E of Table 10-2. */
+static inline bool erps__state_valid(erps_state_t s)
+{
+    return (int)s >= (int)ERPS_STATE_IDLE && (int)s <= (int)ERPS_STATE_PENDING;
 }
 
 static inline erps_port_t erps__other(erps_port_t p)
@@ -171,6 +236,7 @@ bool erps__fsm_row_is_noop(erps_state_t s, erps_req_type_t t);
 void erps__tx_start(erps_t *e, const erps_raps_msg_t *m);
 void erps__tx_stop(erps_t *e);
 void erps__tx_event(erps_t *e);
+void erps__tx_release(erps_t *e); /* start held messages once the blocks are confirmed */
 void erps__tx_poll(erps_t *e);
 erps_time_t erps__tx_next(const erps_t *e);
 void erps__tx_reset(erps_t *e);
@@ -201,5 +267,9 @@ int erps__fmt_mac(const uint8_t mac[6], char *buf, size_t len);
 /* Run one Table 10-2 row for an arbitrary request, bypassing the priority logic. */
 void erps__test_fsm_run(erps_t *e, const erps_req_t *req, erps_time_t now);
 void erps__test_set_state(erps_t *e, erps_state_t s);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* ERPS_INTERNAL_H */

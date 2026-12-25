@@ -111,7 +111,7 @@ static void assert_invariants(erps_t *e, struct harness *h)
 
     /* The status tells the truth about the hardware, or says that it is not there yet. */
     for (int p = 0; p < 2; p++) {
-        if (h->port_desynced[p] || st.port[p].hw_pending) {
+        if (st.port[p].hw_pending) {
             if (!h->failures_injected)
                 abort();
         } else if (st.port[p].blocked != h->port_blocked[p]) {
@@ -131,7 +131,7 @@ static void assert_invariants(erps_t *e, struct harness *h)
 
     /* Counters never decrease (except after clear) */
     erps_counters_t ct;
-    if (erps_get_counters(e, &ct) != ERPS_OK)
+    if (erps_get_counters(e, &ct) != ERPS_OK || ct.internal_errors)
         abort();
 
     if (!h->cleared_counters) {

@@ -22,11 +22,9 @@
  */
 #include "erps_internal.h"
 
-#include <string.h>
-
 void erps__prio_persistent(const erps_t *e, erps_req_t *out)
 {
-    memset(out, 0, sizeof *out);
+    ERPS_PORT_MEMSET(out, 0, sizeof *out);
     out->type = ERPS_REQ_NONE;
     out->port = ERPS_PORT_NONE;
 
@@ -109,10 +107,12 @@ static void evaluate(erps_t *e, const erps_req_t *ev, bool is_raps)
     } else if (ev) {
         if (is_raps)
             e->ctr.rx_suppressed++;
-        char b[96];
-        erps_req_format(ev, b, sizeof b);
-        erps__log(e, ERPS_LOG_TRACE, "%s outranked by %s: no state machine run", b,
-                  erps_req_type_str(p.type));
+        if (ERPS_TRC_ON(e, PRIO)) {
+            char b[96];
+            erps_req_format(ev, b, sizeof b);
+            ERPS_TRC(e, PRIO, "%s outranked by %s: no state machine run", b,
+                     erps_req_type_str(p.type));
+        }
     }
     settle(e);
 }
@@ -133,10 +133,10 @@ static void reject(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_reject_t wh
     if (out)
         *out = why;
     e->ctr.commands_rejected++;
-    erps__log(e, ERPS_LOG_NOTICE, "command %s%s%s rejected: %s", erps_cmd_str(cmd),
+    ERPS_LOG(e, NOTICE, PRIO, "command %s%s%s rejected: %s", erps_cmd_str(cmd),
               cmd == ERPS_CMD_CLEAR ? "" : " port ",
               cmd == ERPS_CMD_CLEAR ? "" : (port == ERPS_PORT0 ? "0" : "1"), erps_reject_str(why));
-    erps_event_t ev = { .type = ERPS_EV_CMD_REJECTED };
+    erps_event_t ev = erps__event(ERPS_EV_CMD_REJECTED);
     ev.u.reject.cmd = cmd;
     ev.u.reject.port = port;
     ev.u.reject.reason = why;
@@ -155,7 +155,7 @@ erps_err_t erps__prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_
     }
 
     erps_req_t req;
-    memset(&req, 0, sizeof req);
+    ERPS_PORT_MEMSET(&req, 0, sizeof req);
     req.port = port;
 
     erps_req_t p;
@@ -172,7 +172,7 @@ erps_err_t erps__prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_
             return ERPS_E_REJECTED;
         }
         req.type = ERPS_REQ_FS;
-        erps__log(e, ERPS_LOG_NOTICE, "forced switch on port %d", (int)port);
+        ERPS_LOG(e, NOTICE, PRIO, "forced switch on port %d", (int)port);
         evaluate(e, &req, false);
         if (e->state == ERPS_STATE_FORCED_SWITCH) {
             e->fs_active = true;
@@ -198,7 +198,7 @@ erps_err_t erps__prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_
             return ERPS_E_REJECTED;
         }
         req.type = ERPS_REQ_MS;
-        erps__log(e, ERPS_LOG_NOTICE, "manual switch on port %d", (int)port);
+        ERPS_LOG(e, NOTICE, PRIO, "manual switch on port %d", (int)port);
         evaluate(e, &req, false);
         if (e->state == ERPS_STATE_MANUAL_SWITCH) {
             e->ms_active = true;
@@ -231,7 +231,7 @@ erps_err_t erps__prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_
         e->ms_active = false;
         req.type = ERPS_REQ_CLEAR;
         req.port = ERPS_PORT_NONE;
-        erps__log(e, ERPS_LOG_NOTICE, "clear");
+        ERPS_LOG(e, NOTICE, PRIO, "clear");
         evaluate(e, &req, false);
         return ERPS_OK;
     }

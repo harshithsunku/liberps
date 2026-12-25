@@ -84,6 +84,13 @@ static int b_flush(void *u)
     return 0;
 }
 
+static void b_log(void *u, erps_log_level_t lvl, const char *msg)
+{
+    (void)u;
+    (void)lvl;
+    th_log("      log: %s\n", msg);
+}
+
 static int f_bind(void *ctx, erps_config_t *cfg, const erps_cli_ring_extra_t *x,
                   erps_ops_t *ops, void **user, char *err, size_t errlen)
 {
@@ -103,6 +110,7 @@ static int f_bind(void *ctx, erps_config_t *cfg, const erps_cli_ring_extra_t *x,
     ops->tx = b_tx;
     ops->set_port_state = b_port;
     ops->flush_fdb = b_flush;
+    ops->log = b_log;
     *user = b;
     return 0;
 }
@@ -273,7 +281,7 @@ TEST(cli_attach_external_instance)
     cfg.raps_vid = 7;
     cfg.node_id[0] = 2;
     cfg.node_id[5] = 9;
-    erps_ops_t ops = { .tx = b_tx, .set_port_state = b_port, .flush_fdb = b_flush };
+    erps_ops_t ops = { .tx = b_tx, .set_port_state = b_port, .flush_fdb = b_flush, .log = b_log };
     struct binding b = { &f, 7 };
     erps_t *e = NULL;
     REQUIRE(erps_create(&cfg, &ops, &b, &e) == ERPS_OK);

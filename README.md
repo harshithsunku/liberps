@@ -168,11 +168,13 @@ frameworks. A configuration file is simply a command script.
 
 | Check | Command |
 |---|---|
-| 86 unit tests: every Table 10-2 row (both branches), priority logic, timers, Tx, flush, validity, FOP, manager, CLI, audit regressions | `make test` |
+| 119 unit tests: every Table 10-2 row (both branches), priority logic, timers, Tx, flush, validity, FOP, manager, CLI, audit regressions | `make test` |
 | 24 scenario tests derived from the spec: Appendix III A–D, MS/FS/Clear, compat-v1, node failures, guard race, 1 h stability | `make test` |
 | Chaos/property test: random rings and faults; no loop ever, convergence to Idle. 300,000 seeds clean | `ERPS_CHAOS_SEEDS=300000 build/gcc/test-chaos` |
 | gcc + clang × {plain, ASan+UBSan}, `-Wall -Wextra -Wpedantic -Wconversion -Werror` | `make check` |
-| Line coverage: core 95.4 %, CLI 91 % | `make cov` |
+| Library compiled as C++17 with g++ and clang++, same tests | `make check-cxx` |
+| Big endian: PowerPC (32-bit) and s390x (64-bit); also ARM 32/64. Full test suite under QEMU | `make check-cross` |
+| Line coverage: core 95.9 %, CLI 91 % | `make cov` |
 | Linux end-to-end: 4 `erpsd` on 4 kernel bridges in a ring (Idle, no storm, failure, revert, clean shutdown; also run under ASan) | `make e2e` |
 | libFuzzer: PDU decoder, instance Rx path, simulator event sequences, CLI | `make fuzz` |
 | Two independent AI conformance reviews; findings fixed, each with a regression test | `tests/unit/test_audit.c` |
@@ -183,7 +185,7 @@ interpretation with its rationale.
 ## Layout
 
 ```
-include/erps/   erps.h (core API) erps_pdu.h (codec) erps_mgr.h (multi-instance) erps_cli.h erps_sim.h
+include/erps/   erps_port.h (macros a NOS may change) erps.h (core API) erps_pdu.h (codec) erps_mgr.h (multi-instance) erps_cli.h erps_sim.h
 src/core/       fsm.c (Table 10-2) priority.c tx.c flush.c fop.c erps.c trace.c pdu.c mgr.c config.c
 src/cli/        command layer
 src/platform/   sim/ (discrete-event ring simulator), linux/ (AF_PACKET + bridge netlink, erpsd)

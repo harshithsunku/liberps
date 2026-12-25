@@ -14,8 +14,6 @@
  */
 #include "erps_internal.h"
 
-#include <string.h>
-
 bool erps__msg_same(const erps_raps_msg_t *a, const erps_raps_msg_t *b)
 {
     return a->req == b->req && a->subcode == b->subcode && a->rb == b->rb && a->dnf == b->dnf &&
@@ -33,11 +31,11 @@ static void send_both(erps_t *e, const erps_raps_msg_t *m)
 {
     erps_msg_kind_t kind = erps_msg_kind(m);
     for (int p = 0; p < 2; p++) {
-        static const uint8_t zero[6];
+        static const uint8_t zero[6] = { 0 };
         erps_frame_params_t fp;
         uint8_t frame[ERPS_FRAME_MAX_LEN];
         fp.ring_id = e->cfg.ring_id;
-        memcpy(fp.src, memcmp(e->cfg.port[p].mac, zero, 6) ? e->cfg.port[p].mac : e->cfg.node_id,
+        ERPS_PORT_MEMCPY(fp.src, memcmp(e->cfg.port[p].mac, zero, 6) ? e->cfg.port[p].mac : e->cfg.node_id,
                6);
         fp.vid = e->cfg.raps_vid;
         fp.pcp = e->cfg.raps_pcp;
@@ -61,20 +59,30 @@ static erps_time_t after_send(const erps_t *e, uint8_t sent)
 
 /* First transmission of new information: the burst starts now, unless a port block the state
  * machine relies on is not yet in the dataplane (platform failure being retried). Peers act on
- * new information by unblocking, so it must never run ahead of our own blocks. */
+ * new information by unblocking, so it must never run ahead of our own blocks.
+ *
+ * Information that is already on the ring keeps being repeated when a later block fails, for example
+ * the block of a second failed port. It went out when a block was confirmed, and no port opens
+ * while a block is missing, so one confirmed block remains; silence would only confuse the peers. */
 static void start_burst(erps_t *e)
 {
     if (!erps__blocks_confirmed(e)) {
         e->tx.held = true;
         e->tx.sent = 0;
-        e->tx.next = ERPS_TIME_NEVER; /* released by erps__tx_poll() once blocks are confirmed */
-        erps__log(e, ERPS_LOG_WARN, "tx held: waiting for the platform to confirm port blocks");
+        e->tx.next = ERPS_TIME_NEVER; /* erps__tx_release() goes on */
+        ERPS_LOG(e, WARN, TX, "tx held: waiting for the platform to confirm port blocks");
         return;
     }
     e->tx.held = false;
     send_both(e, &e->tx.msg);
     e->tx.sent = 1;
     e->tx.next = after_send(e, e->tx.sent);
+}
+
+void erps__tx_release(erps_t *e)
+{
+    if (e->tx.active && e->tx.held && erps__blocks_confirmed(e))
+        start_burst(e);
 }
 
 void erps__tx_start(erps_t *e, const erps_raps_msg_t *m)
@@ -88,10 +96,10 @@ void erps__tx_start(erps_t *e, const erps_raps_msg_t *m)
     e->tx.msg.status = erps_status_octet(m->rb, m->dnf, m->bpr);
     erps__trace_action(e, ERPS_ACT_TX);
     erps__trace_tx(e, &e->tx.msg);
-    if (e->ops.log && e->cfg.log_level >= ERPS_LOG_DEBUG) {
+    if (ERPS_DBG_ON(e, TX)) {
         char b[96];
         erps_raps_msg_format(&e->tx.msg, b, sizeof b);
-        erps__log(e, ERPS_LOG_DEBUG, "tx %s", b);
+        ERPS_DBG(e, TX, "tx %s", b);
     }
     start_burst(e);
 }
@@ -107,14 +115,14 @@ void erps__tx_stop(erps_t *e)
     e->tx.held = false;
     e->tx.next = ERPS_TIME_NEVER;
     erps__trace_action(e, ERPS_ACT_STOP_TX);
-    erps__log(e, ERPS_LOG_DEBUG, "tx stopped");
+    ERPS_DBG(e, TX, "tx stopped");
 }
 
 void erps__tx_event(erps_t *e)
 {
-    memset(&e->ev.msg, 0, sizeof e->ev.msg);
+    ERPS_PORT_MEMSET(&e->ev.msg, 0, sizeof e->ev.msg);
     e->ev.msg.req = ERPS_RAPS_EVENT; /* sub-code 0000 = flush request, status 0 */
-    memcpy(e->ev.msg.node_id, e->cfg.node_id, 6);
+    ERPS_PORT_MEMCPY(e->ev.msg.node_id, e->cfg.node_id, 6);
     e->ev.active = true;
     e->ev.sent = 1;
     send_both(e, &e->ev.msg);
@@ -123,10 +131,7 @@ void erps__tx_event(erps_t *e)
 
 void erps__tx_poll(erps_t *e)
 {
-    if (e->tx.active && e->tx.held) {
-        if (erps__blocks_confirmed(e))
-            start_burst(e);
-    } else if (e->tx.active && e->now >= e->tx.next) {
+    if (e->tx.active && !e->tx.held && e->now >= e->tx.next) {
         send_both(e, &e->tx.msg);
         if (e->tx.sent < 255)
             e->tx.sent++;
@@ -156,7 +161,7 @@ erps_time_t erps__tx_next(const erps_t *e)
 
 void erps__tx_reset(erps_t *e)
 {
-    memset(&e->tx, 0, sizeof e->tx);
-    memset(&e->ev, 0, sizeof e->ev);
+    ERPS_PORT_MEMSET(&e->tx, 0, sizeof e->tx);
+    ERPS_PORT_MEMSET(&e->ev, 0, sizeof e->ev);
     e->tx.next = e->ev.next = ERPS_TIME_NEVER;
 }

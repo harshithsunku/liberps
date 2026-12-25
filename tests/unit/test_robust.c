@@ -49,7 +49,8 @@ static int hw_flush(void *u)
     return 0;
 }
 
-static const erps_ops_t hw_ops = { .tx = hw_tx, .set_port_state = hw_port, .flush_fdb = hw_flush };
+static const erps_ops_t hw_ops = { .tx = hw_tx, .set_port_state = hw_port, .flush_fdb = hw_flush,
+                                   .log = quiet_log };
 
 static void hw_start(struct hw *h, erps_role_t role)
 {
@@ -132,6 +133,114 @@ TEST(hwfail_status_is_true_after_stop)
     erps_get_status(h.e, &st);
     CHECK(!st.port[0].blocked);
     erps_destroy(h.e);
+}
+
+/* A block that failed and is not retried any more, because the ring stops: the port is open. */
+TEST(hwfail_status_is_true_after_failed_stop)
+{
+    struct hw h;
+    erps_status_t st;
+    hw_start(&h, ERPS_ROLE_RPL_OWNER);
+    hw_advance(&h, ERPS_SEC(301));
+    h.fail[0] = true;
+    CHECK_EQ(erps_stop(h.e, h.now, true), ERPS_E_PLATFORM);
+    CHECK_EQ(h.mask[0], 0);
+    erps_get_status(h.e, &st);
+    CHECK(!st.port[0].blocked && !st.port[0].hw_pending);
+    CHECK(st.port[1].blocked && !st.port[1].hw_pending);
+
+    h.fail[0] = false;
+    REQUIRE(erps_start(h.e, h.now) == ERPS_OK);
+    hw_advance(&h, ERPS_SEC(301));
+    h.fail[0] = true;
+    REQUIRE(erps_command(h.e, ERPS_CMD_FORCED_SWITCH, ERPS_PORT0, h.now, NULL) == ERPS_OK);
+    CHECK_EQ(erps_stop(h.e, h.now, false), ERPS_OK);
+    erps_get_status(h.e, &st);
+    CHECK(!st.port[0].blocked && !st.port[0].hw_pending);
+    erps_destroy(h.e);
+
+    /* hardware that never accepted anything: its state is unknown */
+    erps_config_t c;
+    mock_cfg(&c, ERPS_ROLE_RPL_OWNER, ERPS_PORT1);
+    memset(&h, 0, sizeof h);
+    h.fail[0] = h.fail[1] = true;
+    REQUIRE(erps_create(&c, &hw_ops, &h, &h.e) == ERPS_OK);
+    erps_get_status(h.e, &st);
+    CHECK(!st.port[0].hw_pending && !st.port[1].hw_pending); /* nothing asked for yet */
+    REQUIRE(erps_start(h.e, 1) == ERPS_OK);
+    CHECK_EQ(erps_stop(h.e, 2, true), ERPS_E_PLATFORM);
+    erps_get_status(h.e, &st);
+    CHECK(st.port[0].hw_pending && st.port[1].hw_pending);
+    erps_destroy(h.e);
+}
+
+/* The message held back by a failed block starts with the input that confirms the last block, not
+ * with the next retry up to 100 ms later. */
+TEST(hwfail_held_message_starts_at_once)
+{
+    struct hw h;
+    hw_start(&h, ERPS_ROLE_RPL_OWNER);
+    hw_advance(&h, ERPS_SEC(301));
+    h.fail[0] = true;
+    REQUIRE(erps_command(h.e, ERPS_CMD_MANUAL_SWITCH, ERPS_PORT0, h.now, NULL) == ERPS_OK);
+    h.ntx = 0;
+    h.fail[0] = false;
+    h.now += ERPS_MSEC(1);
+    REQUIRE(erps_set_signal_fail(h.e, ERPS_PORT1, true, h.now) == ERPS_OK);
+    CHECK(h.mask[1] != 0 && h.mask[0] == 0);
+    CHECK_EQ(h.ntx, 2); /* one on each ring port */
+    CHECK_EQ(h.last_req, ERPS_RAPS_SF);
+    erps_destroy(h.e);
+}
+
+/* Second failed port, block refused: the R-APS(SF) that is already on the ring goes on, and the
+ * first port stays blocked, so there is still no loop. */
+TEST(hwfail_known_message_goes_on)
+{
+    struct hw h;
+    hw_start(&h, ERPS_ROLE_RPL_OWNER);
+    hw_advance(&h, ERPS_SEC(301));
+    REQUIRE(erps_set_signal_fail(h.e, ERPS_PORT0, true, h.now) == ERPS_OK);
+    hw_advance(&h, ERPS_MSEC(10));
+    unsigned open0 = h.both_open;
+    h.fail[1] = true;
+    h.ntx = 0;
+    REQUIRE(erps_set_signal_fail(h.e, ERPS_PORT1, true, h.now) == ERPS_OK);
+    hw_advance(&h, ERPS_SEC(11));
+    CHECK_EQ(h.ntx, 4);
+    /* port 0 recovers while the block of port 1 is still refused: port 0 must not open */
+    REQUIRE(erps_set_signal_fail(h.e, ERPS_PORT0, false, h.now) == ERPS_OK);
+    hw_advance(&h, ERPS_SEC(11));
+    CHECK(h.mask[0] != 0);
+    CHECK_EQ(h.both_open, open0);
+    erps_destroy(h.e);
+}
+
+TEST(time_at_the_end_of_the_range)
+{
+    struct mock *m = mock_new(ERPS_ROLE_RPL_OWNER, ERPS_PORT1);
+    CHECK_EQ(erps_start(m->e, ERPS_TIME_NEVER), ERPS_E_INVAL);
+    CHECK_EQ(erps_start(m->e, ERPS_TIME_NEVER - 1), ERPS_E_INVAL);
+    CHECK_EQ(erps_start(m->e, ERPS_TIME_NEVER - 2), ERPS_OK);
+    CHECK_EQ(erps_poll(m->e, ERPS_TIME_NEVER), ERPS_E_INVAL);
+    CHECK_EQ(erps_poll(m->e, ERPS_TIME_NEVER - 2), ERPS_OK);
+    erps_status_t st;
+    erps_get_status(m->e, &st);
+    CHECK_EQ(st.state, ERPS_STATE_PENDING);
+    mock_free(m);
+}
+
+TEST(format_length_without_buffer)
+{
+    erps_raps_msg_t r;
+    erps_req_t q;
+    memset(&r, 0, sizeof r);
+    memset(&q, 0, sizeof q);
+    q.type = ERPS_REQ_RAPS_SF;
+    CHECK(erps_raps_msg_format(&r, NULL, 64) > 0);
+    CHECK(erps_raps_msg_format(NULL, NULL, 64) > 0);
+    CHECK(erps_req_format(&q, NULL, 64) > 0);
+    CHECK(erps_req_format(NULL, NULL, 64) > 0);
 }
 
 /* The state machine may stop wanting the block while it is still pending: the held unblock must
@@ -277,7 +386,8 @@ static void mc_notify(void *u, const erps_event_t *ev)
 }
 
 static const erps_ops_t mc_ops = { .tx = mc_ok_tx, .set_port_state = mc_ok_port,
-                                   .flush_fdb = mc_ok_flush, .notify = mc_notify };
+                                   .flush_fdb = mc_ok_flush, .notify = mc_notify,
+                                   .log = quiet_log };
 
 static void mc_init(struct mgr_ctx *mc)
 {
