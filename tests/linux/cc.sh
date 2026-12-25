@@ -217,6 +217,22 @@ for node in A B; do change "$node" vlan untagged; done
 check "and goes back" within 8 fine
 check "to the kernel" cc A 0 's["runs_in"] == "hardware"'
 
+# --- a long interval: whether CCM arrive is known only after 3.5 s ----------------------------------
+interval() { # <interval>: of both nodes, which start again with empty logs
+    local node n
+    for node in A B; do ctl "$node" erps ring R1 disable >/dev/null; done
+    for node in A B; do
+        for n in 0 1; do ctl "$node" erps ring R1 continuity-check port "$n" interval "$1" >/dev/null; done
+        : >"$tmp/$node.log"
+    done
+    for node in A B; do ctl "$node" erps ring R1 enable >/dev/null; done
+}
+interval 1s
+check "a ring with CCM once a second starts" within 8 fine
+check "and never thought that a link had failed" not grep -q 'signal fail' "$tmp/A.log" "$tmp/B.log"
+interval 100ms
+check "back to the short interval" within 8 fine
+
 # --- erpsd dies ----------------------------------------------------------------------------------------
 sends_ccm() { # does A, MEP 1, send CCM on link 1? Its bridge may forward those of B. Up to half a second
     python3 -Ic 'import socket, sys, time

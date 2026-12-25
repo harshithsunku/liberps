@@ -618,7 +618,6 @@ TEST(rt_cc_event_beats_older_answer)
     nos_end(n);
 }
 
-/* The hardware never says anything: that is not "no defect". */
 /* An event has ended the start-up wait, but the ERPS thread has not looked at it when it asks the hardware.
  */
 TEST(rt_cc_event_before_an_early_question)
@@ -691,6 +690,70 @@ TEST(rt_cc_slow_refusal)
     nos_end(n);
 }
 
+static int slow_creation(void *ctx, const erps_cc_session_t *s)
+{
+    struct nos *n = ctx;
+    n->now += ERPS_MSEC(700);
+    return nos_cc_create(ctx, s);
+}
+
+/* Nor does the time that it takes to create the sessions: the wait of each begins when it is there. */
+TEST(rt_cc_slow_creation)
+{
+    erps_platform_t p = nos_platform();
+    nos_add_asic(&p);
+    p.cc_create = slow_creation;
+    struct nos *n = nos_new(&p, NULL);
+    erps_ring_config_t c = cc_ring("R1", 0, 1, ERPS_CC_HARDWARE);
+    CHECK_EQ(apply(n, &c, 0), ERPS_OK); /* port 0 is ready after 700 ms, port 1 after 1400 ms */
+    nos_pass(n, ERPS_MSEC(299));
+    CHECK_EQ(status(n, "R1").sf_reasons[0], 0);
+    nos_pass(n, ERPS_MSEC(2));
+    CHECK_EQ(status(n, "R1").sf_reasons[0], ERPS_SF_CC);
+    nos_pass(n, ERPS_MSEC(698));
+    CHECK_EQ(status(n, "R1").sf_reasons[1], 0);
+    nos_pass(n, ERPS_MSEC(2));
+    CHECK_EQ(status(n, "R1").sf_reasons[1], ERPS_SF_CC);
+    nos_end(n);
+}
+
+static int creation_1ms(void *ctx, const erps_cc_session_t *s)
+{
+    struct nos *n = ctx;
+    n->now += ERPS_MSEC(1);
+    return nos_cc_create(ctx, s);
+}
+
+static int answer_3ms(void *ctx, uint32_t id, unsigned *state)
+{
+    struct nos *n = ctx;
+    int rc = nos_cc_get(ctx, id, state);
+    n->now += ERPS_MSEC(3);
+    return rc;
+}
+
+/* The wait of one session ends while the hardware answers. That answer is too early to be believed, so there
+ * must be another question at once: all is well here. */
+TEST(rt_cc_wait_ends_during_the_answer)
+{
+    erps_platform_t p = nos_platform();
+    nos_add_asic(&p);
+    p.cc_create = creation_1ms;
+    p.cc_get = answer_3ms;
+    struct nos *n = nos_new(&p, NULL);
+    erps_ring_config_t c = cc_ring("R1", 0, 1, ERPS_CC_HARDWARE);
+    CHECK_EQ(apply(n, &c, 0), ERPS_OK);
+    for (int i = 0; i < 2; i++)
+        nos_cc(n, status(n, "R1").cc[i].id)->state = 0;
+    nos_pass(n, ERPS_MSEC(1020));
+    for (int i = 0; i < 2; i++) {
+        CHECK_EQ(status(n, "R1").cc[i].state, 0);
+        CHECK_EQ(status(n, "R1").cc[i].failures, 0);
+    }
+    nos_end(n);
+}
+
+/* The hardware never says anything: that is not "no defect". */
 TEST(rt_cc_hardware_that_stays_silent)
 {
     struct nos *n = asic_new();

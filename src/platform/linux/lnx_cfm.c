@@ -350,7 +350,10 @@ int lnx_cfm_get(void *ctx, uint32_t id, unsigned *state)
     uint64_t now = lnx_now_us();
     if (!m)
         return -ENOENT;
-    if (now - l->meps_read >= KEEP) {
+    /* The runtime asks once more at the end of the wait of a new session, and what the kernel said before
+     * that does not help it. */
+    const bool wait_is_over = m->state == ERPS_CC_PENDING && now >= m->sure_from;
+    if (now - l->meps_read >= KEEP || (wait_is_over && l->meps_read < m->sure_from)) {
         int rc = read_kernel(l);
         if (rc < 0)
             return rc;

@@ -126,11 +126,12 @@ static void ask_at(erps_rt_t *rt, erps_time_t t)
         rt->cc_get_at = t;
 }
 
-/* The hardware has some time to find out. At the end of it, it is asked once more. */
+/* The hardware has some time to find out. At the end of it, it is asked once more. rt->now does not do: the
+ * calls of the platform since then, and the creation of the session itself, may have taken long. */
 static void start_pending(erps_rt_t *rt, struct rt_cc *s)
 {
     erps_time_t limit = erpsi_cc_loss_time(s->cfg.interval_us);
-    s->pending_until = erpsi_tadd(rt->now, limit > PENDING_MIN ? limit : PENDING_MIN);
+    s->pending_until = erpsi_tadd(erpsi_rt_now(rt), limit > PENDING_MIN ? limit : PENDING_MIN);
     due_at(rt, s->pending_until);
     if (rt->p.cc_get)
         ask_at(rt, s->pending_until);
@@ -197,11 +198,11 @@ void erpsi_rt_cc_refresh(erps_rt_t *rt)
             push_rdi(rt, s);
         if (!rt->p.cc_get)
             continue;
+        erps_time_t asked = erpsi_rt_now(rt);
         read_state(rt, s);
-        erps_time_t now = erpsi_rt_now(rt);
-        ask_at(rt, erpsi_tadd(now, GET_INTERVAL));
-        if ((s->state & ERPS_CC_PENDING) != 0u && now < s->pending_until)
-            ask_at(rt, s->pending_until);
+        ask_at(rt, erpsi_tadd(erpsi_rt_now(rt), GET_INTERVAL));
+        if ((s->state & ERPS_CC_PENDING) != 0u && asked < s->pending_until)
+            ask_at(rt, s->pending_until); /* perhaps at once: the wait may have ended during the answer */
     }
 }
 
