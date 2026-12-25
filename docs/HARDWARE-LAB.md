@@ -41,7 +41,8 @@ node 2 to 4: received 2970, lost 30, twice 0, longest interruption 30 frames, 31
 ```
 
 31 ms are the 3.5 intervals of 10 ms that the continuity check needs. "Twice" is a frame that arrived two times: with a loop
-this number explodes.
+this number explodes. Frames missing before the first one or after the last one that arrived are named separately, and a node
+that has received nothing says so.
 
 | Command | |
 |---|---|

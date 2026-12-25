@@ -49,7 +49,7 @@
 </div>
 
 <section>
-<nav class="toc" aria-label="On this page"><a href="#checks">Checks</a><a href="#random-rings">Random rings</a><a href="#one-ring-three-kinds-of-continuity-check">One ring, three kinds of continuity check</a><a href="#independent-reviews">Independent reviews</a><a href="#what-is-not-proved">What is not proved</a><a href="#reproduce-a-failure">Reproduce a failure</a><a href="#where-the-tests-are">Where the tests are</a></nav>
+<nav class="toc" aria-label="On this page"><a href="#checks">Checks</a><a href="#random-rings">Random rings</a><a href="#one-ring-three-kinds-of-continuity-check">One ring, three kinds of continuity check</a><a href="#independent-reviews">Independent reviews</a><a href="#is-it-easy-to-connect">Is it easy to connect?</a><a href="#what-is-not-proved">What is not proved</a><a href="#reproduce-a-failure">Reproduce a failure</a><a href="#where-the-tests-are">Where the tests are</a></nav>
 <p class="read">Every check is one <code>make</code> target and needs no root. The CI of the project runs all of them for each push.</p>
 </section>
 
@@ -93,7 +93,7 @@
 
 <section id="independent-reviews">
 <header><h2>Independent reviews</h2></header>
-<p class="read">Two independent AI reviewers from different model families read the code against the Recommendation, without seeing each other's results. Everything they found was checked by hand and fixed with a regression test, or answered with a reason. For version 0.2, each new part was reviewed by one that had not written it.</p>
+<p class="read">Two independent AI reviewers from different model families read the code against the Recommendation, without seeing each other's results. Everything they found was checked by hand and fixed with a regression test, or answered with a reason. For version 0.2, each new part was reviewed by one that had not written it, and at the end the whole library once more.</p>
 <p class="read">What the reviews and tests found, by importance:</p>
 <div class="tw"><table>
 <thead><tr><th>Found by</th><th>Problem</th><th>Now</th></tr></thead>
@@ -108,11 +108,22 @@
 <tr><td>Review of 0.2</td><td class="wrap">A thread was still inside the library while another one destroyed the runtime</td><td>Destroying waits for all of them</td></tr>
 <tr><td>Review of 0.2</td><td class="wrap">An event of the switch chip that arrived while the library was asking for the state was overwritten by the older answer</td><td>The event wins</td></tr>
 <tr><td>Review of 0.2</td><td class="wrap">Linux: a protected VLAN that somebody added to a blocked port, or a port moved to another bridge, opened a way around the block</td><td class="wrap"><code>erpsd</code> watches both, and blocks again</td></tr>
+<tr><td>Final review of 0.2</td><td class="wrap">An R-APS that was cut off was completed with zeros in the queue, and that is a valid message: "no request"</td><td class="wrap">It is dropped and counted, and not completed for the next node either</td></tr>
+<tr><td>Final review of 0.2</td><td class="wrap">Linux: two rings with one port in common; the ports of one ring moved to another bridge. The other ring took the port for good and opened its VLANs in the wrong bridge</td><td class="wrap">One port serves rings in one bridge only: the ring that has moved waits, and says for which other ring</td></tr>
+<tr><td>Final review of 0.2</td><td class="wrap">Linux: a change of the protected VLANs that failed half way was taken back port by port. For a moment a VLAN could be open on both ports</td><td class="wrap">First all is closed again on both ports, then opened</td></tr>
+<tr><td>Final review of 0.2</td><td class="wrap">The self-test said "both ports are blocked" after the switch had refused it</td><td>It says that a port may be open</td></tr>
+<tr><td>Own review</td><td class="wrap">A ring ends while the switch is busy: the last block was tried only once, and nobody repeated it</td><td>It is tried several times</td></tr>
 <tr><td>Own review</td><td class="wrap">SIGTERM killed a process that had threads before <code>erps_main()</code>, and the ports stayed as they were</td><td>The stop is always a clean one</td></tr>
 <tr><td>Test under load</td><td class="wrap">Two rings on the same ports: after a port had moved, one of them watched the old bridge</td><td>Both are checked again</td></tr>
 <tr><td>Test under load</td><td class="wrap">Continuity check in hardware: a healthy ring reported a failure for one second at its start if the platform functions were slow or the CCM interval was 1 s</td><td class="wrap">The start-up wait begins when the session exists, and an answer from before its end is asked for again</td></tr>
 <tr><td>Review of 0.1</td><td class="wrap">Proposal: row 71 only for nodes without a role at the ring protection link</td><td class="wrap">Not changed: it leaves two blocks and splits the ring (<a href="conformance.html#interpretations">interpretation 13</a>)</td></tr>
 </tbody></table></div>
+</section>
+
+<section id="is-it-easy-to-connect">
+<header><h2>Is it easy to connect?</h2></header>
+<p class="read">A test for the guide and the headers, not for the code. Two AI agents from different model families each got an imaginary switch SDK, a small NOS, the library as a binary with its headers, <a href="integration.html">Integration</a> and <a href="offload.html">CCM offload</a>, but no source code of liberps and no example. The SDK had the traps of real ones: "busy" from time to time, a default group that forwards, tags removed from frames, 8 sessions for CCM, and no event for the first one. Both had to connect the library twice, as a thread of the NOS and as a daemon of its own.</p>
+<p class="read">Both succeeded without help. Rings of three such switches, with links cut and repaired, passed a check that the two had not seen: without continuity check, in software, in hardware, and mixed. Where they had to guess or try, the guide now has the answer.</p>
 </section>
 
 <section id="what-is-not-proved">

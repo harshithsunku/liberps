@@ -95,7 +95,7 @@ What the kernel can and cannot do:
 | A port is deleted, or taken out of the bridge | the port has failed, and counts as blocked: it forwards nothing |
 | It comes back into the bridge | `erpsd` gives it the right VLANs, then uses it |
 | An interface with the same name is created again | the rings on it start again with the new one |
-| Both ports move to another bridge | the same |
+| Both ports move to another bridge | the same. If another ring still has one of them in the old bridge, the ring waits until that has moved too or is deleted |
 | Somebody switches off `vlan_filtering` | the bridge forwards everything then, also on blocked ports. `erpsd` cannot stop that; it writes the error `there may be a loop` |
 | A ring cannot start with the new interfaces | it stays enabled, `show erps` says why, and it is tried again every second |
 | The kernel drops link events under load | `erpsd` notices, says `lost link events`, and reads all states again |

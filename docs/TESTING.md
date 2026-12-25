@@ -51,7 +51,8 @@ implementation (`tests/linux/cc.sh`).
 ## Independent reviews
 
 Two independent AI reviewers from different model families read the code against the Recommendation, without seeing each other's results. Everything they found was checked by hand and fixed with a regression test, or
-answered with a reason. For version 0.2, each new part was reviewed by one that had not written it.
+answered with a reason. For version 0.2, each new part was reviewed by one that had not written it, and at the end the
+whole library once more.
 
 What the reviews and tests found, by importance:
 
@@ -67,10 +68,27 @@ What the reviews and tests found, by importance:
 | Review of 0.2 | A thread was still inside the library while another one destroyed the runtime | Destroying waits for all of them |
 | Review of 0.2 | An event of the switch chip that arrived while the library was asking for the state was overwritten by the older answer | The event wins |
 | Review of 0.2 | Linux: a protected VLAN that somebody added to a blocked port, or a port moved to another bridge, opened a way around the block | `erpsd` watches both, and blocks again |
+| Final review of 0.2 | An R-APS that was cut off was completed with zeros in the queue, and that is a valid message: "no request" | It is dropped and counted, and not completed for the next node either |
+| Final review of 0.2 | Linux: two rings with one port in common; the ports of one ring moved to another bridge. The other ring took the port for good and opened its VLANs in the wrong bridge | One port serves rings in one bridge only: the ring that has moved waits, and says for which other ring |
+| Final review of 0.2 | Linux: a change of the protected VLANs that failed half way was taken back port by port. For a moment a VLAN could be open on both ports | First all is closed again on both ports, then opened |
+| Final review of 0.2 | The self-test said "both ports are blocked" after the switch had refused it | It says that a port may be open |
+| Own review | A ring ends while the switch is busy: the last block was tried only once, and nobody repeated it | It is tried several times |
 | Own review | SIGTERM killed a process that had threads before `erps_main()`, and the ports stayed as they were | The stop is always a clean one |
 | Test under load | Two rings on the same ports: after a port had moved, one of them watched the old bridge | Both are checked again |
 | Test under load | Continuity check in hardware: a healthy ring reported a failure for one second at its start if the platform functions were slow or the CCM interval was 1 s | The start-up wait begins when the session exists, and an answer from before its end is asked for again |
 | Review of 0.1 | Proposal: row 71 only for nodes without a role at the ring protection link | Not changed: it leaves two blocks and splits the ring ([interpretation 13](CONFORMANCE.md#interpretations)) |
+
+## Is it easy to connect?
+
+A test for the guide and the headers, not for the code. Two AI agents from different model families each got an imaginary switch SDK, a small NOS, the
+library as a binary with its headers, [INTEGRATION.md](INTEGRATION.md) and [OFFLOAD.md](OFFLOAD.md), but no source code of
+liberps and no example. The SDK had the traps of real ones: "busy" from time to time, a default group that forwards, tags
+removed from frames, 8 sessions for CCM, and no event for the first one. Both had to connect the library twice, as a thread
+of the NOS and as a daemon of its own.
+
+Both succeeded without help. Rings of three such switches, with links cut and repaired, passed a check that the two had not
+seen: without continuity check, in software, in hardware, and mixed. Where they had to guess or try, the guide now has the
+answer.
 
 ## What is not proved
 

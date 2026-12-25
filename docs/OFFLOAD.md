@@ -79,13 +79,18 @@ not count as received.
 
 **1. "No defect" is not "ok".** After a session is created, most chips report no defect until the first CCM has arrived, or
 until the first timeout. Report `ERPS_CC_PENDING`, or nothing, until a CCM has really come. If your chip has no event for the
-first CCM, let `cc_get` find out: a counter of received CCM, or a flag "peer seen". A session that is pending for 3.5
+first CCM, let `cc_get` find out: a counter of received CCM, or a flag "peer seen". Then the library knows it after 1 s at
+the latest, since it asks once a second; that happens only at the start of a session. A session that is pending for 3.5
 intervals, and at least 1 s, counts as failed. The library does not believe an early "no defect" from `cc_get` before that.
 
 **2. Session ID and SDK handle are different numbers.** Keep a table with both. The library never uses an ID twice, so an
 event that comes too late, for a session that is gone, is recognised and ignored. That only works if you do not give a new
 session the entry of an old one before the old callbacks have ended. Fill in the entry *before* you create the endpoint:
-the first event may come before `cc_create` returns, and the library accepts it.
+the first event may come before `cc_create` returns, and the library accepts it. If your SDK chooses the handle itself, you
+learn it only afterwards. Then hold a lock of yours around the creation and the entry, and take it in the callback too; or
+let the callback say only "something has changed" with `erps_rt_resync(rt)`, and give the answer in `cc_get`. That is always
+right, and costs one question for each session. A loss that is over before the question is then not seen, and needs no
+switch any more.
 
 **3. States that stay set.** Some SDKs keep a defect until it is read, or have an event for its begin but none for its end.
 Then clear it in `cc_get`: read, clear, read again after an interval, and report what is there now.
@@ -96,6 +101,10 @@ ring cannot recover. The self-test shows this: one of its ports is always blocke
 **5. CCM without a VLAN tag** are the usual ones on a link, and the default. Many chips look for the MEP after the frame has
 got the VLAN of the port, so the MEP must be created in the port VLAN (PVID). And the switch must not forward them to
 other ports: a CCM that travels around the ring reaches a MEP that does not expect it.
+
+A trap that sends CCM to the CPU is needed only for ports on which the *library* checks. If your chip looks at the trap first,
+and its OAM engine then gets nothing, set the trap for each port and not for the whole switch: in `ring_up()` if
+`ring->config->cc.mode` is `ERPS_CC_SOFTWARE`, and in mode `ERPS_CC_AUTO` when your `cc_create` refuses.
 
 **6. The chip or the port starts again.** After a restart of the ASIC, sessions and blocking are gone: restart each ring with
 `erps_rt_ring_apply(..., ERPS_APPLY_RESTART_ALWAYS, ...)`. If your own code creates a session again, for example because

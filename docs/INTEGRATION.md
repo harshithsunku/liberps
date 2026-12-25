@@ -116,7 +116,8 @@ it also when the port is blocked. If the link is down the frame is lost, and tha
 1. **Return after the hardware has done it.** The next steps of the protocol rely on it. If your SDK only queues the
    change, wait for the result.
 2. **Return an error if it did not work.** The library then opens no other port, tells the neighbours nothing new, and
-   repeats the call every 100 ms. Returning 0 for a block that failed can cause a loop.
+   repeats the call every 100 ms. Returning 0 for a block that failed can cause a loop. If your SDK is only *busy* for a
+   moment, try again inside the function for a few milliseconds: a ring should switch in less than 50.
 3. **Block forwarding between ports, not the port.** The CPU must still send and receive R-APS on a blocked port, and an
    ASIC must still send and check its CCM there. A spanning tree state "blocking" for the VLANs of the ring does this on
    most chips.
@@ -150,9 +151,20 @@ R-APS must also travel through a node, from one ring port to the other.
 | `command`: your own commands next to `show erps` | only those of the library |
 | `cc_create`, `cc_delete`, `cc_set_rdi`, `cc_get`: CCM in the ASIC | CCM in software. See [OFFLOAD.md](OFFLOAD.md) |
 
-**Many VLANs?** Reserve a spanning tree group (STG) in `ring_up()`, move the VLANs of the ring into it with both ring
-ports blocked, and keep its number in `ring->user`. Then `set_port_state()` is one SDK call whatever the number of VLANs,
-and switching takes the same time for 1 and for 4000.
+**Many VLANs?** Use a spanning tree group (STG) for each ring. Then `set_port_state()` is one SDK call whatever the number of
+VLANs, and switching takes the same time for 1 and for 4000. The order keeps the network free of loops:
+
+| | In this order |
+|---|---|
+| `ring_up()` | 1. create the group. 2. Block both ring ports in it, and check that it worked. 3. Move the protected VLANs into it. 4. If your NOS has not done it: put the ring ports into the VLANs. 5. Keep the number of the group in `ring->user`. After an error undo all that in the opposite order |
+| `set_port_state()` | set the state of the port in the group |
+| `ring_down()` | 1. `ring->block[0]` and `[1]` say how the ring has left its ports. Take a port that is blocked out of the VLANs, or keep it in a group that is blocked. 2. Only then release the group: on many chips its VLANs fall back into a default group, which forwards |
+
+`ring_down()` is called once for each `ring_up()`. If it cannot release something, return an error, which is logged, and
+release it later yourself: the library does not call again.
+
+**VLANs that do not exist** in the switch, and customer ports in them, are the business of your NOS. In `ring_up()` create
+the VLANs or refuse with a reason, as it suits you. Only the self-test needs a VLAN that nobody uses.
 
 ## 3. Choose who runs it
 
@@ -194,7 +206,17 @@ signals, clean end, readiness for systemd. Your program is its platform table an
 int main(int argc, char **argv) { return erps_main(argc, argv, &nos, my_ctx); }
 ```
 
-It may have threads already, for example those of your SDK. `erps_main()` exists on Linux only.
+It may have threads already, for example those of your SDK. `erps_main()` exists on Linux only. Your daemon then has these
+options:
+
+| Option | |
+|---|---|
+| `-c`, `--config FILE` | commands to run at the start, as in section 6. After an error the process ends |
+| `-s`, `--socket PATH` | control socket for `erpsctl -s PATH` (`/run/erpsd.sock`) |
+| `-l`, `--level LEVEL` | log level (`notice`) |
+| `-n`, `--keep-ports` | leave the ring ports as they are at the end |
+| `-t`, `--self-test PORT0,PORT1[,...]` | [section 5](#5-test-it-with-one-cable), then end |
+| `-h`, `--help` | needs no switch: do not open yours before `erps_main()` if this is the option |
 
 | Example | Shows |
 |---|---|
@@ -218,7 +240,15 @@ erps_rt_resync(rt);                      /* your SDK says that events were lost 
 **Trap to the CPU:** destination `01-19-A7-00-00-xx` (R-APS), and for CCM in software also `01-80-C2-00-00-3x`, both with
 EtherType `0x8902`. Give them a CPU queue of high priority: a lost R-APS costs time when the ring switches.
 
-If your SDK has removed the Ethernet header, use `erps_rt_rx_pdu()` and give it the VLAN and the addresses separately.
+If your SDK has taken the VLAN tag out of the frame and tells the VLAN separately, use `erps_rt_rx_pdu()`. The PDU begins
+after the EtherType:
+
+```c
+erps_rx_meta_t meta = { .vid = pkt->vlan, .pcp = pkt->priority };     /* vid 0: it had no tag */
+memcpy(meta.dst, pkt->data, 6);
+memcpy(meta.src, pkt->data + 6, 6);
+erps_rt_rx_pdu(rt, pkt->port, &meta, pkt->data + 14, pkt->len - 14);
+```
 
 **Do not call these from a signal handler:** they take a short mutex. Call `erps_rt_quit()` from a normal thread.
 
@@ -249,8 +279,12 @@ ok    ccm hardware loss is noticed after 350 ms; 3.5 intervals are 350 ms
 passed
 ```
 
-A line `note  time  the test itself was held up for up to 60 ms` at the end means: one of your functions, or another program on
-the CPU, took that long. The measured times contain it. In a ring, R-APS and CCM would wait as long.
+Lines with `note` are not failures, but good to know:
+
+- `note  blocking     3 calls reported an error at first`: your SDK was busy, and it worked a moment later. In a ring the next
+  try comes only after 100 ms, so try again inside `set_port_state()`.
+- `note  time         the test itself was held up for up to 60 ms`: one of your functions, or another program on the CPU, took
+  that long. The measured times contain it. In a ring, R-APS and CCM would wait as long.
 
 **What it cannot see:** whether frames of a protected VLAN really stop at a blocked port. Check that once with a traffic
 generator, or with `erps-hwtest` from [HARDWARE-LAB.md](HARDWARE-LAB.md).
@@ -299,17 +333,21 @@ What must be the same on all nodes, and what must not:
 
 **Changes while the ring runs.** Timers, revertive mode, log settings and the shutdown setting take effect at once.
 VLANs do too if you have `ring_vlans()`. Everything else restarts the ring: allow that with `ERPS_APPLY_RESTART`, or you
-get `ERPS_E_STATE`.
+get `ERPS_E_STATE`. Commands never restart a ring by surprise: they refuse such a change until you `disable` the ring.
 
 **When a ring ends** (disabled, deleted, `erps_rt_destroy()`), both ring ports are blocked by default. That is safe, but
-traffic stops. `shutdown-action keep` leaves the ports as they are, for a planned restart of the process.
+traffic stops. `shutdown-action keep` leaves the ports as they are, for a planned restart of the process; `forward` opens
+both. The library first calls `set_port_state()` for what has to change, then `cc_delete()`, then `ring_down()`.
 
 ## 7. Show, debug, alarms
 
-**Your CLI.** Pass lines that begin with `erps`, `show erps`, `clear erps` or `debug erps` to `erps_rt_exec()`; it calls your
-output function. `erps_rt_commands()` returns the syntax and the help text of every command, if your CLI wants to know
-them in advance. All `show erps` commands accept `json`, except `log` and `tech-support`. The commands are described in
-[COMMANDS.md](COMMANDS.md).
+**Your CLI.** Pass every line to `erps_rt_exec()` that contains the word `erps`; it calls your output function. That covers all
+forms: `erps ring ...`, `no erps ring R1` (delete), `show erps ...`, `show running-config erps`, `show debugging erps`, `clear
+erps ...`, `debug erps ...` and `no debug erps ...`. Only `help` and `show version` have no such word: they print the list of
+all commands and the version of the library. Or do it the other way round: pass on every line that your CLI does not know.
+
+`erps_rt_commands()` returns the syntax and the help text of every command, if your CLI wants to know them in advance. All
+`show erps` commands accept `json`, except `log` and `tech-support`. The commands are described in [COMMANDS.md](COMMANDS.md).
 
 **From your code.** `erps_rt_ring_status()` returns everything that `show erps ring` prints, as numbers. `notify()` is
 called for every state change and alarm.
@@ -349,7 +387,7 @@ Edit the file, or keep your changes in a header of your own, which makes updates
 | `ERPS_PORT_MEMCPY`, `_MEMSET`, `_SNPRINTF`, `_VSNPRINTF` | libc | follow rules that forbid the C functions |
 | `ERPS_PORT_MUTEX_*`, `_EVENT_*`, `_THREAD_*` | POSIX threads | use your RTOS. Replace all of them together |
 | `ERPS_PORT_NOW_US()` | `CLOCK_MONOTONIC` | use your clock |
-| `ERPS_HISTORY_MAX`, `ERPS_PORT_LOG_KEEP`, `ERPS_PORT_FRAME_MAX` | 128, 160, 240 | save memory. Compile your own code with the same values |
+| `ERPS_HISTORY_MAX`, `ERPS_PORT_LOG_KEEP`, `ERPS_PORT_FRAME_MAX` | 128, 160, 240 | save memory. Give them as options to the compiler, for example `-DERPS_HISTORY_MAX=32`, and the same ones for your own code |
 
 The macro bodies may be C++: the sources of the library also compile as C++17. For example
 
@@ -369,14 +407,17 @@ of POSIX is called around them.
 - **Inside a platform function** only the reading calls work: `erps_rt_ring_get`, `_status`, `_list`, `erps_rt_get_stats`. The
   others return `ERPS_E_BUSY`.
 - **C++:** exceptions must not leave your platform functions.
-- **At the end:** stop the callbacks of your SDK in `close()` and wait for one that is running. After
-  `erps_rt_destroy()` has begun, no other call may begin.
+- **At the end:** `erps_rt_destroy()` ends the rings and then calls `close()`. Until `close()` returns, callbacks of your SDK
+  may still pass events in, that is the functions of section 4. Stop the callbacks in `close()` and wait for one that is
+  running. All other calls must not begin any more when `erps_rt_destroy()` has begun.
 
 ## 10. When things fail
 
 | What happens | What the library does | What you do |
 |---|---|---|
 | `set_port_state` returns an error | opens nothing, repeats every 100 ms, shows `?` | return 0 only when it is true |
+| ... when a ring ends | repeats it for 15 ms, then says loudly that a port may be open | block the port yourself |
+| `ring_down` returns an error | logs it, returns `ERPS_E_PLATFORM`; the ring has ended | release the rest later yourself |
 | `flush_fdb` returns an error | repeats it | – |
 | `tx` returns an error | counts it; the next periodic R-APS follows within 5 s | – |
 | The Rx queue is full | drops R-APS and counts them. Link and CCM events are never dropped | look for a platform function that takes long (`show erps runtime`) |

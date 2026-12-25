@@ -149,7 +149,7 @@ static const erps_platform_t nos = {
 <p class="read"><strong><code>set_port_state</code></strong> is the function that keeps the network free of loops. Three rules:</p>
 <ol class="plain read">
 <li><strong>Return after the hardware has done it.</strong> The next steps of the protocol rely on it. If your SDK only queues the change, wait for the result.</li>
-<li><strong>Return an error if it did not work.</strong> The library then opens no other port, tells the neighbours nothing new, and repeats the call every 100 ms. Returning 0 for a block that failed can cause a loop.</li>
+<li><strong>Return an error if it did not work.</strong> The library then opens no other port, tells the neighbours nothing new, and repeats the call every 100 ms. Returning 0 for a block that failed can cause a loop. If your SDK is only <em>busy</em> for a moment, try again inside the function for a few milliseconds: a ring should switch in less than 50.</li>
 <li><strong>Block forwarding between ports, not the port.</strong> The CPU must still send and receive R-APS on a blocked port, and an ASIC must still send and check its CCM there. A spanning tree state "blocking" for the VLANs of the ring does this on most chips.</li>
 </ol>
 <p class="read"><code>block</code> is 0, or both of these bits: <code>ERPS_BLOCK_TRAFFIC</code> for the protected VLANs of the ring, <code>ERPS_BLOCK_RAPS</code> for the forwarding of the R-APS VLAN between the ring ports. The second one matters only if the switch forwards R-APS itself.</p>
@@ -173,7 +173,16 @@ static const erps_platform_t nos = {
 <tr><td class="wrap"><code>command</code>: your own commands next to <code>show erps</code></td><td>only those of the library</td></tr>
 <tr><td class="wrap"><code>cc_create</code>, <code>cc_delete</code>, <code>cc_set_rdi</code>, <code>cc_get</code>: CCM in the ASIC</td><td>CCM in software. See <a href="offload.html">CCM offload</a></td></tr>
 </tbody></table></div>
-<p class="read"><strong>Many VLANs?</strong> Reserve a spanning tree group (STG) in <code>ring_up()</code>, move the VLANs of the ring into it with both ring ports blocked, and keep its number in <code>ring-&gt;user</code>. Then <code>set_port_state()</code> is one SDK call whatever the number of VLANs, and switching takes the same time for 1 and for 4000.</p>
+<p class="read"><strong>Many VLANs?</strong> Use a spanning tree group (STG) for each ring. Then <code>set_port_state()</code> is one SDK call whatever the number of VLANs, and switching takes the same time for 1 and for 4000. The order keeps the network free of loops:</p>
+<div class="tw"><table>
+<thead><tr><th></th><th>In this order</th></tr></thead>
+<tbody>
+<tr><td><code>ring_up()</code></td><td class="wrap">1. create the group. 2. Block both ring ports in it, and check that it worked. 3. Move the protected VLANs into it. 4. If your NOS has not done it: put the ring ports into the VLANs. 5. Keep the number of the group in <code>ring-&gt;user</code>. After an error undo all that in the opposite order</td></tr>
+<tr><td><code>set_port_state()</code></td><td class="wrap">set the state of the port in the group</td></tr>
+<tr><td><code>ring_down()</code></td><td class="wrap">1. <code>ring-&gt;block[0]</code> and <code>[1]</code> say how the ring has left its ports. Take a port that is blocked out of the VLANs, or keep it in a group that is blocked. 2. Only then release the group: on many chips its VLANs fall back into a default group, which forwards</td></tr>
+</tbody></table></div>
+<p class="read"><code>ring_down()</code> is called once for each <code>ring_up()</code>. If it cannot release something, return an error, which is logged, and release it later yourself: the library does not call again.</p>
+<p class="read"><strong>VLANs that do not exist</strong> in the switch, and customer ports in them, are the business of your NOS. In <code>ring_up()</code> create the VLANs or refuse with a reason, as it suits you. Only the self-test needs a VLAN that nobody uses.</p>
 </section>
 
 <section id="3-choose-who-runs-it">
@@ -194,7 +203,17 @@ if (poll(&amp;p, 1, -1) &gt; 0)
 <p class="read">On other systems set <code>wakeup</code> in the table. Call <code>erps_rt_process()</code> when it was called, and at the latest at <code>erps_rt_next_deadline()</code>.</p>
 <p class="read"><strong>A process of its own.</strong> <code>erps_main()</code> is a complete daemon: options, configuration file, control socket for <code>erpsctl</code>, signals, clean end, readiness for systemd. Your program is its platform table and one line:</p>
 <pre class="code">int main(int argc, char **argv) { return erps_main(argc, argv, &amp;nos, my_ctx); }</pre>
-<p class="read">It may have threads already, for example those of your SDK. <code>erps_main()</code> exists on Linux only.</p>
+<p class="read">It may have threads already, for example those of your SDK. <code>erps_main()</code> exists on Linux only. Your daemon then has these options:</p>
+<div class="tw"><table>
+<thead><tr><th>Option</th><th></th></tr></thead>
+<tbody>
+<tr><td><code>-c</code>, <code>--config FILE</code></td><td class="wrap">commands to run at the start, as in section 6. After an error the process ends</td></tr>
+<tr><td><code>-s</code>, <code>--socket PATH</code></td><td class="wrap">control socket for <code>erpsctl -s PATH</code> (<code>/run/erpsd.sock</code>)</td></tr>
+<tr><td><code>-l</code>, <code>--level LEVEL</code></td><td>log level (<code>notice</code>)</td></tr>
+<tr><td><code>-n</code>, <code>--keep-ports</code></td><td class="wrap">leave the ring ports as they are at the end</td></tr>
+<tr><td><code>-t</code>, <code>--self-test PORT0,PORT1[,...]</code></td><td><a href="#5-test-it-with-one-cable">section 5</a>, then end</td></tr>
+<tr><td><code>-h</code>, <code>--help</code></td><td class="wrap">needs no switch: do not open yours before <code>erps_main()</code> if this is the option</td></tr>
+</tbody></table></div>
 <div class="tw"><table>
 <thead><tr><th>Example</th><th>Shows</th></tr></thead>
 <tbody>
@@ -214,7 +233,11 @@ erps_rt_cc_event(rt, id, set, clear);    <span class="c">/* CCM in hardware only
 erps_rt_sf(rt, port, failed);            <span class="c">/* only if something else of yours finds failures, e.g. your own CFM */</span>
 erps_rt_resync(rt);                      <span class="c">/* your SDK says that events were lost */</span></pre>
 <p class="read"><strong>Trap to the CPU:</strong> destination <code>01-19-A7-00-00-xx</code> (R-APS), and for CCM in software also <code>01-80-C2-00-00-3x</code>, both with EtherType <code>0x8902</code>. Give them a CPU queue of high priority: a lost R-APS costs time when the ring switches.</p>
-<p class="read">If your SDK has removed the Ethernet header, use <code>erps_rt_rx_pdu()</code> and give it the VLAN and the addresses separately.</p>
+<p class="read">If your SDK has taken the VLAN tag out of the frame and tells the VLAN separately, use <code>erps_rt_rx_pdu()</code>. The PDU begins after the EtherType:</p>
+<pre class="code">erps_rx_meta_t meta = { .vid = pkt-&gt;vlan, .pcp = pkt-&gt;priority };     <span class="c">/* vid 0: it had no tag */</span>
+memcpy(meta.dst, pkt-&gt;data, 6);
+memcpy(meta.src, pkt-&gt;data + 6, 6);
+erps_rt_rx_pdu(rt, pkt-&gt;port, &amp;meta, pkt-&gt;data + 14, pkt-&gt;len - 14);</pre>
 <p class="read"><strong>Do not call these from a signal handler:</strong> they take a short mutex. Call <code>erps_rt_quit()</code> from a normal thread.</p>
 </section>
 
@@ -234,7 +257,11 @@ ok    ccm hardware RDI of port0 is seen at port1 after 100 ms
 ok    ccm hardware loss is noticed after 350 ms; 3.5 intervals are 350 ms
 ...
 passed</pre>
-<p class="read">A line <code>note  time  the test itself was held up for up to 60 ms</code> at the end means: one of your functions, or another program on the CPU, took that long. The measured times contain it. In a ring, R-APS and CCM would wait as long.</p>
+<p class="read">Lines with <code>note</code> are not failures, but good to know:</p>
+<ul class="plain read">
+<li><code>note  blocking     3 calls reported an error at first</code>: your SDK was busy, and it worked a moment later. In a ring the next try comes only after 100 ms, so try again inside <code>set_port_state()</code>.</li>
+<li><code>note  time         the test itself was held up for up to 60 ms</code>: one of your functions, or another program on the CPU, took that long. The measured times contain it. In a ring, R-APS and CCM would wait as long.</li>
+</ul>
 <p class="read"><strong>What it cannot see:</strong> whether frames of a protected VLAN really stop at a blocked port. Check that once with a traffic generator, or with <code>erps-hwtest</code> from <a href="hardware-lab.html">Lab</a>.</p>
 </section>
 
@@ -270,13 +297,14 @@ if (erps_rt_ring_apply(rt, &amp;c, ERPS_APPLY_RESTART, why, sizeof why) != ERPS_
 <tr><td><code>role neighbour</code></td><td class="wrap">on the node at the other end of that link; recommended</td></tr>
 <tr><td><code>node-id</code></td><td class="wrap">different on all; by default the MAC address of the switch</td></tr>
 </tbody></table></div>
-<p class="read"><strong>Changes while the ring runs.</strong> Timers, revertive mode, log settings and the shutdown setting take effect at once. VLANs do too if you have <code>ring_vlans()</code>. Everything else restarts the ring: allow that with <code>ERPS_APPLY_RESTART</code>, or you get <code>ERPS_E_STATE</code>.</p>
-<p class="read"><strong>When a ring ends</strong> (disabled, deleted, <code>erps_rt_destroy()</code>), both ring ports are blocked by default. That is safe, but traffic stops. <code>shutdown-action keep</code> leaves the ports as they are, for a planned restart of the process.</p>
+<p class="read"><strong>Changes while the ring runs.</strong> Timers, revertive mode, log settings and the shutdown setting take effect at once. VLANs do too if you have <code>ring_vlans()</code>. Everything else restarts the ring: allow that with <code>ERPS_APPLY_RESTART</code>, or you get <code>ERPS_E_STATE</code>. Commands never restart a ring by surprise: they refuse such a change until you <code>disable</code> the ring.</p>
+<p class="read"><strong>When a ring ends</strong> (disabled, deleted, <code>erps_rt_destroy()</code>), both ring ports are blocked by default. That is safe, but traffic stops. <code>shutdown-action keep</code> leaves the ports as they are, for a planned restart of the process; <code>forward</code> opens both. The library first calls <code>set_port_state()</code> for what has to change, then <code>cc_delete()</code>, then <code>ring_down()</code>.</p>
 </section>
 
 <section id="7-show-debug-alarms">
 <header><h2>7. Show, debug, alarms</h2></header>
-<p class="read"><strong>Your CLI.</strong> Pass lines that begin with <code>erps</code>, <code>show erps</code>, <code>clear erps</code> or <code>debug erps</code> to <code>erps_rt_exec()</code>; it calls your output function. <code>erps_rt_commands()</code> returns the syntax and the help text of every command, if your CLI wants to know them in advance. All <code>show erps</code> commands accept <code>json</code>, except <code>log</code> and <code>tech-support</code>. The commands are described in <a href="cli.html">Commands</a>.</p>
+<p class="read"><strong>Your CLI.</strong> Pass every line to <code>erps_rt_exec()</code> that contains the word <code>erps</code>; it calls your output function. That covers all forms: <code>erps ring ...</code>, <code>no erps ring R1</code> (delete), <code>show erps ...</code>, <code>show running-config erps</code>, <code>show debugging erps</code>, <code>clear erps ...</code>, <code>debug erps ...</code> and <code>no debug erps ...</code>. Only <code>help</code> and <code>show version</code> have no such word: they print the list of all commands and the version of the library. Or do it the other way round: pass on every line that your CLI does not know.</p>
+<p class="read"><code>erps_rt_commands()</code> returns the syntax and the help text of every command, if your CLI wants to know them in advance. All <code>show erps</code> commands accept <code>json</code>, except <code>log</code> and <code>tech-support</code>. The commands are described in <a href="cli.html">Commands</a>.</p>
 <p class="read"><strong>From your code.</strong> <code>erps_rt_ring_status()</code> returns everything that <code>show erps ring</code> prints, as numbers. <code>notify()</code> is called for every state change and alarm.</p>
 <p class="read"><strong>The log.</strong> Messages go to the first of these that exists: <code>log()</code> in the platform table, the macro <code>ERPS_PORT_LOG</code>, stderr. The library also keeps the last 256 in memory for <code>show erps log</code>.</p>
 <p class="read"><strong>When something is wrong</strong>, these are the commands to look at, in this order:</p>
@@ -308,7 +336,7 @@ if (erps_rt_ring_apply(rt, &amp;c, ERPS_APPLY_RESTART, why, sizeof why) != ERPS_
 <tr><td class="wrap"><code>ERPS_PORT_MEMCPY</code>, <code>_MEMSET</code>, <code>_SNPRINTF</code>, <code>_VSNPRINTF</code></td><td>libc</td><td class="wrap">follow rules that forbid the C functions</td></tr>
 <tr><td class="wrap"><code>ERPS_PORT_MUTEX_*</code>, <code>_EVENT_*</code>, <code>_THREAD_*</code></td><td>POSIX threads</td><td class="wrap">use your RTOS. Replace all of them together</td></tr>
 <tr><td><code>ERPS_PORT_NOW_US()</code></td><td><code>CLOCK_MONOTONIC</code></td><td>use your clock</td></tr>
-<tr><td class="wrap"><code>ERPS_HISTORY_MAX</code>, <code>ERPS_PORT_LOG_KEEP</code>, <code>ERPS_PORT_FRAME_MAX</code></td><td>128, 160, 240</td><td class="wrap">save memory. Compile your own code with the same values</td></tr>
+<tr><td class="wrap"><code>ERPS_HISTORY_MAX</code>, <code>ERPS_PORT_LOG_KEEP</code>, <code>ERPS_PORT_FRAME_MAX</code></td><td>128, 160, 240</td><td class="wrap">save memory. Give them as options to the compiler, for example <code>-DERPS_HISTORY_MAX=32</code>, and the same ones for your own code</td></tr>
 </tbody></table></div>
 <p class="read">The macro bodies may be C++: the sources of the library also compile as C++17. For example</p>
 <pre class="code">#define ERPS_PORT_LOG(level, cat, ring, text) NOS_LOG_NOTICE("%s: %s", (ring), (text))</pre>
@@ -322,7 +350,7 @@ if (erps_rt_ring_apply(rt, &amp;c, ERPS_APPLY_RESTART, why, sizeof why) != ERPS_
 <li><strong>Functions that wait for the ERPS thread:</strong> <code>erps_rt_exec</code>, <code>erps_rt_exec_script</code>, <code>erps_rt_ring_*</code>, <code>erps_rt_get_stats</code>. Do not call them while you hold a lock that one of your platform functions also takes.</li>
 <li><strong>Inside a platform function</strong> only the reading calls work: <code>erps_rt_ring_get</code>, <code>_status</code>, <code>_list</code>, <code>erps_rt_get_stats</code>. The others return <code>ERPS_E_BUSY</code>.</li>
 <li><strong>C++:</strong> exceptions must not leave your platform functions.</li>
-<li><strong>At the end:</strong> stop the callbacks of your SDK in <code>close()</code> and wait for one that is running. After <code>erps_rt_destroy()</code> has begun, no other call may begin.</li>
+<li><strong>At the end:</strong> <code>erps_rt_destroy()</code> ends the rings and then calls <code>close()</code>. Until <code>close()</code> returns, callbacks of your SDK may still pass events in, that is the functions of section 4. Stop the callbacks in <code>close()</code> and wait for one that is running. All other calls must not begin any more when <code>erps_rt_destroy()</code> has begun.</li>
 </ul>
 </section>
 
@@ -332,6 +360,8 @@ if (erps_rt_ring_apply(rt, &amp;c, ERPS_APPLY_RESTART, why, sizeof why) != ERPS_
 <thead><tr><th>What happens</th><th>What the library does</th><th>What you do</th></tr></thead>
 <tbody>
 <tr><td><code>set_port_state</code> returns an error</td><td class="wrap">opens nothing, repeats every 100 ms, shows <code>?</code></td><td>return 0 only when it is true</td></tr>
+<tr><td>... when a ring ends</td><td class="wrap">repeats it for 15 ms, then says loudly that a port may be open</td><td>block the port yourself</td></tr>
+<tr><td><code>ring_down</code> returns an error</td><td class="wrap">logs it, returns <code>ERPS_E_PLATFORM</code>; the ring has ended</td><td>release the rest later yourself</td></tr>
 <tr><td><code>flush_fdb</code> returns an error</td><td>repeats it</td><td>–</td></tr>
 <tr><td><code>tx</code> returns an error</td><td class="wrap">counts it; the next periodic R-APS follows within 5 s</td><td>–</td></tr>
 <tr><td>The Rx queue is full</td><td class="wrap">drops R-APS and counts them. Link and CCM events are never dropped</td><td class="wrap">look for a platform function that takes long (<code>show erps runtime</code>)</td></tr>

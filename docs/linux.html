@@ -128,7 +128,7 @@ R1           1    100   rpl-owner     Idle           eth1:B             eth2:F  
 <tr><td class="wrap">A port is deleted, or taken out of the bridge</td><td class="wrap">the port has failed, and counts as blocked: it forwards nothing</td></tr>
 <tr><td>It comes back into the bridge</td><td class="wrap"><code>erpsd</code> gives it the right VLANs, then uses it</td></tr>
 <tr><td class="wrap">An interface with the same name is created again</td><td class="wrap">the rings on it start again with the new one</td></tr>
-<tr><td>Both ports move to another bridge</td><td>the same</td></tr>
+<tr><td>Both ports move to another bridge</td><td class="wrap">the same. If another ring still has one of them in the old bridge, the ring waits until that has moved too or is deleted</td></tr>
 <tr><td class="wrap">Somebody switches off <code>vlan_filtering</code></td><td class="wrap">the bridge forwards everything then, also on blocked ports. <code>erpsd</code> cannot stop that; it writes the error <code>there may be a loop</code></td></tr>
 <tr><td class="wrap">A ring cannot start with the new interfaces</td><td class="wrap">it stays enabled, <code>show erps</code> says why, and it is tried again every second</td></tr>
 <tr><td class="wrap">The kernel drops link events under load</td><td class="wrap"><code>erpsd</code> notices, says <code>lost link events</code>, and reads all states again</td></tr>
