@@ -10,8 +10,7 @@
 #include <stdlib.h>
 #include <time.h>
 
-/* ---- the SDK of the page
- * ------------------------------------------------------------------------------------ */
+/* ---- the SDK of the page ---------------------------------------------------------------------- */
 
 static mock_switch_t *sw;
 static void (*packet_callback)(uint32_t port, const uint8_t *frame, size_t len);
@@ -82,8 +81,7 @@ void sdk_unregister(void)
     mock_unregister(sw);
 }
 
-/* ---- what the page says
- * -------------------------------------------------------------------------------------- */
+/* ---- what the page says ----------------------------------------------------------------------- */
 
 static int failures;
 static void expect(bool ok, const char *what)
@@ -104,7 +102,8 @@ static bool shows(erps_rt_t *runtime, const char *line, const char *what)
     return erps_rt_exec(runtime, line, collect, all) == ERPS_OK && strstr(all, what) != NULL;
 }
 
-/* wait at most 10 s until all three rings are in this state, and look into the network */
+/* Wait at most 10 s, longer than the page says, until all three rings are in this state. Then the first two
+ * and the last two switches reach each other, and no frame runs in circles. */
 static bool all_in(erps_rt_t *const node[3], mock_switch_t *const s[3], const char *state)
 {
     for (int i = 0; i < 1000; i++) {
@@ -141,6 +140,7 @@ int main(void)
         s[i] = mock_switch_new(i + 1, false);
     for (int i = 0; i < 3; i++)
         mock_cable(s[i], 2, s[(i + 1) % 3], 1);
+    mock_cable_pull(s[2], 2); /* the last cable comes later */
     sw = s[0];
     if (my_erps_start() != 0)
         return 1;
@@ -156,7 +156,9 @@ int main(void)
             if (!(i == 0 ? my_cli_line(lines[i][k])
                          : erps_rt_exec(node[i], lines[i][k], print, NULL) == ERPS_OK))
                 expect(false, lines[i][k]);
-    expect(all_in(node, s, "Pending"), "the ring waits in Pending");
+    expect(all_in(node, s, "Protection"), "without the last cable: Protection");
+    mock_cable_plug(s[2], 2);
+    expect(all_in(node, s, "Pending"), "with it: Pending");
     expect(my_cli_line("erps ring R1 clear"), "clear at the owner");
     expect(all_in(node, s, "Idle"), "the ring is in Idle");
     expect(shows(node[0], "show erps", "eth1:B             eth2:F"), "the owner blocks eth1");

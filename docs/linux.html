@@ -124,7 +124,7 @@ R1           1    100   rpl-owner     Idle           eth1:B             eth2:F  
 <tr><td><code>-s</code>, <code>--socket PATH</code></td><td class="wrap">control socket (<code>/run/erpsd.sock</code>, mode 0660: use <code>erpsctl</code> as root, or give the group of the socket to your operators)</td></tr>
 <tr><td><code>-l</code>, <code>--level LEVEL</code></td><td class="wrap">log level (<code>notice</code>). The log goes to stderr</td></tr>
 <tr><td><code>-n</code>, <code>--keep-ports</code></td><td class="wrap">leave the ring ports as they are at the end</td></tr>
-<tr><td><code>-t</code>, <code>--self-test PORT0,PORT1[,...]</code></td><td class="wrap">test this computer with one cable between two ports, then end</td></tr>
+<tr><td><code>-t</code>, <code>--self-test PORT0,PORT1[,...]</code></td><td class="wrap">test this computer with one cable between two ports, then end. The ports must be in no VLAN that is in use: the cable would be a loop</td></tr>
 </tbody></table></div>
 <p><strong>At the end</strong> (SIGTERM, SIGINT) <code>erpsd</code> blocks the ring ports, so that nothing can loop while nobody watches. For a restart that traffic survives, use <code>-n</code> or <code>shutdown-action keep</code>: the ports stay as they are, and the new process takes over.</p>
 <p><strong>The node ID</strong> is the MAC address of the bridge unless you set <code>node-id</code>.</p>
@@ -198,6 +198,6 @@ R1           1    100   rpl-owner     Idle           eth1:B             eth2:F  
     <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
   </nav>
 </footer>
-<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?fb448a33" defer></script>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?c1084463" defer></script>
 </body>
 </html>

@@ -347,7 +347,8 @@
 <pre class="code"><span class="k">struct</span> pollfd p = { .fd = <span class="m">erps_rt_fd</span>(rt), .events = POLLIN }; <span class="c">/* or epoll, select */</span>
 <span class="k">if</span> (poll(&amp;p, <span class="n">1</span>, -<span class="n">1</span>) &gt; <span class="n">0</span>)
     <span class="m">erps_rt_process</span>(rt);</pre>
-<p>On other systems set <code>wakeup</code> in the table. Call <code>erps_rt_process()</code> when it was called, and at the latest at <code>erps_rt_next_deadline()</code>.</p>
+<p>Leave out <code>erps_rt_start()</code>. The thread of the loop is now the ERPS thread: create the runtime, configure it and process it there. <code>erps_rt_exec()</code> works at once in this thread; from other threads it waits until the loop calls <code>erps_rt_process()</code>.</p>
+<p>On other systems set <code>wakeup</code> in the table. Call <code>erps_rt_process()</code> once after <code>erps_rt_create()</code>, then whenever <code>wakeup</code> was called, and at the latest at <code>erps_rt_next_deadline()</code>.</p>
 <p><strong>A process of its own.</strong> <code>erps_main()</code> is a complete daemon: options, configuration file, control socket for <code>erpsctl</code>, signals, clean end, readiness for systemd. Your program is its platform table and one line:</p>
 <pre class="code"><span class="k">int</span> main(<span class="k">int</span> argc, <span class="k">char</span> **argv) { <span class="k">return</span> <span class="m">erps_main</span>(argc, argv, &amp;nos, my_ctx); }</pre>
 <p>It may have threads already, for example those of your SDK. <code>erps_main()</code> exists on Linux only. Your daemon then has these options:</p>
@@ -434,7 +435,7 @@ memcpy(meta.src, pkt-&gt;data + <span class="n">6</span>, <span class="n">6</spa
 <span class="m">erps_rt_rx_pdu</span>(rt, pkt-&gt;port, &amp;meta, pkt-&gt;data + <span class="n">14</span>, pkt-&gt;len - <span class="n">14</span>);</pre>
 <p><strong>Do not call these from a signal handler:</strong> they take a short mutex. Call <code>erps_rt_quit()</code> from a normal thread.</p>
 <h2 id="5-test-it-with-one-cable">5. Test it with one cable<a class="anchor" href="#5-test-it-with-one-cable" aria-label="Link to: 5. Test it with one cable">#</a></h2>
-<p>Before you configure a ring, let the library test your functions. Connect two ports of the switch with one cable. A second switch is not needed.</p>
+<p>Before you configure a ring, let the library test your functions. Connect two ports of the switch with one cable. A second switch is not needed. Create two VLANs that nobody uses, with both ports in them, and <strong>take the ports out of all other VLANs</strong>: for those the cable would be a loop.</p>
 <figure class="fig">
 <svg class="drawing" viewBox="-348 -40 670 321" style="--w:670px" role="img" aria-label="The self-test. One switch, and one cable between its two ring ports. Continuity check messages and R-APS go through the cable in both directions. One of the two ports is always blocked for traffic, so the cable makes no loop.">
 <path class="d-s" d="M0 5L259.8 155L155.9 215L-103.9 65Z"/>
@@ -490,7 +491,7 @@ memcpy(meta.src, pkt-&gt;data + <span class="n">6</span>, <span class="n">6</spa
 <span class="k">const</span> <span class="t">erps_self_test_t</span> t = { <span class="s">"eth1"</span>, <span class="s">"eth2"</span>, <span class="n">100</span>, <span class="n">10</span>, <span class="m">ERPS_CC_10MS</span> };
 <span class="c">/* instead of erps_rt_start() */</span>
 <span class="k">int</span> failures = <span class="m">erps_rt_self_test</span>(rt, &amp;t, print, <span class="k">NULL</span>);</pre>
-<p>As a process: <code>my_erpsd --self-test eth1,eth2</code>. The test checks clock, link state, R-APS on both ports (also the blocked one), blocking and flushing with their times, and the continuity check in hardware and in software: reception, RDI, how fast a loss is noticed. One of the two ports is always blocked, so the cable does not make a loop.</p>
+<p>As a process: <code>my_erpsd --self-test eth1,eth2</code>. The test checks clock, link state, R-APS on both ports (also the blocked one), blocking and flushing with their times, and the continuity check in hardware and in software: reception, RDI, how fast a loss is noticed. One of the two ports is always blocked, so the cable does not make a loop in the protected VLAN. The test takes from less than a second to half a minute, depending on the interval of the CCM and on your functions.</p>
 <pre class="code"><span class="ok">ok</span>    clock        a wait of 20000 us takes 20057 us
 <span class="ok">ok</span>    link         port0 eth1: handle 1, up; port1 eth2: handle 2, up
 <span class="ok">ok</span>    r-aps        sent and received on both ports, also on the blocked one, after 0 ms
@@ -643,6 +644,6 @@ c.enabled = <span class="k">true</span>;
     <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
   </nav>
 </footer>
-<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?fb448a33" defer></script>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?c1084463" defer></script>
 </body>
 </html>

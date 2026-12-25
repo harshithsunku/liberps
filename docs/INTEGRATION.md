@@ -200,8 +200,11 @@ if (poll(&p, 1, -1) > 0)
     erps_rt_process(rt);
 ```
 
-On other systems set `wakeup` in the table. Call `erps_rt_process()` when it was called, and at the latest at
-`erps_rt_next_deadline()`.
+Leave out `erps_rt_start()`. The thread of the loop is now the ERPS thread: create the runtime, configure it and process it there.
+`erps_rt_exec()` works at once in this thread; from other threads it waits until the loop calls `erps_rt_process()`.
+
+On other systems set `wakeup` in the table. Call `erps_rt_process()` once after `erps_rt_create()`, then whenever `wakeup` was
+called, and at the latest at `erps_rt_next_deadline()`.
 
 **A process of its own.** `erps_main()` is a complete daemon: options, configuration file, control socket for `erpsctl`,
 signals, clean end, readiness for systemd. Your program is its platform table and one line:
@@ -261,7 +264,8 @@ erps_rt_rx_pdu(rt, pkt->port, &meta, pkt->data + 14, pkt->len - 14);
 ## 5. Test it with one cable
 
 Before you configure a ring, let the library test your functions. Connect two ports of the switch with one cable. A second
-switch is not needed.
+switch is not needed. Create two VLANs that nobody uses, with both ports in them, and **take the ports out of all other VLANs**:
+for those the cable would be a loop.
 
 ![The self-test](assets/draw/self-test.svg)
 
@@ -274,7 +278,8 @@ int failures = erps_rt_self_test(rt, &t, print, NULL);
 
 As a process: `my_erpsd --self-test eth1,eth2`. The test checks clock, link state, R-APS on both ports (also the blocked
 one), blocking and flushing with their times, and the continuity check in hardware and in software: reception, RDI, how
-fast a loss is noticed. One of the two ports is always blocked, so the cable does not make a loop.
+fast a loss is noticed. One of the two ports is always blocked, so the cable does not make a loop in the protected VLAN. The
+test takes from less than a second to half a minute, depending on the interval of the CCM and on your functions.
 
 ```
 ok    clock        a wait of 20000 us takes 20057 us

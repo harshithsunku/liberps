@@ -59,7 +59,7 @@ All commands: [COMMANDS.md](COMMANDS.md). Options of the daemon:
 | `-s`, `--socket PATH` | control socket (`/run/erpsd.sock`, mode 0660: use `erpsctl` as root, or give the group of the socket to your operators) |
 | `-l`, `--level LEVEL` | log level (`notice`). The log goes to stderr |
 | `-n`, `--keep-ports` | leave the ring ports as they are at the end |
-| `-t`, `--self-test PORT0,PORT1[,...]` | test this computer with one cable between two ports, then end |
+| `-t`, `--self-test PORT0,PORT1[,...]` | test this computer with one cable between two ports, then end. The ports must be in no VLAN that is in use: the cable would be a loop |
 
 **At the end** (SIGTERM, SIGINT) `erpsd` blocks the ring ports, so that nothing can loop while nobody watches. For a restart
 that traffic survives, use `-n` or `shutdown-action keep`: the ports stay as they are, and the new process takes over.

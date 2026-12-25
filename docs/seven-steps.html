@@ -152,6 +152,7 @@ ls build/amalgamation           <span class="c"> # LICENSE  erps_port.h  liberps
 <h2 id="2-write-your-functions">2. Write your functions<a class="anchor" href="#2-write-your-functions" aria-label="Link to: 2. Write your functions">#</a></h2>
 <p>Three functions are required. They run in the thread of the library, one at a time, and no lock is held meanwhile.</p>
 <pre class="code"><span class="c">/* my_erps.c */</span>
+<span class="p">#include</span> <span class="s">&lt;stdio.h&gt;</span>
 <span class="p">#include</span> <span class="s">"liberps.h"</span>
 <span class="p">#include</span> <span class="s">"sdk.h"</span>                                <span class="c">/* your SDK */</span>
 
@@ -176,6 +177,7 @@ ls build/amalgamation           <span class="c"> # LICENSE  erps_port.h  liberps
 <span class="k">static</span> <span class="k">int</span> my_flush_fdb(<span class="k">void</span> *ctx, <span class="k">const</span> <span class="t">erps_ring_t</span> *ring)
 {
     <span class="k">const</span> <span class="t">erps_port_cfg_t</span> *port = ring-&gt;config-&gt;cfg.port;
+    <span class="c">/* the VLANs are an erps_vlans_t: ask it with erps_vlans_has(), as above */</span>
     <span class="k">return</span> sdk_fdb_flush(port[<span class="n">0</span>].handle, port[<span class="n">1</span>].handle, &amp;ring-&gt;config-&gt;vlans);
 }</pre>
 <p>The second one keeps your network free of loops. This is what the library does with its answer:</p>
@@ -281,7 +283,8 @@ ls build/amalgamation           <span class="c"> # LICENSE  erps_port.h  liberps
 
 <span class="k">static</span> <span class="k">void</span> on_packet(<span class="t">uint32_t</span> port, <span class="k">const</span> <span class="t">uint8_t</span> *frame, <span class="t">size_t</span> len)
 {
-    <span class="m">erps_rt_rx</span>(rt, port, frame, len);           <span class="c">/* the whole frame, with its VLAN tag */</span>
+    <span class="c">/* the whole frame, with its VLAN tag if it has one, without the FCS */</span>
+    <span class="m">erps_rt_rx</span>(rt, port, frame, len);
 }
 
 <span class="k">static</span> <span class="k">void</span> on_link(<span class="t">uint32_t</span> port, <span class="k">bool</span> up)
@@ -313,12 +316,13 @@ ls build/amalgamation           <span class="c"> # LICENSE  erps_port.h  liberps
     .open = my_open,
     .close = my_close,
 };</pre>
+<p>The library copies the frame, so the buffer is yours again when <code>erps_rt_rx()</code> returns. Make both calls from a normal thread, not from an interrupt.</p>
 <p>Then tell your switch to send these frames to the CPU, in a queue of high priority, and not to forward them:</p>
 <div class="tw"><table>
-<thead><tr><th scope="col">Frame</th><th scope="col">Destination</th><th scope="col">EtherType</th></tr></thead>
+<thead><tr><th scope="col">Frame</th><th scope="col">Destination</th><th scope="col">EtherType</th><th scope="col">VLAN tag</th></tr></thead>
 <tbody>
-<tr><td>R-APS</td><td><code>01-19-A7-00-00-xx</code></td><td><code>0x8902</code></td></tr>
-<tr><td class="wrap">CCM, if the library checks the links</td><td><code>01-80-C2-00-00-3x</code></td><td><code>0x8902</code></td></tr>
+<tr><td>R-APS</td><td><code>01-19-A7-00-00-xx</code></td><td><code>0x8902</code></td><td>the R-APS VLAN, here 100</td></tr>
+<tr><td class="wrap">CCM, if the library checks the links</td><td><code>01-80-C2-00-00-3x</code></td><td><code>0x8902</code></td><td>none, unless you configure one</td></tr>
 </tbody></table></div>
 <div class="tw"><table>
 <thead><tr><th scope="col">If your SDK</th><th scope="col">Then</th></tr></thead>
@@ -326,6 +330,7 @@ ls build/amalgamation           <span class="c"> # LICENSE  erps_port.h  liberps
 <tr><td class="wrap">takes the VLAN tag out of the frame</td><td class="wrap">use <code>erps_rt_rx_pdu()</code> and give it the VLAN: <a href="integration.html#4-pass-events-in">pass events in</a></td></tr>
 <tr><td>cannot stop forwarding R-APS</td><td class="wrap">leave out the flag in the table: <a href="integration.html#who-forwards-r-aps">who forwards R-APS</a></td></tr>
 <tr><td>has no link callback</td><td class="wrap">ask it every few milliseconds, or let the continuity check watch the links</td></tr>
+<tr><td class="wrap">controls several switches, for example in a chassis</td><td class="wrap">create one runtime for each. <code>ctx</code> is the pointer that you give to <code>erps_rt_create()</code>: keep <code>rt</code> and the number of the switch there, instead of the global variable</td></tr>
 </tbody></table></div>
 <h2 id="4-start-it">4. Start it<a class="anchor" href="#4-start-it" aria-label="Link to: 4. Start it">#</a></h2>
 <figure class="fig">
@@ -427,7 +432,12 @@ ls build/amalgamation           <span class="c"> # LICENSE  erps_port.h  liberps
 <p>Everything else on this page stays the same. More: <a href="integration.html#3-choose-who-runs-it">choose who runs it</a>.</p>
 <p><strong>You should see:</strong> <code>my_erps_start()</code> returns 0, and nothing else happens. Without a ring, the library is quiet.</p>
 <h2 id="5-test-with-one-cable">5. Test with one cable<a class="anchor" href="#5-test-with-one-cable" aria-label="Link to: 5. Test with one cable">#</a></h2>
-<p>Before there is a ring, the library tests your functions. Connect two ports of <strong>one</strong> switch with one cable.</p>
+<p>Before there is a ring, the library tests your functions with two ports of <strong>one</strong> switch and one cable.</p>
+<ol>
+<li>Choose two VLANs that nobody uses, here 100 for R-APS and 10 as the protected one. Create them in the switch, with both ports in them.</li>
+<li><strong>Take both ports out of all other VLANs.</strong> For them the cable would be a loop.</li>
+<li>Connect the two ports with the cable.</li>
+</ol>
 <figure class="fig">
 <svg class="drawing" viewBox="-348 -40 670 321" style="--w:670px" role="img" aria-label="The self-test. One switch, and one cable between its two ring ports. Continuity check messages and R-APS go through the cable in both directions. One of the two ports is always blocked for traffic, so the cable makes no loop.">
 <path class="d-s" d="M0 5L259.8 155L155.9 215L-103.9 65Z"/>
@@ -507,6 +517,7 @@ ls build/amalgamation           <span class="c"> # LICENSE  erps_port.h  liberps
 <span class="ok">ok</span>    ccm software loss is noticed after 35 ms; 3.5 intervals are 35 ms
 <span class="ok">ok</span>    ccm software and works again after 10 ms
 <span class="ok">ok</span>    end          both ports are blocked, the ring is deleted</pre>
+<p>The times differ, and so does the duration: less than a second here, up to half a minute with slow CCM. Log messages about failures are normal during the test, since it causes some.</p>
 <div class="tw"><table>
 <thead><tr><th scope="col">If you see</th><th scope="col">Look at</th></tr></thead>
 <tbody>
@@ -524,7 +535,7 @@ ls build/amalgamation           <span class="c"> # LICENSE  erps_port.h  liberps
     <span class="c">/* prints the answer, or "% reason" */</span>
     <span class="k">return</span> <span class="m">erps_rt_exec</span>(rt, line, print, <span class="k">NULL</span>) == <span class="m">ERPS_OK</span>;
 }</pre>
-<p>Now three switches. Connect port <code>eth2</code> of each one with <code>eth1</code> of the next. Leave out the last cable until all three are configured.</p>
+<p>Now three switches. In each of them, create VLANs 10 to 20 for your traffic and VLAN 100 for R-APS, with both ring ports in all of them. No other port may be in VLAN 100. Then connect port <code>eth2</code> of each switch with <code>eth1</code> of the next, but <strong>leave out the last cable</strong>, from switch 3 to switch 1, until all three are configured.</p>
 <figure class="fig">
 <svg class="drawing" viewBox="-307 -156 667 327" style="--w:667px" role="img" aria-label="Three switches in a ring. Port eth2 of each switch is connected with port eth1 of the next one. The link between switch 3 and switch 1 is the ring protection link, blocked at both ends. Switch 1 is its owner, switch 3 its neighbour.">
 <ellipse class="d-g" cx="0" cy="0" rx="259.6" ry="149.9"/>
@@ -603,16 +614,16 @@ ls build/amalgamation           <span class="c"> # LICENSE  erps_port.h  liberps
 <span class="k">erps</span> ring R1 protected-vlans 10-20
 <span class="k">erps</span> ring R1 role neighbour rpl-port 1
 <span class="k">erps</span> ring R1 enable</pre>
-<p>A freshly started ring waits 5 minutes before it goes to <code>Idle</code>. To skip that, enter <code>erps ring R1 clear</code> at the owner.</p>
+<p>As long as the last cable is missing, <code>show erps</code> says <code>Protection</code> everywhere. Plug it in now. The ring goes to <code>Pending</code>, and after 5 minutes to <code>Idle</code>. To skip that wait, enter <code>erps ring R1 clear</code> at the owner. All switches are in <code>Idle</code> at most 5 seconds later.</p>
 <p><strong>You should see</strong>, with <code>show erps</code> at switch 1:</p>
 <pre class="code">Ring         ID   VID   Role          State          Port0              Port1              Top request
 R1           1    100   rpl-owner     Idle           eth1:B             eth2:F             R-APS(NR) 02:00:00:00:00:03 bpr1 @p1</pre>
-<p><code>B</code> is blocked, <code>F</code> forwards, and the last column says what the ring has heard last. Switch 3 shows <code>eth2:B</code>, and switch 2 has no blocked port. Now a host at one switch reaches the hosts at the others.</p>
+<p><code>B</code> is blocked and <code>F</code> forwards. Switch 3 shows <code>eth2:B</code>, and switch 2 has no blocked port. The last column is what the ring has acted on last: a message, a timer or a command, so it can be another one than here. Now a host at one switch reaches the hosts at the others.</p>
 <div class="tw"><table>
 <thead><tr><th scope="col">If you see</th><th scope="col">Look at</th></tr></thead>
 <tbody>
 <tr><td><code>Not running</code> with a reason</td><td class="wrap">the reason: a port name, a VLAN, a missing node ID</td></tr>
-<tr><td class="wrap">two switches in <code>Idle</code>, one still in <code>Pending</code></td><td class="wrap"><code>show erps runtime</code>: R-APS that belong to no ring. The ring ID or the R-APS VLAN differs</td></tr>
+<tr><td class="wrap">two switches in <code>Idle</code>, one still in <code>Pending</code> after 5 seconds</td><td class="wrap"><code>show erps runtime</code> at that one: R-APS that belong to no ring. If the number keeps growing, its ring ID or R-APS VLAN differs. A few from the time before its configuration are normal</td></tr>
 <tr><td><code>?</code> behind a port state</td><td class="wrap">your <code>set_port_state()</code> returns an error</td></tr>
 <tr><td>frames run in circles</td><td class="wrap">pull a cable, then: is every VLAN that the ring ports carry in <code>protected-vlans</code>, on all switches?</td></tr>
 </tbody></table></div>
@@ -723,6 +734,6 @@ R1           1    100   rpl-owner     Idle           eth1:B             eth2:F  
     <a href="https://github.com/harshithsunku/liberps/issues">Issues</a>
   </nav>
 </footer>
-<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?fb448a33" defer></script>
+<script src="assets/docs.js?af6d5c8e" data-index="assets/search.js?c1084463" defer></script>
 </body>
 </html>

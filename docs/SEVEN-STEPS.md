@@ -55,6 +55,7 @@ Three functions are required. They run in the thread of the library, one at a ti
 
 ```c
 /* my_erps.c */
+#include <stdio.h>
 #include "liberps.h"
 #include "sdk.h"                                /* your SDK */
 
@@ -79,6 +80,7 @@ static int my_set_port_state(void *ctx, const erps_ring_t *ring, uint32_t port,
 static int my_flush_fdb(void *ctx, const erps_ring_t *ring)
 {
     const erps_port_cfg_t *port = ring->config->cfg.port;
+    /* the VLANs are an erps_vlans_t: ask it with erps_vlans_has(), as above */
     return sdk_fdb_flush(port[0].handle, port[1].handle, &ring->config->vlans);
 }
 ```
@@ -126,7 +128,8 @@ static erps_rt_t *rt;
 
 static void on_packet(uint32_t port, const uint8_t *frame, size_t len)
 {
-    erps_rt_rx(rt, port, frame, len);           /* the whole frame, with its VLAN tag */
+    /* the whole frame, with its VLAN tag if it has one, without the FCS */
+    erps_rt_rx(rt, port, frame, len);
 }
 
 static void on_link(uint32_t port, bool up)
@@ -160,18 +163,22 @@ static const erps_platform_t my_switch = {
 };
 ```
 
+The library copies the frame, so the buffer is yours again when `erps_rt_rx()` returns. Make both calls from a normal thread, not
+from an interrupt.
+
 Then tell your switch to send these frames to the CPU, in a queue of high priority, and not to forward them:
 
-| Frame | Destination | EtherType |
-|---|---|---|
-| R-APS | `01-19-A7-00-00-xx` | `0x8902` |
-| CCM, if the library checks the links | `01-80-C2-00-00-3x` | `0x8902` |
+| Frame | Destination | EtherType | VLAN tag |
+|---|---|---|---|
+| R-APS | `01-19-A7-00-00-xx` | `0x8902` | the R-APS VLAN, here 100 |
+| CCM, if the library checks the links | `01-80-C2-00-00-3x` | `0x8902` | none, unless you configure one |
 
 | If your SDK | Then |
 |---|---|
 | takes the VLAN tag out of the frame | use `erps_rt_rx_pdu()` and give it the VLAN: [pass events in](INTEGRATION.md#4-pass-events-in) |
 | cannot stop forwarding R-APS | leave out the flag in the table: [who forwards R-APS](INTEGRATION.md#who-forwards-r-aps) |
 | has no link callback | ask it every few milliseconds, or let the continuity check watch the links |
+| controls several switches, for example in a chassis | create one runtime for each. `ctx` is the pointer that you give to `erps_rt_create()`: keep `rt` and the number of the switch there, instead of the global variable |
 
 ## 4. Start it
 
@@ -209,7 +216,12 @@ Everything else on this page stays the same. More: [choose who runs it](INTEGRAT
 
 ## 5. Test with one cable
 
-Before there is a ring, the library tests your functions. Connect two ports of **one** switch with one cable.
+Before there is a ring, the library tests your functions with two ports of **one** switch and one cable.
+
+1. Choose two VLANs that nobody uses, here 100 for R-APS and 10 as the protected one. Create them in the switch, with both ports
+   in them.
+2. **Take both ports out of all other VLANs.** For them the cable would be a loop.
+3. Connect the two ports with the cable.
 
 ![The self-test](assets/draw/self-test.svg)
 
@@ -248,6 +260,9 @@ ok    ccm software and works again after 10 ms
 ok    end          both ports are blocked, the ring is deleted
 ```
 
+The times differ, and so does the duration: less than a second here, up to half a minute with slow CCM. Log messages about failures
+are normal during the test, since it causes some.
+
 | If you see | Look at |
 |---|---|
 | `link ... down` | the cable, `my_port_link()`, and whether `my_port_lookup()` returns the right number |
@@ -269,8 +284,9 @@ bool my_cli_line(const char *line)
 }
 ```
 
-Now three switches. Connect port `eth2` of each one with `eth1` of the next. Leave out the last cable until all three are
-configured.
+Now three switches. In each of them, create VLANs 10 to 20 for your traffic and VLAN 100 for R-APS, with both ring ports in all of
+them. No other port may be in VLAN 100. Then connect port `eth2` of each switch with `eth1` of the next, but **leave out the last
+cable**, from switch 3 to switch 1, until all three are configured.
 
 ![Three switches in a ring](assets/draw/three.svg)
 
@@ -300,7 +316,9 @@ erps ring R1 role neighbour rpl-port 1
 erps ring R1 enable
 ```
 
-A freshly started ring waits 5 minutes before it goes to `Idle`. To skip that, enter `erps ring R1 clear` at the owner.
+As long as the last cable is missing, `show erps` says `Protection` everywhere. Plug it in now. The ring goes to `Pending`, and
+after 5 minutes to `Idle`. To skip that wait, enter `erps ring R1 clear` at the owner. All switches are in `Idle` at most 5 seconds
+later.
 
 **You should see**, with `show erps` at switch 1:
 
@@ -309,13 +327,14 @@ Ring         ID   VID   Role          State          Port0              Port1   
 R1           1    100   rpl-owner     Idle           eth1:B             eth2:F             R-APS(NR) 02:00:00:00:00:03 bpr1 @p1
 ```
 
-`B` is blocked, `F` forwards, and the last column says what the ring has heard last. Switch 3 shows `eth2:B`, and switch 2 has no blocked port. Now a host at one switch reaches the hosts at
-the others.
+`B` is blocked and `F` forwards. Switch 3 shows `eth2:B`, and switch 2 has no blocked port. The last column is what the ring has
+acted on last: a message, a timer or a command, so it can be another one than here. Now a host at one switch reaches the hosts at the
+others.
 
 | If you see | Look at |
 |---|---|
 | `Not running` with a reason | the reason: a port name, a VLAN, a missing node ID |
-| two switches in `Idle`, one still in `Pending` | `show erps runtime`: R-APS that belong to no ring. The ring ID or the R-APS VLAN differs |
+| two switches in `Idle`, one still in `Pending` after 5 seconds | `show erps runtime` at that one: R-APS that belong to no ring. If the number keeps growing, its ring ID or R-APS VLAN differs. A few from the time before its configuration are normal |
 | `?` behind a port state | your `set_port_state()` returns an error |
 | frames run in circles | pull a cable, then: is every VLAN that the ring ports carry in `protected-vlans`, on all switches? |
 

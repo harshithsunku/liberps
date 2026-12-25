@@ -466,11 +466,13 @@ typedef struct {
  * blocking and flushing with the times they take (a call of set_port_state() that fails is repeated and only
  * noted, as long as it works within 15 ms), and the continuity check in hardware, if there is one, and
  * in software: reception, RDI, loss of the CCM and how long it takes to notice. Whether frames of the
- * protected VLAN are really stopped cannot be seen from here.
+ * protected VLAN are really stopped cannot be seen from here. The two ports must not be in any other VLAN:
+ * for that the cable would be a loop.
  *
  * Call it after erps_rt_create(), in the thread that would run the runtime, instead of running it. It takes
- * 2 to 30 seconds, and ends early after erps_rt_quit(). @p out gets one line per result. Returns the number
- * of failures; negative: wrong arguments, or the runtime is running.
+ * from less than a second to 30 seconds, depending on the CCM interval, and ends early after erps_rt_quit().
+ * @p out gets one line per result. Returns the number of failures; negative: wrong arguments, or the runtime
+ * is running.
  */
 ERPS_API int erps_rt_self_test(erps_rt_t *rt, const erps_self_test_t *o, erps_rt_out_fn out, void *out_ctx);
 
