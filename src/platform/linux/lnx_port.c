@@ -44,15 +44,8 @@ int lnx_port_ref(lnx_t *l, int ifindex, int bridge)
 {
     lnx_port_t *p = lnx_port_find(l, ifindex);
     if (p) {
-        if (p->bridge != bridge) {
-            p->bridge = bridge;
-            p->out = true;
-            /* The other rings on it do not know that it has moved, and may have been checked a moment too
-             * early. The event that is still to come will look like old news. */
-            for (lnx_ring_t *r = l->rings; r; r = r->next)
-                r->checked = l->checks - 1u;
-            l->check = true;
-        }
+        if (p->bridge != bridge) /* it can serve rings in one bridge only */
+            return -EXDEV;
         p->refs++;
         return 0;
     }

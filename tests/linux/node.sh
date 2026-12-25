@@ -295,7 +295,7 @@ check "a ring that cannot run says why" eventually summary_says "R1 cannot run: 
 config_says() { grep -q "$1" <<<"$(ctl show running-config)"; }
 check "it is still enabled" config_says "^erps ring R1 enable"
 sleep 1.2
-check "the reason is in the log once" test "$(grep -c "R1: cannot start again now" "$tmp/log")" = 1
+check "the reason is in the log once" test "$(grep -c "R1: waits to start again" "$tmp/log")" = 1
 ip link set br0 type bridge vlan_filtering 1
 check "it runs as soon as it can" eventually log_has 'R1: the ring runs again'
 check "both rings do" eventually log_has 'R2: the ring runs again'

@@ -171,6 +171,23 @@ TEST(lnx_vlans_are_taken_back_after_an_error)
         }
 }
 
+/* Somebody has put VLAN 30 on the blocked port before. Taking the change back must not open it there while
+ * the other port still has it. */
+TEST(lnx_vlans_are_taken_back_without_a_loop)
+{
+    for (unsigned blocked = 0; blocked < 2; blocked++)
+        for (int more = 0; more < 100; more += 99)
+            for (int fail_at = 3; fail_at <= 6; fail_at++) {
+                begin(ERPS_SHUTDOWN_BLOCK, blocked == 0 ? BLOCKED : 0, blocked == 1 ? BLOCKED : 0);
+                kernel.vlans[1 - blocked].bits[30 / 8] &= (uint8_t)~(1u
+                                                                     << 30 % 8); /* only on the blocked one */
+                kernel.fail_at = fail_at;
+                kernel.fail_more = more;
+                if (change() < 0)
+                    CHECK(!kernel.both_open);
+            }
+}
+
 TEST(lnx_vlans_that_cannot_be_taken_back_are_an_error_in_the_log)
 {
     begin(ERPS_SHUTDOWN_BLOCK, 0, 0);

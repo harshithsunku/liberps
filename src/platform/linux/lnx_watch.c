@@ -7,7 +7,8 @@
  *   comes back              the kernel has given it new VLANs. Program those that the rings want, and only
  *                           then report the link
  *   deleted, created again  another interface with the same name: the rings start again and use it. So they
- *                           do if both ports have moved to another bridge
+ *                           do if both ports have moved to another bridge. As long as another ring still has
+ *                           one of the ports in the old bridge, they wait
  *   VLANs on a blocked port somebody has added them: remove them again, there may be a loop
  */
 #include "lnx_priv.h"
@@ -133,7 +134,7 @@ static void restart(lnx_t *l, const char *ring)
     if (rc == ERPS_OK)
         rc = erps_rt_ring_apply(l->rt, &l->config, ERPS_APPLY_RESTART_ALWAYS, why, sizeof why);
     if (rc != ERPS_OK)
-        lnx_log(l, ERPS_LOG_WARN, "%s: cannot start again now: %s", name, why[0] ? why : erps_strerror(rc));
+        lnx_log(l, ERPS_LOG_WARN, "%s: waits to start again: %s", name, why[0] ? why : erps_strerror(rc));
 }
 
 static void check_rings(lnx_t *l)
@@ -141,7 +142,7 @@ static void check_rings(lnx_t *l)
     l->checks++;
     for (lnx_ring_t *r = l->rings; r;) {
         bool seen = r->checked == l->checks;
-        r->checked = l->checks; /* a ring that starts gets it too: one try each, unless a port has moved */
+        r->checked = l->checks; /* a ring that starts gets it too: one try each */
         if (!seen && moved(l, r)) {
             restart(l, r->ring->config->cfg.name);
             r = l->rings; /* the list has changed */

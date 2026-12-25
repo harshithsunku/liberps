@@ -98,6 +98,9 @@ static int set_port_state(void *ctx, const erps_ring_t *ring, uint32_t port, uns
 {
     lnx_t *l = ctx;
     bool blocked = block & ERPS_BLOCK_TRAFFIC;
+    const lnx_port_t *p = lnx_port_find(l, (int)port);
+    if (!blocked && p && p->out) /* not in another bridge. lnx_watch_port() does it when the port is back */
+        return 0;
     int rc = lnx_nl_vlan(l, (int)port, &ring->config->vlans, !blocked);
     if (rc < 0 && blocked) {
         /* An interface that is gone or no longer in a bridge forwards nothing: it is blocked.
@@ -147,6 +150,14 @@ static int cc_create(void *ctx, const erps_cc_session_t *s)
     return rc;
 }
 
+static const char *ring_on(const lnx_t *l, uint32_t port)
+{
+    for (const lnx_ring_t *r = l->rings; r; r = r->next)
+        if (r->ring->config->cfg.port[0].handle == port || r->ring->config->cfg.port[1].handle == port)
+            return r->ring->config->cfg.name;
+    return "?";
+}
+
 static int ring_up(void *ctx, erps_ring_t *ring, char *err, size_t errlen)
 {
     lnx_t *l = ctx;
@@ -180,7 +191,10 @@ static int ring_up(void *ctx, erps_ring_t *ring, char *err, size_t errlen)
     for (; open < 2 && ok; open += ok) {
         rc = lnx_port_ref(l, (int)port[open].handle, master[0]);
         ok = rc == 0;
-        if (!ok)
+        if (rc == -EXDEV)
+            snprintf(err, errlen, "%s is still used by ring %s in another bridge", port[open].name,
+                     ring_on(l, port[open].handle));
+        else if (!ok)
             snprintf(err, errlen, "packet socket on %s: %s", port[open].name, strerror(-rc));
     }
     for (int p = 0; p < 2 && ok && ring->config->cc.mode == ERPS_CC_SOFTWARE; p++)

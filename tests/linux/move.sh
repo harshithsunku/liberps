@@ -3,6 +3,7 @@
 # Two rings share their ports, and the ports move to a new bridge again and again. The second port may join it
 # between the check of the one ring and that of the other. Then the ring that was checked too early must be
 # checked again, or it still watches the old bridge.
+# Then a third ring shares one of the ports and stays in the old bridge: a port cannot serve rings in two bridges.
 # No root: runs in a user + network namespace.
 set -euo pipefail
 
@@ -72,6 +73,40 @@ for round in {0..39}; do
     for r in R1 R2; do within 10 started "$r" || fail "round $round: $r has not noticed the move"; done
 done
 echo "PASS: both rings notice each move to another bridge"
+
+# ring1 also belongs to R3, together with ring2.
+ip link add ring2 type veth peer name peer2
+ip link set ring2 master br0
+ip link set ring2 up
+ip link set peer2 up
+ctl erps ring R3 ring-id 3 raps-vid 300 port0 ring2 port1 ring1 protected-vlans 30 node-id 02:00:00:00:00:01 \
+    >/dev/null
+ctl erps ring R3 enable >/dev/null
+has_vlan() { grep -Eqw "$2" <<<"$(bridge vlan show dev "$1")"; }
+shows() { grep -Eq "$2" <<<"$(ctl show erps ring "$1")"; }
+within 5 has_vlan ring1 30 || fail "R3 does not open ring1"
+
+: >"$tmp/log"
+printf '%s\n' "link add br1 type bridge vlan_filtering 1 vlan_default_pvid 0" "link set br1 up" \
+    "link set ring0 master br1" "link set ring1 master br1" >"$tmp/batch"
+ip -batch "$tmp/batch" >/dev/null
+for r in R1 R2; do
+    within 5 shows "$r" "ring1 is still used by ring R3 in another bridge" || fail "$r does not say why it waits"
+done
+grep -q "R3: port 1: signal fail$" "$tmp/log" || fail "R3 does not notice the loss of ring1"
+! grep -q "R3: port 1: signal fail cleared" "$tmp/log" || fail "R3 takes ring1 for good in another bridge"
+sleep 1.2 # another try of R1 and R2
+for p in ring0 ring1; do ! has_vlan "$p" "10|20|30" || fail "$p has VLANs of a ring in the wrong bridge"; done
+! started "R[12]" || fail "R1 or R2 has started"
+echo "PASS: rings wait as long as another ring has the port in another bridge"
+
+: >"$tmp/log"
+ip link set ring2 master br1
+for r in R1 R2 R3; do within 5 started "$r" || fail "$r does not start"; done
+within 5 has_vlan ring1 30 || fail "R3 does not open ring1 in the new bridge"
+on_a_port() { has_vlan ring0 "$1" || has_vlan ring1 "$1"; }
+for v in 10 20; do within 5 on_a_port "$v" || fail "no port is open for VLAN $v in the new bridge"; done
+echo "PASS: and start together when it has moved too"
 
 kill -TERM "$pid"
 wait "$pid" && rc=0 || rc=$?

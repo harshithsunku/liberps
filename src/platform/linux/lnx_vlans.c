@@ -16,22 +16,29 @@ static int set_vlans(lnx_t *l, int ifindex, const erps_vlans_t *vlans, bool add)
     return rc < 0 && lnx_nl_port_vlans(l, ifindex, &now) == -ENODEV ? 0 : rc;
 }
 
-static void take_back(lnx_t *l, const erps_port_cfg_t *port, const erps_vlans_t *before,
+/* First all that was closed before is closed again, on both ports, and only then the rest is opened.
+ * Otherwise a VLAN could be on both ports for a moment. */
+static void take_back(lnx_t *l, const erps_port_cfg_t port[2], const lnx_link_info_t before[2],
                       const erps_vlans_t *added, const erps_vlans_t *removed)
 {
-    erps_vlans_t yes, no;
-    for (unsigned b = 0; b < sizeof before->bits; b++) {
-        unsigned changed = (unsigned)added->bits[b] | removed->bits[b];
-        yes.bits[b] = (uint8_t)(changed & before->bits[b]);
-        no.bits[b] = (uint8_t)(changed & ~(unsigned)before->bits[b]);
+    bool closed = true;
+    for (int open = 0; open < 2; open++) {
+        for (int p = 0; p < 2; p++) {
+            erps_vlans_t v;
+            for (unsigned b = 0; b < sizeof v.bits; b++) {
+                unsigned was = before[p].vlans.bits[b];
+                v.bits[b] = (uint8_t)((added->bits[b] | removed->bits[b]) & (open ? was : ~was));
+            }
+            int rc = open && !closed ? -ECANCELED : set_vlans(l, (int)port[p].handle, &v, open);
+            if (rc < 0 && open)
+                lnx_log(l, ERPS_LOG_ERR, "%s has lost VLANs: %s", port[p].name, strerror(-rc));
+            else if (rc < 0)
+                lnx_log(l, ERPS_LOG_ERR,
+                        "there may be a loop: %s still has VLANs that the ring does not protect: %s",
+                        port[p].name, strerror(-rc));
+            closed = closed && (open || rc == 0);
+        }
     }
-    int closed = set_vlans(l, (int)port->handle, &no, false);
-    int opened = set_vlans(l, (int)port->handle, &yes, true);
-    if (closed < 0)
-        lnx_log(l, ERPS_LOG_ERR, "there may be a loop: %s still has VLANs that the ring does not protect: %s",
-                port->name, strerror(-closed));
-    else if (opened < 0)
-        lnx_log(l, ERPS_LOG_ERR, "%s has lost VLANs: %s", port->name, strerror(-opened));
 }
 
 int lnx_change_vlans(lnx_t *l, const erps_ring_t *ring, const erps_vlans_t *added, const erps_vlans_t *removed)
@@ -55,7 +62,7 @@ int lnx_change_vlans(lnx_t *l, const erps_ring_t *ring, const erps_vlans_t *adde
                 rc = set_vlans(l, (int)port[p].handle, removed, open);
         }
     }
-    for (int p = 0; p < 2 && rc < 0; p++)
-        take_back(l, &port[p], &before[p].vlans, added, removed);
+    if (rc < 0)
+        take_back(l, port, before, added, removed);
     return rc;
 }
