@@ -33,11 +33,11 @@ Test files:
 | 10.1.6 | validity check: request/state values, ring ID; Event+0000+0x00 = flush indication (10 ms) | pdu.c `erps_pdu_decode`, erps.c `rx_common` | PDU, CORE `rx_validity_drops`, AUDIT11 |
 | 10.1.7 | local defect logic | erps.c `declare_sf/clear_sf` | CORE |
 | 10.1.8 | hold-off 0–10 s (default 0), report if still present | erps.c `start_holdoff_or_declare`, `fire_one_timer` | CORE `timer_holdoff`, MISC hold-off |
-| 10.1.9 | local priority logic: Clear validity; command forgotten when overridden | priority.c `erps__prio_command`, fsm.c `set_state` latch clearing | CORE `cmd_*`, SW 8/11/12 |
+| 10.1.9 | local priority logic: Clear validity; command forgotten when overridden | priority.c `erpsi_prio_command`, fsm.c `set_state` latch clearing | CORE `cmd_*`, SW 8/11/12 |
 | 10.1.10 | flush logic: (node ID, BPR) pairs, NR deletes, DNF / own ID, clear on block | flush.c | CORE `flush_logic_*`, APP3 1/5 |
 | 10.1.11 | interconnection flush logic | **out of scope** | — |
 | 10.1.12 | topology change propagation | **out of scope** | — |
-| 10.1.13 | compatible version 1/2: FS/MS filtered, revertive forced | priority.c, `erps__revertive()` | CORE `cmd_fs_rules_and_compat_v1`, SW 13 |
+| 10.1.13 | compatible version 1/2: FS/MS filtered, revertive forced | priority.c, `erpsi_revertive()` | CORE `cmd_fs_rules_and_compat_v1`, SW 13 |
 | 10.1.14 | R-APS block logic | single ring: traffic and R-APS channels always blocked together; sub-ring branch out of scope | FSM |
 | 10.2.1 | link SF behaviour (detecting and accepting nodes) | rows 5/7/19/… | APP3 1, MISC |
 | 10.2.2 | recovery; revertive (WTR) / non-revertive (Clear at owner) | rows 20/29/66/58/70/71 | APP3 2/3/4 |

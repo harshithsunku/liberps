@@ -11,12 +11,12 @@
 
 /* ---- output ------------------------------------------------------------------------------------- */
 
-bool cli_is(const char *word, const char *what)
+bool erpsi_cli_is(const char *word, const char *what)
 {
     return word && strcmp(word, what) == 0;
 }
 
-char *cli_reserve(struct cli *c, size_t len)
+char *erpsi_cli_reserve(struct cli *c, size_t len)
 {
     struct cli_text *t = c->out;
     if (t->failed != ERPS_OK)
@@ -45,7 +45,7 @@ char *cli_reserve(struct cli *c, size_t len)
     return t->buf + t->len;
 }
 
-void cli_text_free(struct cli_text *t)
+void erpsi_cli_text_free(struct cli_text *t)
 {
     ERPS_PORT_FREE(t->buf);
     ERPS_PORT_MEMSET(t, 0, sizeof *t);
@@ -55,11 +55,11 @@ ERPS_PORT_PRINTF(2, 0) static void out_va(struct cli *c, const char *fmt, va_lis
 {
     va_list again;
     va_copy(again, ap);
-    char *p = cli_reserve(c, 160u); /* enough for nearly every line */
+    char *p = erpsi_cli_reserve(c, 160u); /* enough for nearly every line */
     int n = p ? ERPS_PORT_VSNPRINTF(p, 161u, fmt, ap) : -1;
     if (n > 160) {
         *p = '\0'; /* nothing yet, should there be no memory for all of it */
-        p = cli_reserve(c, (size_t)n);
+        p = erpsi_cli_reserve(c, (size_t)n);
         if (p)
             (void)ERPS_PORT_VSNPRINTF(p, (size_t)n + 1u, fmt, again);
     }
@@ -68,7 +68,7 @@ ERPS_PORT_PRINTF(2, 0) static void out_va(struct cli *c, const char *fmt, va_lis
         c->out->len += (size_t)n;
 }
 
-void cli_out(struct cli *c, const char *fmt, ...)
+void erpsi_cli_out(struct cli *c, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
@@ -76,14 +76,14 @@ void cli_out(struct cli *c, const char *fmt, ...)
     va_end(ap);
 }
 
-erps_err_t cli_fail(struct cli *c, erps_err_t rc, const char *fmt, ...)
+erps_err_t erpsi_cli_fail(struct cli *c, erps_err_t rc, const char *fmt, ...)
 {
     va_list ap;
-    cli_out(c, "%% ");
+    erpsi_cli_out(c, "%% ");
     va_start(ap, fmt);
     out_va(c, fmt, ap);
     va_end(ap);
-    cli_out(c, "\n");
+    erpsi_cli_out(c, "\n");
     return rc;
 }
 
@@ -154,10 +154,10 @@ const erps_rt_cmd_t *erps_rt_commands(size_t *count)
     return commands;
 }
 
-void cli_help(struct cli *c)
+void erpsi_cli_help(struct cli *c)
 {
     for (size_t i = 0; i < sizeof commands / sizeof commands[0]; i++)
-        cli_out(c, "  %-80s %s\n", commands[i].syntax, commands[i].help);
+        erpsi_cli_out(c, "  %-80s %s\n", commands[i].syntax, commands[i].help);
 }
 
 /* ---- dispatch ---------------------------------------------------------------------------------------- */
@@ -191,27 +191,27 @@ static erps_err_t dispatch(struct cli *c, char **t, int n)
     for (int i = 0; i < n; i++)
         for (const char *p = t[i]; *p; p++)
             if (*p < '!' || *p > '~')
-                return cli_fail(c, ERPS_E_INVAL, "invalid character in word %d", i + 1);
+                return erpsi_cli_fail(c, ERPS_E_INVAL, "invalid character in word %d", i + 1);
 
-    bool erps1 = n >= 2 && cli_is(t[1], "erps");
-    bool erps2 = n >= 3 && cli_is(t[2], "erps");
-    if (n == 1 && (cli_is(t[0], "help") || cli_is(t[0], "?"))) {
-        cli_help(c);
+    bool erps1 = n >= 2 && erpsi_cli_is(t[1], "erps");
+    bool erps2 = n >= 3 && erpsi_cli_is(t[2], "erps");
+    if (n == 1 && (erpsi_cli_is(t[0], "help") || erpsi_cli_is(t[0], "?"))) {
+        erpsi_cli_help(c);
         return ERPS_OK;
     }
-    if (cli_is(t[0], "show"))
-        return cli_cmd_show(c, t, n);
-    if (cli_is(t[0], "erps") && n >= 2 && cli_is(t[1], "ring"))
-        return cli_cmd_ring(c, t, n);
-    if (cli_is(t[0], "clear") && erps1)
-        return cli_cmd_clear(c, t, n);
-    if (cli_is(t[0], "debug") && erps1)
-        return cli_cmd_debug(c, t, n, true);
-    if (cli_is(t[0], "no") && erps2 && cli_is(t[1], "debug"))
-        return cli_cmd_debug(c, t + 1, n - 1, false);
-    if (cli_is(t[0], "no") && erps1)
-        return cli_cmd_no_ring(c, t, n);
-    return cli_fail(c, ERPS_E_INVAL, "unknown command '%s' (try 'help')", t[0]);
+    if (erpsi_cli_is(t[0], "show"))
+        return erpsi_cli_cmd_show(c, t, n);
+    if (erpsi_cli_is(t[0], "erps") && n >= 2 && erpsi_cli_is(t[1], "ring"))
+        return erpsi_cli_cmd_ring(c, t, n);
+    if (erpsi_cli_is(t[0], "clear") && erps1)
+        return erpsi_cli_cmd_clear(c, t, n);
+    if (erpsi_cli_is(t[0], "debug") && erps1)
+        return erpsi_cli_cmd_debug(c, t, n, true);
+    if (erpsi_cli_is(t[0], "no") && erps2 && erpsi_cli_is(t[1], "debug"))
+        return erpsi_cli_cmd_debug(c, t + 1, n - 1, false);
+    if (erpsi_cli_is(t[0], "no") && erps1)
+        return erpsi_cli_cmd_no_ring(c, t, n);
+    return erpsi_cli_fail(c, ERPS_E_INVAL, "unknown command '%s' (try 'help')", t[0]);
 }
 
 /* @line is split in place. */
@@ -221,13 +221,13 @@ static erps_err_t exec_words(erps_rt_t *rt, char *line, struct cli_text *out)
     char *word[MAX_WORDS];
     int n = split(line, word, MAX_WORDS);
     if (n < 0)
-        return cli_fail(&c, ERPS_E_INVAL, "too many words");
+        return erpsi_cli_fail(&c, ERPS_E_INVAL, "too many words");
     if (n == 0 || word[0][0] == '#' || word[0][0] == '!')
         return ERPS_OK;
     erps_err_t rc = dispatch(&c, word, n);
     if (rc != ERPS_OK)
-        rt_log(rt, ERPS_LOG_INFO, ERPS_CAT_CLI, NULL, "command '%s %s ...' failed: %s", word[0],
-               n > 1 ? word[1] : "", erps_strerror(rc));
+        erpsi_rt_log(rt, ERPS_LOG_INFO, ERPS_CAT_CLI, NULL, "command '%s %s ...' failed: %s", word[0],
+                     n > 1 ? word[1] : "", erps_strerror(rc));
     return rc != ERPS_OK ? rc : out->failed;
 }
 
@@ -251,15 +251,15 @@ static erps_err_t exec(erps_rt_t *rt, const char *line, size_t len, erps_rt_out_
     struct cli c = { rt, &text };
     struct exec_call x = { NULL, &text, ERPS_OK };
     if (len >= MAX_LINE) {
-        x.rc = cli_fail(&c, ERPS_E_INVAL, "line too long");
+        x.rc = erpsi_cli_fail(&c, ERPS_E_INVAL, "line too long");
     } else if (!(x.line = (char *)ERPS_PORT_MALLOC(len + 1u))) {
         x.rc = ERPS_E_NOMEM;
     } else {
         ERPS_PORT_MEMCPY(x.line, line, len);
         x.line[len] = '\0';
-        erps_err_t rc = rt_call(rt, do_exec, &x);
+        erps_err_t rc = erpsi_rt_call(rt, do_exec, &x);
         if (rc != ERPS_OK)
-            x.rc = cli_fail(&c, rc, "%s", rt_strerror(rc));
+            x.rc = erpsi_cli_fail(&c, rc, "%s", erpsi_rt_strerror(rc));
         ERPS_PORT_FREE(x.line);
     }
     if (out) {
@@ -270,7 +270,7 @@ static erps_err_t exec(erps_rt_t *rt, const char *line, size_t len, erps_rt_out_
         else if (text.failed != ERPS_OK)
             out(out_ctx, "\n% output truncated\n");
     }
-    cli_text_free(&text);
+    erpsi_cli_text_free(&text);
     return x.rc;
 }
 

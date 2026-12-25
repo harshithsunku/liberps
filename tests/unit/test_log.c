@@ -208,7 +208,7 @@ TEST(internal_error_restarts_the_ring)
     erps_status_t st;
     erps_counters_t ct;
     CHECK_EQ(erps_start(e, ERPS_SEC(1)), ERPS_OK);
-    erps__test_set_state(e, (erps_state_t)99);
+    erpsi_test_set_state(e, (erps_state_t)99);
     CHECK_EQ(erps_poll(e, ERPS_SEC(2)), ERPS_OK);
     CHECK(strstr(s.errors, "internal error") != NULL);
     CHECK_EQ(erps_get_counters(e, &ct), ERPS_OK);
@@ -235,7 +235,7 @@ TEST(internal_error_keeps_active_requests)
     erps_t *e = ring_with(&rec_ops, &s, ERPS_LOG_ERR, 0);
     CHECK_EQ(erps_start(e, ERPS_SEC(1)), ERPS_OK);
     CHECK_EQ(erps_set_signal_fail(e, ERPS_PORT0, true, ERPS_SEC(2)), ERPS_OK);
-    erps__test_set_state(e, ERPS_STATE_INIT); /* not a state of a running ring either */
+    erpsi_test_set_state(e, ERPS_STATE_INIT); /* not a state of a running ring either */
     CHECK_EQ(erps_poll(e, ERPS_SEC(3)), ERPS_OK);
     CHECK_EQ(erps_get_status(e, &st), ERPS_OK);
     CHECK_EQ(st.state, ERPS_STATE_PROTECTION);
@@ -245,7 +245,7 @@ TEST(internal_error_keeps_active_requests)
     e = ring_with(&rec_ops, &s, ERPS_LOG_ERR, 0);
     CHECK_EQ(erps_start(e, ERPS_SEC(1)), ERPS_OK);
     CHECK_EQ(erps_command(e, ERPS_CMD_FORCED_SWITCH, ERPS_PORT0, ERPS_SEC(2), NULL), ERPS_OK);
-    erps__test_set_state(e, (erps_state_t)99);
+    erpsi_test_set_state(e, (erps_state_t)99);
     CHECK_EQ(erps_set_signal_fail(e, ERPS_PORT1, true, ERPS_SEC(3)), ERPS_OK);
     CHECK_EQ(erps_get_status(e, &st), ERPS_OK);
     CHECK_EQ(st.state, ERPS_STATE_FORCED_SWITCH);
@@ -266,7 +266,7 @@ TEST(internal_error_unknown_request)
     for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         memset(&req, 0, sizeof req);
         req.type = (erps_req_type_t)bad[i];
-        erps__test_fsm_run(e, &req, ERPS_SEC(2));
+        erpsi_test_fsm_run(e, &req, ERPS_SEC(2));
         CHECK_EQ(erps_get_counters(e, &ct), ERPS_OK);
         CHECK_EQ(ct.internal_errors, i + 1);
         CHECK_EQ(erps_get_status(e, &st), ERPS_OK);

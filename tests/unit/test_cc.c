@@ -43,15 +43,15 @@ TEST(cc_frame_golden)
     erps_cc_session_t s = session();
     s.vid = 400;
     CHECK_EQ(sizeof buf, 93);
-    CHECK_EQ(erps__ccm_encode(&s, true, buf, sizeof buf), 93);
+    CHECK_EQ(erpsi_ccm_encode(&s, true, buf, sizeof buf), 93);
     CHECK(memcmp(buf, expected, sizeof buf) == 0);
 
     s.vid = 0;
     memmove(expected + 12, expected + 16, sizeof expected - 16);
     expected[16 - 4 + 2 + 2] = 0x02; /* no RDI */
-    CHECK_EQ(erps__ccm_encode(&s, false, buf, sizeof buf), 89);
+    CHECK_EQ(erpsi_ccm_encode(&s, false, buf, sizeof buf), 89);
     CHECK(memcmp(buf, expected, 89) == 0);
-    CHECK_EQ(erps__ccm_encode(&s, false, buf, sizeof buf - 1), 0);
+    CHECK_EQ(erpsi_ccm_encode(&s, false, buf, sizeof buf - 1), 0);
 }
 
 TEST(cc_decode)
@@ -59,35 +59,35 @@ TEST(cc_decode)
     erps_cc_session_t s = session();
     uint8_t buf[ERPS_CCM_FRAME_MAX];
     struct erps_ccm c;
-    size_t len = erps__ccm_encode(&s, true, buf, sizeof buf) - 14u;
+    size_t len = erpsi_ccm_encode(&s, true, buf, sizeof buf) - 14u;
     const uint8_t *pdu = buf + 14;
-    REQUIRE(erps__ccm_decode(pdu, len, &c));
+    REQUIRE(erpsi_ccm_decode(pdu, len, &c));
     CHECK_EQ(c.level, 3);
     CHECK_EQ(c.interval, ERPS_CC_10MS);
     CHECK(c.rdi);
     CHECK_EQ(c.mep, 0x0102);
     CHECK(memcmp(c.meg_id, s.meg_id, ERPS_MEG_ID_LEN) == 0);
 
-    CHECK(erps__ccm_decode(pdu, len - 1u, &c)); /* without the End TLV */
+    CHECK(erpsi_ccm_decode(pdu, len - 1u, &c)); /* without the End TLV */
     for (size_t n = 0; n < len - 1u; n++) {
         uint8_t *copy = malloc(n ? n : 1u); /* so that ASan sees a read behind the end */
         REQUIRE(copy != NULL);
         memcpy(copy, pdu, n);
-        CHECK(!erps__ccm_decode(copy, n, &c));
+        CHECK(!erpsi_ccm_decode(copy, n, &c));
         free(copy);
     }
     buf[14 + 3] = 69; /* TLV offset too small */
-    CHECK(!erps__ccm_decode(pdu, len, &c));
+    CHECK(!erpsi_ccm_decode(pdu, len, &c));
     buf[14 + 3] = 90; /* a later version with more fields */
     buf[14] |= 0x1F;
     buf[14 + 2] |= 0x78; /* reserved bits */
     buf[14 + 8] |= 0xE0;
-    REQUIRE(erps__ccm_decode(pdu, len, &c));
+    REQUIRE(erpsi_ccm_decode(pdu, len, &c));
     CHECK_EQ(c.level, 3);
     CHECK_EQ(c.interval, ERPS_CC_10MS);
     CHECK_EQ(c.mep, 0x0102);
     buf[14 + 1] = 40;
-    CHECK(!erps__ccm_decode(pdu, len, &c));
+    CHECK(!erpsi_ccm_decode(pdu, len, &c));
 }
 
 /* ---- MEG ID ------------------------------------------------------------------------------------ */
@@ -192,7 +192,7 @@ static struct erps_mep new_mep(void)
 {
     struct erps_mep m;
     erps_cc_session_t s = session();
-    erps__mep_start(&m, &s, T0);
+    erpsi_mep_start(&m, &s, T0);
     return m;
 }
 
@@ -201,21 +201,21 @@ TEST(cc_loss_after_3_5_intervals)
     struct erps_mep m = new_mep();
     struct erps_ccm c = good();
     CHECK_EQ(m.state, ERPS_CC_PENDING);
-    erps__mep_check(&m, T0 + 34999);
+    erpsi_mep_check(&m, T0 + 34999);
     CHECK_EQ(m.state, ERPS_CC_PENDING);
-    erps__mep_check(&m, T0 + 35000); /* nobody has ever answered */
+    erpsi_mep_check(&m, T0 + 35000); /* nobody has ever answered */
     CHECK_EQ(m.state, ERPS_CC_LOC);
 
     c.rdi = true;
-    erps__mep_rx(&m, &c, -1, T0 + 50000);
+    erpsi_mep_rx(&m, &c, -1, T0 + 50000);
     CHECK_EQ(m.state, ERPS_CC_RDI);
     c.rdi = false;
-    erps__mep_rx(&m, &c, -1, T0 + 60000);
+    erpsi_mep_rx(&m, &c, -1, T0 + 60000);
     CHECK_EQ(m.state, 0);
     CHECK_EQ(m.rx, 2);
-    erps__mep_check(&m, T0 + 94999);
+    erpsi_mep_check(&m, T0 + 94999);
     CHECK_EQ(m.state, 0);
-    erps__mep_check(&m, T0 + 95000);
+    erpsi_mep_check(&m, T0 + 95000);
     CHECK_EQ(m.state, ERPS_CC_LOC);
 }
 
@@ -224,18 +224,18 @@ TEST(cc_late_check_looks_twice)
 {
     struct erps_mep m = new_mep();
     struct erps_ccm c = good();
-    erps__mep_rx(&m, &c, -1, T0);
-    erps__mep_check(&m, T0 + 200000);
+    erpsi_mep_rx(&m, &c, -1, T0);
+    erpsi_mep_check(&m, T0 + 200000);
     CHECK_EQ(m.state, 0);
-    CHECK_EQ(erps__mep_next(&m), m.tx_at); /* since the start */
+    CHECK_EQ(erpsi_mep_next(&m), m.tx_at); /* since the start */
     m.tx_at = ERPS_TIME_NEVER;
-    CHECK_EQ(erps__mep_next(&m), T0 + 210000);
-    erps__mep_rx(&m, &c, -1, T0 + 201000); /* there it is */
-    erps__mep_check(&m, T0 + 210000);
+    CHECK_EQ(erpsi_mep_next(&m), T0 + 210000);
+    erpsi_mep_rx(&m, &c, -1, T0 + 201000); /* there it is */
+    erpsi_mep_check(&m, T0 + 210000);
     CHECK_EQ(m.state, 0);
-    erps__mep_check(&m, T0 + 400000); /* again, but now it is really gone: only one more look */
+    erpsi_mep_check(&m, T0 + 400000); /* again, but now it is really gone: only one more look */
     CHECK_EQ(m.state, 0);
-    erps__mep_check(&m, T0 + 600000);
+    erpsi_mep_check(&m, T0 + 600000);
     CHECK_EQ(m.state, ERPS_CC_LOC);
 }
 
@@ -258,28 +258,28 @@ TEST(cc_wrong_ccm)
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         struct erps_mep m = new_mep();
         struct erps_ccm c = good();
-        erps__mep_rx(&m, &c, -1, T0);
-        erps__mep_rx(&m, cases[i].c, -1, T0 + 5000);
+        erpsi_mep_rx(&m, &c, -1, T0);
+        erpsi_mep_rx(&m, cases[i].c, -1, T0 + 5000);
         CHECK_EQ(m.state, cases[i].state);
         CHECK_EQ(m.rx, 1);
         CHECK_EQ(m.rx_wrong, 1);
         CHECK_EQ(m.last_wrong.mep, cases[i].c->mep);
         for (erps_time_t t = 10000; t < cases[i].lasts + 5000; t += 10000) {
-            erps__mep_rx(&m, &c, -1, T0 + t);
-            erps__mep_check(&m, T0 + t);
+            erpsi_mep_rx(&m, &c, -1, T0 + t);
+            erpsi_mep_check(&m, T0 + t);
             CHECK_EQ(m.state, cases[i].state); /* good CCM do not end it */
         }
-        erps__mep_check(&m, T0 + 5000 + cases[i].lasts - 1);
+        erpsi_mep_check(&m, T0 + 5000 + cases[i].lasts - 1);
         CHECK(m.state & cases[i].state);
-        erps__mep_check(&m, T0 + 5000 + cases[i].lasts);
+        erpsi_mep_check(&m, T0 + 5000 + cases[i].lasts);
         CHECK(!(m.state & cases[i].state));
     }
 
     /* CCM that are only wrong do not keep the link alive */
     struct erps_mep m = new_mep();
     for (erps_time_t t = 0; t <= 40000; t += 10000) {
-        erps__mep_rx(&m, &interval, -1, T0 + t);
-        erps__mep_check(&m, T0 + t);
+        erpsi_mep_rx(&m, &interval, -1, T0 + t);
+        erpsi_mep_check(&m, T0 + t);
     }
     CHECK_EQ(m.state, ERPS_CC_WRONG_INTERVAL | ERPS_CC_LOC);
 }
@@ -288,12 +288,12 @@ TEST(cc_wrong_priority_is_only_reported)
 {
     struct erps_mep m = new_mep();
     struct erps_ccm c = good();
-    erps__mep_rx(&m, &c, 5, T0);
+    erpsi_mep_rx(&m, &c, 5, T0);
     CHECK_EQ(m.state, ERPS_CC_WRONG_PRIORITY);
     CHECK_EQ(m.rx, 1);
-    erps__mep_rx(&m, &c, 6, T0 + 10000);
-    erps__mep_rx(&m, &c, 6, T0 + 30000);
-    erps__mep_check(&m, T0 + 35000);
+    erpsi_mep_rx(&m, &c, 6, T0 + 10000);
+    erpsi_mep_rx(&m, &c, 6, T0 + 30000);
+    erpsi_mep_check(&m, T0 + 35000);
     CHECK_EQ(m.state, 0);
 }
 
@@ -304,33 +304,33 @@ TEST(cc_wrong_defect_keeps_the_longest_time)
     struct erps_ccm c = good();
     c.mep = 9;
     c.interval = ERPS_CC_1S;
-    erps__mep_rx(&m, &c, -1, T0);
+    erpsi_mep_rx(&m, &c, -1, T0);
     c.interval = 0; /* invalid: counts as ours */
-    erps__mep_rx(&m, &c, -1, T0 + 1000);
-    erps__mep_check(&m, T0 + 3499999);
+    erpsi_mep_rx(&m, &c, -1, T0 + 1000);
+    erpsi_mep_check(&m, T0 + 3499999);
     CHECK(m.state & ERPS_CC_WRONG_MEP);
-    erps__mep_check(&m, T0 + 3500000);
+    erpsi_mep_check(&m, T0 + 3500000);
     CHECK(!(m.state & ERPS_CC_WRONG_MEP));
 }
 
 TEST(cc_transmission)
 {
     struct erps_mep m = new_mep();
-    CHECK(erps__mep_tx_due(&m, T0)); /* at once */
+    CHECK(erpsi_mep_tx_due(&m, T0)); /* at once */
     CHECK_EQ(m.tx_at, T0 + 10000);
-    CHECK(!erps__mep_tx_due(&m, T0 + 9999));
-    CHECK(erps__mep_tx_due(&m, T0 + 10500));
+    CHECK(!erpsi_mep_tx_due(&m, T0 + 9999));
+    CHECK(erpsi_mep_tx_due(&m, T0 + 10500));
     CHECK_EQ(m.tx_at, T0 + 20000); /* a delay does not add up */
     CHECK_EQ(m.late, 0);
-    CHECK(erps__mep_tx_due(&m, T0 + 73000)); /* held up: one CCM, not five */
+    CHECK(erpsi_mep_tx_due(&m, T0 + 73000)); /* held up: one CCM, not five */
     CHECK_EQ(m.tx_at, T0 + 80000);
     CHECK_EQ(m.late, 1);
-    CHECK(!erps__mep_tx_due(&m, T0 + 73000));
+    CHECK(!erpsi_mep_tx_due(&m, T0 + 73000));
 
     CHECK_EQ(m.frame[16], ERPS_CC_10MS);
-    erps__mep_set_rdi(&m, true);
+    erpsi_mep_set_rdi(&m, true);
     CHECK_EQ(m.frame[16], 0x80 | ERPS_CC_10MS);
     CHECK_EQ(m.frame_len, 89);
-    erps__mep_set_rdi(&m, false);
+    erpsi_mep_set_rdi(&m, false);
     CHECK_EQ(m.frame[16], ERPS_CC_10MS);
 }

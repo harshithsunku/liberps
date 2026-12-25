@@ -213,7 +213,7 @@ const char *erps_log_level_str(erps_log_level_t l)
     return "?";
 }
 
-int erps__fmt_mac(const uint8_t m[6], char *buf, size_t len)
+int erpsi_fmt_mac(const uint8_t m[6], char *buf, size_t len)
 {
     return ERPS_PORT_SNPRINTF(buf, len, "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4],
                     m[5]);
@@ -238,7 +238,7 @@ int erps_raps_msg_format(const erps_raps_msg_t *m, char *buf, size_t len)
         len = 0;
     if (!m)
         return ERPS_PORT_SNPRINTF(buf, len, "(null)");
-    erps__fmt_mac(m->node_id, mac, sizeof mac);
+    erpsi_fmt_mac(m->node_id, mac, sizeof mac);
     return ERPS_PORT_SNPRINTF(buf, len, "R-APS(%s%s%s) %s bpr%u", raps_code_str(m->req), m->rb ? ",RB" : "",
                     m->dnf ? ",DNF" : "", mac, m->bpr);
 }

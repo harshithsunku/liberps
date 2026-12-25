@@ -172,7 +172,7 @@ static void monitor_stop(struct client *cl)
     cl->monitoring = false;
 }
 
-/* ---- input ---------------------------------------------------------------------------------------------- */
+/* ---- input --------------------------------------------------------------------------------------------- */
 
 static void command(struct client *cl, char *line)
 {
@@ -286,7 +286,7 @@ static void client_event(void *ctx, int fd, unsigned events)
         watch(cl);
 }
 
-/* ---- the socket ------------------------------------------------------------------------------------------- */
+/* ---- the socket ---------------------------------------------------------------------------------------- */
 
 static void accept_client(void *ctx, int listen_fd, unsigned events)
 {
@@ -374,8 +374,8 @@ erps_err_t erps_rt_listen(erps_rt_t *rt, const char *path)
         return ERPS_E_INVAL;
     const size_t max = sizeof((struct sockaddr_un *)NULL)->sun_path - 1u;
     if (!path[0] || strlen(path) > max) {
-        rt_log(rt, ERPS_LOG_ERR, ERPS_CAT_CLI, NULL, "the path of the control socket must have 1..%u characters",
-               (unsigned)max);
+        erpsi_rt_log(rt, ERPS_LOG_ERR, ERPS_CAT_CLI, NULL,
+                     "the path of the control socket must have 1..%u characters", (unsigned)max);
         return ERPS_E_INVAL;
     }
     if (rt->ctl)
@@ -393,12 +393,12 @@ erps_err_t erps_rt_listen(erps_rt_t *rt, const char *path)
     int error = open_socket(ctl);
     if (!error)
         return ERPS_OK;
-    rt_log(rt, ERPS_LOG_ERR, ERPS_CAT_CLI, NULL, "control socket %s: %s", path, strerror(error));
-    rt_ctl_close(rt);
+    erpsi_rt_log(rt, ERPS_LOG_ERR, ERPS_CAT_CLI, NULL, "control socket %s: %s", path, strerror(error));
+    erpsi_rt_ctl_close(rt);
     return ERPS_E_PLATFORM;
 }
 
-void rt_ctl_close(erps_rt_t *rt)
+void erpsi_rt_ctl_close(erps_rt_t *rt)
 {
     struct rt_ctl *ctl = rt->ctl;
     if (!ctl)

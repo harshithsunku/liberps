@@ -14,7 +14,7 @@
  */
 #include "erps_internal.h"
 
-bool erps__msg_same(const erps_raps_msg_t *a, const erps_raps_msg_t *b)
+bool erpsi_msg_same(const erps_raps_msg_t *a, const erps_raps_msg_t *b)
 {
     return a->req == b->req && a->subcode == b->subcode && a->rb == b->rb && a->dnf == b->dnf &&
            a->bpr == b->bpr && memcmp(a->node_id, b->node_id, 6) == 0;
@@ -44,7 +44,7 @@ static void send_both(erps_t *e, const erps_raps_msg_t *m)
         size_t len = erps_frame_encode(&fp, m, frame, sizeof frame);
         int rc = e->ops.tx(e->user, (erps_port_t)p, frame, len);
         if (rc)
-            erps__platform_error(e, "tx", rc, (erps_port_t)p);
+            erpsi_platform_error(e, "tx", rc, (erps_port_t)p);
         else if (kind < ERPS_MSG_COUNT)
             e->ctr.port[p].tx_raps[kind]++;
     }
@@ -53,8 +53,8 @@ static void send_both(erps_t *e, const erps_raps_msg_t *m)
 static erps_time_t after_send(const erps_t *e, uint8_t sent)
 {
     if (sent < 3)
-        return erps__tadd(e->now, ERPS_USEC(e->cfg.tx_burst_us));
-    return erps__tadd(e->now, ERPS_MSEC(e->cfg.tx_interval_ms));
+        return erpsi_tadd(e->now, ERPS_USEC(e->cfg.tx_burst_us));
+    return erpsi_tadd(e->now, ERPS_MSEC(e->cfg.tx_interval_ms));
 }
 
 /* First transmission of new information: the burst starts now, unless a port block the state
@@ -66,10 +66,10 @@ static erps_time_t after_send(const erps_t *e, uint8_t sent)
  * while a block is missing, so one confirmed block remains; silence would only confuse the peers. */
 static void start_burst(erps_t *e)
 {
-    if (!erps__blocks_confirmed(e)) {
+    if (!erpsi_blocks_confirmed(e)) {
         e->tx.held = true;
         e->tx.sent = 0;
-        e->tx.next = ERPS_TIME_NEVER; /* erps__tx_release() goes on */
+        e->tx.next = ERPS_TIME_NEVER; /* erpsi_tx_release() goes on */
         ERPS_LOG(e, WARN, TX, "tx held: waiting for the platform to confirm port blocks");
         return;
     }
@@ -79,23 +79,23 @@ static void start_burst(erps_t *e)
     e->tx.next = after_send(e, e->tx.sent);
 }
 
-void erps__tx_release(erps_t *e)
+void erpsi_tx_release(erps_t *e)
 {
-    if (e->tx.active && e->tx.held && erps__blocks_confirmed(e))
+    if (e->tx.active && e->tx.held && erpsi_blocks_confirmed(e))
         start_burst(e);
 }
 
-void erps__tx_start(erps_t *e, const erps_raps_msg_t *m)
+void erpsi_tx_start(erps_t *e, const erps_raps_msg_t *m)
 {
-    if (e->tx.active && erps__msg_same(&e->tx.msg, m)) {
-        erps__trace_action(e, ERPS_ACT_TX_SAME);
+    if (e->tx.active && erpsi_msg_same(&e->tx.msg, m)) {
+        erpsi_trace_action(e, ERPS_ACT_TX_SAME);
         return;
     }
     e->tx.active = true;
     e->tx.msg = *m;
     e->tx.msg.status = erps_status_octet(m->rb, m->dnf, m->bpr);
-    erps__trace_action(e, ERPS_ACT_TX);
-    erps__trace_tx(e, &e->tx.msg);
+    erpsi_trace_action(e, ERPS_ACT_TX);
+    erpsi_trace_tx(e, &e->tx.msg);
     if (ERPS_DBG_ON(e, TX)) {
         char b[96];
         erps_raps_msg_format(&e->tx.msg, b, sizeof b);
@@ -105,7 +105,7 @@ void erps__tx_start(erps_t *e, const erps_raps_msg_t *m)
 }
 
 /* Stop Tx R-APS: "stopping transmission of any R-APS messages" (§10.1.3), event bursts too. */
-void erps__tx_stop(erps_t *e)
+void erpsi_tx_stop(erps_t *e)
 {
     e->ev.active = false;
     e->ev.next = ERPS_TIME_NEVER;
@@ -114,11 +114,11 @@ void erps__tx_stop(erps_t *e)
     e->tx.active = false;
     e->tx.held = false;
     e->tx.next = ERPS_TIME_NEVER;
-    erps__trace_action(e, ERPS_ACT_STOP_TX);
+    erpsi_trace_action(e, ERPS_ACT_STOP_TX);
     ERPS_DBG(e, TX, "tx stopped");
 }
 
-void erps__tx_event(erps_t *e)
+void erpsi_tx_event(erps_t *e)
 {
     ERPS_PORT_MEMSET(&e->ev.msg, 0, sizeof e->ev.msg);
     e->ev.msg.req = ERPS_RAPS_EVENT; /* sub-code 0000 = flush request, status 0 */
@@ -126,10 +126,10 @@ void erps__tx_event(erps_t *e)
     e->ev.active = true;
     e->ev.sent = 1;
     send_both(e, &e->ev.msg);
-    e->ev.next = erps__tadd(e->now, ERPS_USEC(e->cfg.tx_burst_us));
+    e->ev.next = erpsi_tadd(e->now, ERPS_USEC(e->cfg.tx_burst_us));
 }
 
-void erps__tx_poll(erps_t *e)
+void erpsi_tx_poll(erps_t *e)
 {
     if (e->tx.active && !e->tx.held && e->now >= e->tx.next) {
         send_both(e, &e->tx.msg);
@@ -144,12 +144,12 @@ void erps__tx_poll(erps_t *e)
             e->ev.active = false;
             e->ev.next = ERPS_TIME_NEVER;
         } else {
-            e->ev.next = erps__tadd(e->now, ERPS_USEC(e->cfg.tx_burst_us));
+            e->ev.next = erpsi_tadd(e->now, ERPS_USEC(e->cfg.tx_burst_us));
         }
     }
 }
 
-erps_time_t erps__tx_next(const erps_t *e)
+erps_time_t erpsi_tx_next(const erps_t *e)
 {
     erps_time_t t = ERPS_TIME_NEVER;
     if (e->tx.active)
@@ -159,7 +159,7 @@ erps_time_t erps__tx_next(const erps_t *e)
     return t;
 }
 
-void erps__tx_reset(erps_t *e)
+void erpsi_tx_reset(erps_t *e)
 {
     ERPS_PORT_MEMSET(&e->tx, 0, sizeof e->tx);
     ERPS_PORT_MEMSET(&e->ev, 0, sizeof e->ev);

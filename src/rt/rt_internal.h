@@ -172,7 +172,7 @@ struct erps_rt {
     erps_mgr_t *mgr;
     struct rt_ring **rings;
     size_t n_rings, max_rings;
-    erps_ring_config_t next; /* rt_ring_apply(): what the ring will run with. Too big for the stack */
+    erps_ring_config_t next; /* erpsi_rt_ring_apply(): what the ring will run with. Too big for the stack */
 
     erps_log_level_t log_level; /* of the runtime itself and of new rings */
     uint32_t debug;
@@ -201,17 +201,17 @@ struct erps_rt {
 };
 
 /* ---- rt.c ------------------------------------------------------------------------------------ */
-erps_time_t rt_now(erps_rt_t *rt);
+erps_time_t erpsi_rt_now(erps_rt_t *rt);
 /* Run fn(rt, arg) in the ERPS thread and wait for it. ERPS_E_BUSY: called from inside a platform
  * function; ERPS_E_STATE: nobody runs the runtime. */
-erps_err_t rt_call(erps_rt_t *rt, void (*fn)(erps_rt_t *rt, void *arg), void *arg);
+erps_err_t erpsi_rt_call(erps_rt_t *rt, void (*fn)(erps_rt_t *rt, void *arg), void *arg);
 /* The same for a function that only reads: it also works inside a platform function. */
-erps_err_t rt_call_read(erps_rt_t *rt, void (*fn)(erps_rt_t *rt, void *arg), void *arg);
+erps_err_t erpsi_rt_call_read(erps_rt_t *rt, void (*fn)(erps_rt_t *rt, void *arg), void *arg);
 
 /* After each call of a platform function, which began at @begin: remember the slowest. */
-void rt_call_end(erps_rt_t *rt, const char *name, erps_time_t begin);
+void erpsi_rt_call_end(erps_rt_t *rt, const char *name, erps_time_t begin);
 /* A link state is unknown: ask again soon. */
-void rt_ask_again(erps_rt_t *rt);
+void erpsi_rt_ask_again(erps_rt_t *rt);
 
 /* Write a reason and return @rc. */
 ERPS_PORT_PRINTF(4, 5) static inline erps_err_t refuse(char *err, size_t errlen, erps_err_t rc,
@@ -227,87 +227,88 @@ ERPS_PORT_PRINTF(4, 5) static inline erps_err_t refuse(char *err, size_t errlen,
 }
 
 /* ---- inbox.c --------------------------------------------------------------------------------- */
-erps_err_t rt_inbox_open(erps_rt_t *rt, uint32_t frames, uint32_t max_ports);
-void rt_inbox_close(erps_rt_t *rt);
-/* Lock held: something is in the inbox. True: the caller must call rt_signal() after the unlock. Until
+erps_err_t erpsi_rt_inbox_open(erps_rt_t *rt, uint32_t frames, uint32_t max_ports);
+void erpsi_rt_inbox_close(erps_rt_t *rt);
+/* Lock held: something is in the inbox. True: the caller must call erpsi_rt_signal() after the unlock. Until
  * that has returned, erps_rt_destroy() waits. */
-bool rt_post(erps_rt_t *rt);
-void rt_signal(erps_rt_t *rt);
+bool erpsi_rt_post(erps_rt_t *rt);
+void erpsi_rt_signal(erps_rt_t *rt);
 /* Lock held: one of in.own_calls, in.visitors, in.running went down. */
-void rt_left(erps_rt_t *rt);
-void rt_awake(erps_rt_t *rt);
-const struct rt_frame *rt_queue_first(const struct rt_queue *q, uint32_t end);
-void rt_queue_drop_first(erps_rt_t *rt, struct rt_queue *q);
+void erpsi_rt_left(erps_rt_t *rt);
+void erpsi_rt_awake(erps_rt_t *rt);
+const struct rt_frame *erpsi_rt_queue_first(const struct rt_queue *q, uint32_t end);
+void erpsi_rt_queue_drop_first(erps_rt_t *rt, struct rt_queue *q);
 /* Lock held. New state; the bits of @failures in it are latched. True: something is new. */
-bool rt_latch_set(erps_rt_t *rt, struct rt_latch *l, unsigned state, unsigned failures, erps_time_t when);
+bool erpsi_rt_latch_set(erps_rt_t *rt, struct rt_latch *l, unsigned state, unsigned failures,
+                        erps_time_t when);
 /* The earliest change of a state that is not later than @limit, or false. */
-bool rt_event_next(erps_rt_t *rt, erps_time_t limit, struct rt_event *out);
+bool erpsi_rt_event_next(erps_rt_t *rt, erps_time_t limit, struct rt_event *out);
 /* A ring port starts to use @port: reserve its place and find out its present ERPS_SF_*. */
-erps_err_t rt_port_use(erps_rt_t *rt, uint32_t port, unsigned *reasons);
-void rt_port_release(erps_rt_t *rt, uint32_t port);
-/* Ask port_link() for all ports of rings. rt_event_next() returns those with news. False: some answers
+erps_err_t erpsi_rt_port_use(erps_rt_t *rt, uint32_t port, unsigned *reasons);
+void erpsi_rt_port_release(erps_rt_t *rt, uint32_t port);
+/* Ask port_link() for all ports of rings. erpsi_rt_event_next() returns those with news. False: some answers
  * were "unknown". */
-bool rt_ports_refresh(erps_rt_t *rt);
+bool erpsi_rt_ports_refresh(erps_rt_t *rt);
 
 /* ---- rings.c --------------------------------------------------------------------------------- */
-struct rt_ring *rt_ring_find(const erps_rt_t *rt, const char *name);
-erps_err_t rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsigned flags, char *err,
-                         size_t errlen);
-erps_err_t rt_ring_remove(erps_rt_t *rt, struct rt_ring *r, char *err, size_t errlen);
-erps_err_t rt_rings_close(erps_rt_t *rt);
-void rt_rings_port_event(erps_rt_t *rt, const struct rt_event *ev);
+struct rt_ring *erpsi_rt_ring_find(const erps_rt_t *rt, const char *name);
+erps_err_t erpsi_rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsigned flags, char *err,
+                               size_t errlen);
+erps_err_t erpsi_rt_ring_remove(erps_rt_t *rt, struct rt_ring *r, char *err, size_t errlen);
+erps_err_t erpsi_rt_rings_close(erps_rt_t *rt);
+void erpsi_rt_rings_port_event(erps_rt_t *rt, const struct rt_event *ev);
 /* The state of session @s has changed. */
-void rt_rings_cc_event(erps_rt_t *rt, const struct rt_cc *s);
-void rt_ring_get_status(const struct rt_ring *r, erps_ring_status_t *out);
-void rt_get_stats(erps_rt_t *rt, erps_rt_stats_t *out);
-void rt_clear_stats(erps_rt_t *rt);
+void erpsi_rt_rings_cc_event(erps_rt_t *rt, const struct rt_cc *s);
+void erpsi_rt_ring_get_status(const struct rt_ring *r, erps_ring_status_t *out);
+void erpsi_rt_get_stats(erps_rt_t *rt, erps_rt_stats_t *out);
+void erpsi_rt_clear_stats(erps_rt_t *rt);
 /* Name of the port with this handle, from the configuration of the rings; "?" if none has it. */
-const char *rt_port_name(const erps_rt_t *rt, uint32_t port);
-/* erps_strerror() with a full sentence for the errors of rt_call(). */
-const char *rt_strerror(erps_err_t rc);
+const char *erpsi_rt_port_name(const erps_rt_t *rt, uint32_t port);
+/* erps_strerror() with a full sentence for the errors of erpsi_rt_call(). */
+const char *erpsi_rt_strerror(erps_err_t rc);
 
 /* ---- cc.c ------------------------------------------------------------------------------------ */
 /* Check the settings of ring @c, which are complete if @all. */
-erps_err_t rt_cc_validate(const erps_rt_t *rt, const erps_ring_config_t *c, bool all, char *err,
-                          size_t errlen);
-bool rt_cc_same_config(const erps_cc_config_t *a, const erps_cc_config_t *b);
+erps_err_t erpsi_rt_cc_validate(const erps_rt_t *rt, const erps_ring_config_t *c, bool all, char *err,
+                                size_t errlen);
+bool erpsi_rt_cc_same_config(const erps_cc_config_t *a, const erps_cc_config_t *b);
 /* Port @pa of ring @a and port @pb of ring @b are the same port: can both rings run? */
-erps_err_t rt_cc_check_shared(const erps_ring_config_t *a, int pa, const erps_ring_config_t *b, int pb, char *err,
-                              size_t errlen);
+erps_err_t erpsi_rt_cc_check_shared(const erps_ring_config_t *a, int pa, const erps_ring_config_t *b, int pb,
+                                    char *err, size_t errlen);
 /* The session for port @p of ring @r, which starts: *out = NULL if it has none. */
-erps_err_t rt_cc_open(struct rt_ring *r, erps_port_t p, struct rt_cc **out, char *err, size_t errlen);
-void rt_cc_release(erps_rt_t *rt, struct rt_cc *s); /* s may be NULL */
-void rt_cc_rx(erps_rt_t *rt, const struct rt_frame *f);
-void rt_cc_event(erps_rt_t *rt, struct rt_cc *s, unsigned state);
+erps_err_t erpsi_rt_cc_open(struct rt_ring *r, erps_port_t p, struct rt_cc **out, char *err, size_t errlen);
+void erpsi_rt_cc_release(erps_rt_t *rt, struct rt_cc *s); /* s may be NULL */
+void erpsi_rt_cc_rx(erps_rt_t *rt, const struct rt_frame *f);
+void erpsi_rt_cc_event(erps_rt_t *rt, struct rt_cc *s, unsigned state);
 /* Timers and transmission. All frames that arrived until @looked have been handled. */
-void rt_cc_run(erps_rt_t *rt, erps_time_t looked);
+void erpsi_rt_cc_run(erps_rt_t *rt, erps_time_t looked);
 /* Read the states from the hardware. */
-void rt_cc_refresh(erps_rt_t *rt);
-void rt_cc_set_rdi(erps_rt_t *rt, struct rt_cc *s, bool rdi); /* s may be NULL */
-void rt_cc_get_status(const struct rt_cc *s, erps_cc_status_t *out); /* s may be NULL */
-void rt_cc_clear_counters(struct rt_cc *s); /* s may be NULL */
+void erpsi_rt_cc_refresh(erps_rt_t *rt);
+void erpsi_rt_cc_set_rdi(erps_rt_t *rt, struct rt_cc *s, bool rdi);        /* s may be NULL */
+void erpsi_rt_cc_get_status(const struct rt_cc *s, erps_cc_status_t *out); /* s may be NULL */
+void erpsi_rt_cc_clear_counters(struct rt_cc *s);                          /* s may be NULL */
 
 /* ---- log.c ----------------------------------------------------------------------------------- */
 /* Copy as much of a text as fits, and always end it. */
-void rt_copy_text(char *dst, size_t size, const char *src);
-erps_err_t rt_log_open(erps_rt_t *rt, uint32_t entries);
-void rt_log_close(erps_rt_t *rt);
-void rt_log_write(erps_rt_t *rt, const erps_log_record_t *rec);
-ERPS_PORT_PRINTF(5, 6) void rt_log(erps_rt_t *rt, erps_log_level_t lvl, unsigned cat, const char *ring,
-                                   const char *fmt, ...);
-/* Kept messages, oldest first: i = 0 .. rt_log_count() - 1. */
-uint32_t rt_log_count(const erps_rt_t *rt);
-const struct rt_log_entry *rt_log_at(const erps_rt_t *rt, uint32_t i);
+void erpsi_rt_copy_text(char *dst, size_t size, const char *src);
+erps_err_t erpsi_rt_log_open(erps_rt_t *rt, uint32_t entries);
+void erpsi_rt_log_close(erps_rt_t *rt);
+void erpsi_rt_log_write(erps_rt_t *rt, const erps_log_record_t *rec);
+ERPS_PORT_PRINTF(5, 6)
+void erpsi_rt_log(erps_rt_t *rt, erps_log_level_t lvl, unsigned cat, const char *ring, const char *fmt, ...);
+/* Kept messages, oldest first: i = 0 .. erpsi_rt_log_count() - 1. */
+uint32_t erpsi_rt_log_count(const erps_rt_t *rt);
+const struct rt_log_entry *erpsi_rt_log_at(const erps_rt_t *rt, uint32_t i);
 
 /* ---- linux/loop.c ---------------------------------------------------------------------------- */
-erps_err_t rt_loop_open(erps_rt_t *rt);
-void rt_loop_close(erps_rt_t *rt);
-void rt_loop_signal(erps_rt_t *rt);
-void rt_loop_arm(erps_rt_t *rt, erps_time_t deadline);
-erps_err_t rt_loop_poll(erps_rt_t *rt, bool wait);
+erps_err_t erpsi_rt_loop_open(erps_rt_t *rt);
+void erpsi_rt_loop_close(erps_rt_t *rt);
+void erpsi_rt_loop_signal(erps_rt_t *rt);
+void erpsi_rt_loop_arm(erps_rt_t *rt, erps_time_t deadline);
+erps_err_t erpsi_rt_loop_poll(erps_rt_t *rt, bool wait);
 
 /* ---- linux/ctl.c ----------------------------------------------------------------------------- */
-void rt_ctl_close(erps_rt_t *rt);
+void erpsi_rt_ctl_close(erps_rt_t *rt);
 
 #ifdef __cplusplus
 }

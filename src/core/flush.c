@@ -19,10 +19,10 @@ static bool pair_equal(const struct erps_port *pp, const erps_raps_msg_t *m)
     return pp->pair_valid && pp->pair_bpr == m->bpr && memcmp(pp->pair_node, m->node_id, 6) == 0;
 }
 
-void erps__flush_rx(erps_t *e, erps_port_t p, const erps_raps_msg_t *m)
+void erpsi_flush_rx(erps_t *e, erps_port_t p, const erps_raps_msg_t *m)
 {
     struct erps_port *pp = &e->port[p];
-    struct erps_port *po = &e->port[erps__other(p)];
+    struct erps_port *po = &e->port[erpsi_other(p)];
 
     if (m->req == ERPS_RAPS_NR && !m->rb) {
         pp->pair_valid = false; /* deleted, not replaced */
@@ -42,25 +42,25 @@ void erps__flush_rx(erps_t *e, erps_port_t p, const erps_raps_msg_t *m)
 
     if (ERPS_DBG_ON(e, FLUSH)) {
         char b[24];
-        erps__fmt_mac(m->node_id, b, sizeof b);
+        erpsi_fmt_mac(m->node_id, b, sizeof b);
         ERPS_DBG(e, FLUSH, "flush logic: new (%s, %u) on port %d", b, m->bpr, (int)p);
     }
-    erps__flush_request(e);
+    erpsi_flush_request(e);
 }
 
-void erps__flush_clear_pairs(erps_t *e)
+void erpsi_flush_clear_pairs(erps_t *e)
 {
     e->port[0].pair_valid = false;
     e->port[1].pair_valid = false;
 }
 
-void erps__flush_request(erps_t *e)
+void erpsi_flush_request(erps_t *e)
 {
     e->ctr.flush_requests++;
     e->flush_pending = true;
 }
 
-void erps__flush_commit(erps_t *e)
+void erpsi_flush_commit(erps_t *e)
 {
     if (!e->flush_pending)
         return;
@@ -68,14 +68,14 @@ void erps__flush_commit(erps_t *e)
     int rc = e->ops.flush_fdb(e->user);
     if (rc) {
         /* A lost flush would leave stale FDB entries after a topology change: retry. */
-        erps__platform_error(e, "flush_fdb", rc, ERPS_PORT_NONE);
+        erpsi_platform_error(e, "flush_fdb", rc, ERPS_PORT_NONE);
         e->flush_retry = true;
         if (e->retry_deadline == ERPS_TIME_NEVER)
-            e->retry_deadline = erps__tadd(e->now, ERPS_PLATFORM_RETRY_US);
+            e->retry_deadline = erpsi_tadd(e->now, ERPS_PLATFORM_RETRY_US);
         return;
     }
     e->ctr.flushes++;
     ERPS_LOG(e, INFO, FLUSH, "FDB flushed");
-    erps_event_t ev = erps__event(ERPS_EV_FLUSH);
-    erps__notify(e, &ev);
+    erps_event_t ev = erpsi_event(ERPS_EV_FLUSH);
+    erpsi_notify(e, &ev);
 }

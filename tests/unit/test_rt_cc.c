@@ -34,7 +34,7 @@ static void peer_ccm(struct nos *n, unsigned port, void (*change)(erps_cc_sessio
     s.dst_mac[0] = 1;
     if (change)
         change(&s);
-    size_t len = erps__ccm_encode(&s, rdi, buf, sizeof buf);
+    size_t len = erpsi_ccm_encode(&s, rdi, buf, sizeof buf);
     CHECK_EQ(erps_rt_rx(n->rt, port, buf, len), ERPS_OK);
 }
 

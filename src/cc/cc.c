@@ -56,15 +56,15 @@ int erps_cc_state_format(unsigned state, char *buf, size_t len)
 
 /* ---- MEP -------------------------------------------------------------------------------------------- */
 
-void erps__mep_start(struct erps_mep *m, const erps_cc_session_t *cfg, erps_time_t now)
+void erpsi_mep_start(struct erps_mep *m, const erps_cc_session_t *cfg, erps_time_t now)
 {
     ERPS_PORT_MEMSET(m, 0, sizeof *m);
     m->cfg = *cfg;
     m->cfg.ring = NULL; /* may be gone before the session is */
     m->state = ERPS_CC_PENDING;
     m->tx_at = now;
-    m->loss_at = erps__tadd(now, erps__cc_loss_time(cfg->interval_us));
-    m->frame_len = erps__ccm_encode(&m->cfg, false, m->frame, sizeof m->frame);
+    m->loss_at = erpsi_tadd(now, erpsi_cc_loss_time(cfg->interval_us));
+    m->frame_len = erpsi_ccm_encode(&m->cfg, false, m->frame, sizeof m->frame);
 }
 
 /* The defect lasts until no such CCM has come for 3.5 of its intervals (its own: it may be longer). */
@@ -73,7 +73,7 @@ static void raise_wrong(struct erps_mep *m, unsigned kind, const struct erps_ccm
     uint32_t interval = erps_cc_interval_us((erps_cc_interval_t)c->interval);
     if (interval < m->cfg.interval_us)
         interval = m->cfg.interval_us;
-    erps_time_t until = erps__tadd(when, erps__cc_loss_time(interval));
+    erps_time_t until = erpsi_tadd(when, erpsi_cc_loss_time(interval));
     unsigned bit = ERPS_CC_WRONG_LEVEL << kind;
     if (!(m->state & bit) || until > m->wrong_until[kind])
         m->wrong_until[kind] = until;
@@ -82,7 +82,7 @@ static void raise_wrong(struct erps_mep *m, unsigned kind, const struct erps_ccm
     m->rx_wrong++;
 }
 
-void erps__mep_rx(struct erps_mep *m, const struct erps_ccm *c, int pcp, erps_time_t when)
+void erpsi_mep_rx(struct erps_mep *m, const struct erps_ccm *c, int pcp, erps_time_t when)
 {
     enum { LEVEL, MEG, MEP, INTERVAL, PRIORITY };
     const erps_cc_session_t *s = &m->cfg;
@@ -98,7 +98,7 @@ void erps__mep_rx(struct erps_mep *m, const struct erps_ccm *c, int pcp, erps_ti
         if (pcp >= 0 && pcp != s->pcp)
             raise_wrong(m, PRIORITY, c, when);
         m->rx++;
-        m->loss_at = erps__tadd(when, erps__cc_loss_time(s->interval_us));
+        m->loss_at = erpsi_tadd(when, erpsi_cc_loss_time(s->interval_us));
         m->second_look = false;
         m->state &= ~(ERPS_CC_LOC | ERPS_CC_PENDING | ERPS_CC_RDI);
         if (c->rdi)
@@ -106,12 +106,12 @@ void erps__mep_rx(struct erps_mep *m, const struct erps_ccm *c, int pcp, erps_ti
     }
 }
 
-void erps__mep_check(struct erps_mep *m, erps_time_t now)
+void erpsi_mep_check(struct erps_mep *m, erps_time_t now)
 {
     if (m->loss_at <= now) {
         if (now - m->loss_at > m->cfg.interval_us / 2u && !m->second_look) {
             m->second_look = true;
-            m->loss_at = erps__tadd(now, m->cfg.interval_us);
+            m->loss_at = erpsi_tadd(now, m->cfg.interval_us);
         } else {
             m->state = (m->state & ~(ERPS_CC_PENDING | ERPS_CC_RDI)) | ERPS_CC_LOC;
             m->loss_at = ERPS_TIME_NEVER;
@@ -122,7 +122,7 @@ void erps__mep_check(struct erps_mep *m, erps_time_t now)
             m->state &= ~(ERPS_CC_WRONG_LEVEL << kind);
 }
 
-bool erps__mep_tx_due(struct erps_mep *m, erps_time_t now)
+bool erpsi_mep_tx_due(struct erps_mep *m, erps_time_t now)
 {
     if (now < m->tx_at)
         return false;
@@ -135,15 +135,15 @@ bool erps__mep_tx_due(struct erps_mep *m, erps_time_t now)
     return true;
 }
 
-void erps__mep_set_rdi(struct erps_mep *m, bool rdi)
+void erpsi_mep_set_rdi(struct erps_mep *m, bool rdi)
 {
     if (m->rdi == rdi)
         return;
     m->rdi = rdi;
-    m->frame_len = erps__ccm_encode(&m->cfg, rdi, m->frame, sizeof m->frame);
+    m->frame_len = erpsi_ccm_encode(&m->cfg, rdi, m->frame, sizeof m->frame);
 }
 
-erps_time_t erps__mep_next(const struct erps_mep *m)
+erps_time_t erpsi_mep_next(const struct erps_mep *m)
 {
     erps_time_t t = m->tx_at < m->loss_at ? m->tx_at : m->loss_at;
     for (unsigned kind = 0; kind < ERPS_CC_WRONG_KINDS; kind++)

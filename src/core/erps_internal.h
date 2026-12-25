@@ -149,37 +149,37 @@ static_assert(ERPS_ALIGNOF(struct erps) <= ERPS_ALIGNOF(erps_static_t), "erps_st
     ((int)(lvl) <= ERPS_PORT_LOG_MAX &&                                                      \
      ERPS_PORT_UNLIKELY((lvl) <= (e)->cfg.log_level ||                                       \
                         ((e)->cfg.debug & (unsigned)(cat)) != 0u))
-#define ERPS_LOG(e, lvl, cat, ...)                                                           \
-    do {                                                                                     \
-        if (ERPS_MSG_ON(e, ERPS_LOG_##lvl, ERPS_CAT_##cat))                                  \
-            erps__log(e, ERPS_LOG_##lvl, ERPS_CAT_##cat, __VA_ARGS__);                       \
+#define ERPS_LOG(e, lvl, cat, ...)                                     \
+    do {                                                               \
+        if (ERPS_MSG_ON(e, ERPS_LOG_##lvl, ERPS_CAT_##cat))            \
+            erpsi_log(e, ERPS_LOG_##lvl, ERPS_CAT_##cat, __VA_ARGS__); \
     } while (0)
 #define ERPS_DBG(e, cat, ...) ERPS_LOG(e, DEBUG, cat, __VA_ARGS__)
 #define ERPS_TRC(e, cat, ...) ERPS_LOG(e, TRACE, cat, __VA_ARGS__)
 #define ERPS_DBG_ON(e, cat) ERPS_MSG_ON(e, ERPS_LOG_DEBUG, ERPS_CAT_##cat)
 #define ERPS_TRC_ON(e, cat) ERPS_MSG_ON(e, ERPS_LOG_TRACE, ERPS_CAT_##cat)
 
-ERPS_PORT_COLD ERPS_PORT_PRINTF(4, 5) void erps__log(erps_t *e, erps_log_level_t lvl, unsigned cat,
+ERPS_PORT_COLD ERPS_PORT_PRINTF(4, 5) void erpsi_log(erps_t *e, erps_log_level_t lvl, unsigned cat,
                                                      const char *fmt, ...);
 
 /* The state of the ring is impossible. Count it, report it, and restart from row 1. */
-ERPS_PORT_COLD void erps__internal_error(erps_t *e, const char *what);
+ERPS_PORT_COLD void erpsi_internal_error(erps_t *e, const char *what);
 
 /* ---- erps.c ---------------------------------------------------------------------------- */
-void erps__notify(erps_t *e, erps_event_t *ev);
-void erps__platform_error(erps_t *e, const char *op, int rc, erps_port_t port);
-void erps__port_set(erps_t *e, erps_port_t p, bool blocked);
-erps_time_t erps__deadline_after(const erps_t *e, uint64_t ms);
-bool erps__blocks_confirmed(const erps_t *e);
-erps_time_t erps__next(erps_t *e); /* erps_next_deadline() that keeps the result */
+void erpsi_notify(erps_t *e, erps_event_t *ev);
+void erpsi_platform_error(erps_t *e, const char *op, int rc, erps_port_t port);
+void erpsi_port_set(erps_t *e, erps_port_t p, bool blocked);
+erps_time_t erpsi_deadline_after(const erps_t *e, uint64_t ms);
+bool erpsi_blocks_confirmed(const erps_t *e);
+erps_time_t erpsi_next(erps_t *e); /* erps_next_deadline() that keeps the result */
 
 /* Saturating time addition: never wraps into the past, never reaches ERPS_TIME_NEVER. */
-static inline erps_time_t erps__tadd(erps_time_t t, erps_time_t d)
+static inline erps_time_t erpsi_tadd(erps_time_t t, erps_time_t d)
 {
     return (t >= ERPS_TIME_NEVER - 1 - d) ? ERPS_TIME_NEVER - 1 : t + d;
 }
 
-static inline erps_event_t erps__event(erps_event_type_t type)
+static inline erps_event_t erpsi_event(erps_event_type_t type)
 {
     erps_event_t ev;
     ERPS_PORT_MEMSET(&ev, 0, sizeof ev);
@@ -188,85 +188,85 @@ static inline erps_event_t erps__event(erps_event_type_t type)
 }
 
 /* A running ring is in one of the states A..E of Table 10-2. */
-static inline bool erps__state_valid(erps_state_t s)
+static inline bool erpsi_state_valid(erps_state_t s)
 {
     return (int)s >= (int)ERPS_STATE_IDLE && (int)s <= (int)ERPS_STATE_PENDING;
 }
 
-static inline erps_port_t erps__other(erps_port_t p)
+static inline erps_port_t erpsi_other(erps_port_t p)
 {
     return p == ERPS_PORT0 ? ERPS_PORT1 : ERPS_PORT0;
 }
-static inline bool erps__is_owner(const erps_t *e)
+static inline bool erpsi_is_owner(const erps_t *e)
 {
     return e->cfg.role == ERPS_ROLE_RPL_OWNER;
 }
-static inline bool erps__is_neighbour(const erps_t *e)
+static inline bool erpsi_is_neighbour(const erps_t *e)
 {
     return e->cfg.role == ERPS_ROLE_RPL_NEIGHBOUR;
 }
 /* Revertive mode as seen by the state machine (compat v1 forces revertive, §10.1.13 a2). */
-static inline bool erps__revertive(const erps_t *e)
+static inline bool erpsi_revertive(const erps_t *e)
 {
     return e->cfg.compat_version == 1 ? true : e->cfg.revertive;
 }
-static inline uint8_t erps__ports_mask(const erps_t *e)
+static inline uint8_t erpsi_ports_mask(const erps_t *e)
 {
     return (uint8_t)((e->port[0].blocked ? 1u : 0u) | (e->port[1].blocked ? 2u : 0u));
 }
-static inline uint8_t erps__sf_mask(const erps_t *e)
+static inline uint8_t erpsi_sf_mask(const erps_t *e)
 {
     return (uint8_t)((e->port[0].sf ? 1u : 0u) | (e->port[1].sf ? 2u : 0u));
 }
 
 /* ---- priority.c ------------------------------------------------------------------------ */
-void erps__prio_persistent(const erps_t *e, erps_req_t *out);
-bool erps__req_same(const erps_req_t *a, const erps_req_t *b);
-void erps__prio_event(erps_t *e, const erps_req_t *ev);
-void erps__prio_raps(erps_t *e, const erps_req_t *ev);
-erps_err_t erps__prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_reject_t *why);
+void erpsi_prio_persistent(const erps_t *e, erps_req_t *out);
+bool erpsi_req_same(const erps_req_t *a, const erps_req_t *b);
+void erpsi_prio_event(erps_t *e, const erps_req_t *ev);
+void erpsi_prio_raps(erps_t *e, const erps_req_t *ev);
+erps_err_t erpsi_prio_command(erps_t *e, erps_cmd_t cmd, erps_port_t port, erps_reject_t *why);
 
 /* ---- fsm.c ------------------------------------------------------------------------------ */
-void erps__fsm_init(erps_t *e);                          /* row 1 */
-void erps__fsm_run(erps_t *e, const erps_req_t *req);    /* rows 2..71 */
-uint8_t erps__fsm_row(erps_state_t s, erps_req_type_t t);
-bool erps__fsm_row_is_noop(erps_state_t s, erps_req_type_t t);
+void erpsi_fsm_init(erps_t *e);                       /* row 1 */
+void erpsi_fsm_run(erps_t *e, const erps_req_t *req); /* rows 2..71 */
+uint8_t erpsi_fsm_row(erps_state_t s, erps_req_type_t t);
+bool erpsi_fsm_row_is_noop(erps_state_t s, erps_req_type_t t);
 
 /* ---- tx.c ------------------------------------------------------------------------------- */
-void erps__tx_start(erps_t *e, const erps_raps_msg_t *m);
-void erps__tx_stop(erps_t *e);
-void erps__tx_event(erps_t *e);
-void erps__tx_release(erps_t *e); /* start held messages once the blocks are confirmed */
-void erps__tx_poll(erps_t *e);
-erps_time_t erps__tx_next(const erps_t *e);
-void erps__tx_reset(erps_t *e);
-bool erps__msg_same(const erps_raps_msg_t *a, const erps_raps_msg_t *b);
+void erpsi_tx_start(erps_t *e, const erps_raps_msg_t *m);
+void erpsi_tx_stop(erps_t *e);
+void erpsi_tx_event(erps_t *e);
+void erpsi_tx_release(erps_t *e); /* start held messages once the blocks are confirmed */
+void erpsi_tx_poll(erps_t *e);
+erps_time_t erpsi_tx_next(const erps_t *e);
+void erpsi_tx_reset(erps_t *e);
+bool erpsi_msg_same(const erps_raps_msg_t *a, const erps_raps_msg_t *b);
 
 /* ---- flush.c ---------------------------------------------------------------------------- */
-void erps__flush_rx(erps_t *e, erps_port_t p, const erps_raps_msg_t *m);
-void erps__flush_clear_pairs(erps_t *e);
-void erps__flush_request(erps_t *e);
-void erps__flush_commit(erps_t *e);
+void erpsi_flush_rx(erps_t *e, erps_port_t p, const erps_raps_msg_t *m);
+void erpsi_flush_clear_pairs(erps_t *e);
+void erpsi_flush_request(erps_t *e);
+void erpsi_flush_commit(erps_t *e);
 
 /* ---- fop.c ------------------------------------------------------------------------------ */
-void erps__fop_rx(erps_t *e, erps_port_t p, const erps_raps_msg_t *m);
-void erps__fop_poll(erps_t *e);
-erps_time_t erps__fop_next(const erps_t *e);
-void erps__fop_reset(erps_t *e);
+void erpsi_fop_rx(erps_t *e, erps_port_t p, const erps_raps_msg_t *m);
+void erpsi_fop_poll(erps_t *e);
+erps_time_t erpsi_fop_next(const erps_t *e);
+void erpsi_fop_reset(erps_t *e);
 
 /* ---- trace.c ---------------------------------------------------------------------------- */
-void erps__trace_begin(erps_t *e, const erps_req_t *req, uint8_t row);
-void erps__trace_action(erps_t *e, erps_action_t a);
-void erps__trace_tx(erps_t *e, const erps_raps_msg_t *m);
-void erps__trace_end(erps_t *e);
+void erpsi_trace_begin(erps_t *e, const erps_req_t *req, uint8_t row);
+void erpsi_trace_action(erps_t *e, erps_action_t a);
+void erpsi_trace_tx(erps_t *e, const erps_raps_msg_t *m);
+void erpsi_trace_end(erps_t *e);
 
 /* ---- names.c ---------------------------------------------------------------------------- */
-int erps__fmt_mac(const uint8_t mac[6], char *buf, size_t len);
+int erpsi_fmt_mac(const uint8_t mac[6], char *buf, size_t len);
 
 /* ---- test hooks: hidden (not exported), used by unit tests ------------------------------ */
 /* Run one Table 10-2 row for an arbitrary request, bypassing the priority logic. */
-void erps__test_fsm_run(erps_t *e, const erps_req_t *req, erps_time_t now);
-void erps__test_set_state(erps_t *e, erps_state_t s);
+void erpsi_test_fsm_run(erps_t *e, const erps_req_t *req, erps_time_t now);
+void erpsi_test_set_state(erps_t *e, erps_state_t s);
 
 #ifdef __cplusplus
 }

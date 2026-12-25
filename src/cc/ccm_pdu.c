@@ -29,7 +29,7 @@ static size_t put_be16(uint8_t *p, unsigned v)
     return 2;
 }
 
-size_t erps__ccm_encode(const erps_cc_session_t *s, bool rdi, uint8_t *buf, size_t len)
+size_t erpsi_ccm_encode(const erps_cc_session_t *s, bool rdi, uint8_t *buf, size_t len)
 {
     if (len < ERPS_CCM_FRAME_MAX)
         return 0;
@@ -54,7 +54,7 @@ size_t erps__ccm_encode(const erps_cc_session_t *s, bool rdi, uint8_t *buf, size
 }
 
 /* Reserved bits, the version and TLVs behind the fixed part are ignored, as the standard asks. */
-bool erps__ccm_decode(const uint8_t *pdu, size_t len, struct erps_ccm *out)
+bool erpsi_ccm_decode(const uint8_t *pdu, size_t len, struct erps_ccm *out)
 {
     if (len < OAM_HDR_LEN + TLV_OFFSET || pdu[1] != OPCODE_CCM || pdu[3] < TLV_OFFSET)
         return false;

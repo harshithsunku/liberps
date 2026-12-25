@@ -16,7 +16,7 @@
 
 /* ---- waking the ERPS thread ------------------------------------------------------------------ */
 
-bool rt_post(erps_rt_t *rt)
+bool erpsi_rt_post(erps_rt_t *rt)
 {
     bool first = !rt->in.woken;
     rt->in.woken = true;
@@ -26,16 +26,16 @@ bool rt_post(erps_rt_t *rt)
 
 /* The event is set with the lock held. Afterwards this thread does not touch the runtime any more, so the
  * one that waits may free it. */
-void rt_left(erps_rt_t *rt)
+void erpsi_rt_left(erps_rt_t *rt)
 {
     if (rt->in.wanted)
         ERPS_PORT_EVENT_SET(&rt->handover);
 }
 
-void rt_signal(erps_rt_t *rt)
+void erpsi_rt_signal(erps_rt_t *rt)
 {
 #if ERPS_PORT_LINUX_LOOP
-    rt_loop_signal(rt);
+    erpsi_rt_loop_signal(rt);
 #else
     ERPS_PORT_EVENT_SET(&rt->wake);
 #endif
@@ -43,12 +43,12 @@ void rt_signal(erps_rt_t *rt)
         rt->p.wakeup(rt->ctx);
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     rt->in.visitors--;
-    rt_left(rt);
+    erpsi_rt_left(rt);
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
 }
 
 /* The ERPS thread is running and will look into the inbox before it waits again. */
-void rt_awake(erps_rt_t *rt)
+void erpsi_rt_awake(erps_rt_t *rt)
 {
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     rt->in.woken = true;
@@ -81,12 +81,12 @@ static struct rt_frame *queue_add(struct rt_queue *q)
     return &q->slot[q->head++ & q->mask];
 }
 
-const struct rt_frame *rt_queue_first(const struct rt_queue *q, uint32_t end)
+const struct rt_frame *erpsi_rt_queue_first(const struct rt_queue *q, uint32_t end)
 {
     return q->tail == end ? NULL : &q->slot[q->tail & q->mask];
 }
 
-void rt_queue_drop_first(erps_rt_t *rt, struct rt_queue *q)
+void erpsi_rt_queue_drop_first(erps_rt_t *rt, struct rt_queue *q)
 {
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     q->tail++;
@@ -106,7 +106,7 @@ static erps_err_t put(erps_rt_t *rt, struct rt_queue *q, uint32_t port, const ui
 {
     erps_err_t rc = ERPS_OK;
     bool signal = false;
-    erps_time_t when = rt_now(rt);
+    erps_time_t when = erpsi_rt_now(rt);
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     if (!q) {
         rt->in.rx_other++;
@@ -128,14 +128,14 @@ static erps_err_t put(erps_rt_t *rt, struct rt_queue *q, uint32_t port, const ui
                 ERPS_PORT_MEMSET(f->data + f->len, 0, ERPS_FRAME_MIN_LEN - (size_t)f->len);
                 f->len = ERPS_FRAME_MIN_LEN;
             }
-            signal = rt_post(rt);
+            signal = erpsi_rt_post(rt);
         } else {
             rc = ERPS_E_NOSPACE;
         }
     }
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     if (signal)
-        rt_signal(rt);
+        erpsi_rt_signal(rt);
     return rc;
 }
 
@@ -196,7 +196,8 @@ static struct rt_port *port_find_or_add(erps_rt_t *rt, uint32_t port)
     return p;
 }
 
-bool rt_latch_set(erps_rt_t *rt, struct rt_latch *l, unsigned state, unsigned failures, erps_time_t when)
+bool erpsi_rt_latch_set(erps_rt_t *rt, struct rt_latch *l, unsigned state, unsigned failures,
+                        erps_time_t when)
 {
     unsigned failed = state & ~(unsigned)l->state & failures;
     l->reports++;
@@ -233,24 +234,24 @@ static unsigned latch_take(struct rt_latch *l)
 static bool port_set(erps_rt_t *rt, struct rt_port *p, unsigned reason, bool failed, erps_time_t when)
 {
     unsigned state = failed ? p->in.state | reason : p->in.state & ~reason;
-    return rt_latch_set(rt, &p->in, state, reason, when);
+    return erpsi_rt_latch_set(rt, &p->in, state, reason, when);
 }
 
 erps_err_t erps_rt_link(erps_rt_t *rt, uint32_t port, bool up)
 {
     if (!rt)
         return ERPS_E_INVAL;
-    erps_time_t when = rt_now(rt);
+    erps_time_t when = erpsi_rt_now(rt);
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     /* With port_link() a ring asks for the state when it starts: no need to remember other ports. */
     struct rt_port *p = rt->p.port_link ? port_find(rt, port) : port_find_or_add(rt, port);
     erps_err_t rc = p || rt->p.port_link ? ERPS_OK : ERPS_E_NOSPACE;
     if (p)
         p->link_reports++;
-    bool signal = p && port_set(rt, p, ERPS_SF_LINK, !up, when) && rt_post(rt);
+    bool signal = p && port_set(rt, p, ERPS_SF_LINK, !up, when) && erpsi_rt_post(rt);
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     if (signal)
-        rt_signal(rt);
+        erpsi_rt_signal(rt);
     return rc;
 }
 
@@ -258,14 +259,14 @@ erps_err_t erps_rt_sf(erps_rt_t *rt, uint32_t port, bool failed)
 {
     if (!rt)
         return ERPS_E_INVAL;
-    erps_time_t when = rt_now(rt);
+    erps_time_t when = erpsi_rt_now(rt);
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     struct rt_port *p = failed ? port_find_or_add(rt, port) : port_find(rt, port);
     erps_err_t rc = p || !failed ? ERPS_OK : ERPS_E_NOSPACE;
-    bool signal = p && port_set(rt, p, ERPS_SF_EXTERNAL, failed, when) && rt_post(rt);
+    bool signal = p && port_set(rt, p, ERPS_SF_EXTERNAL, failed, when) && erpsi_rt_post(rt);
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     if (signal)
-        rt_signal(rt);
+        erpsi_rt_signal(rt);
     return rc;
 }
 
@@ -273,17 +274,17 @@ erps_err_t erps_rt_cc_event(erps_rt_t *rt, uint32_t id, unsigned state)
 {
     if (!rt || (state & ~RT_CC_ALL) != 0u)
         return ERPS_E_INVAL;
-    erps_time_t when = rt_now(rt);
+    erps_time_t when = erpsi_rt_now(rt);
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     struct rt_cc *s = rt->in.cc;
     while (s && (s->cfg.id != id || !s->hardware))
         s = s->next;
     erps_err_t rc = s ? ERPS_OK : ERPS_E_NOTFOUND;
     rt->in.stale_cc_events += !s;
-    bool signal = s && rt_latch_set(rt, &s->in, state, ERPS_CC_SF_MASK, when) && rt_post(rt);
+    bool signal = s && erpsi_rt_latch_set(rt, &s->in, state, ERPS_CC_SF_MASK, when) && erpsi_rt_post(rt);
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     if (signal)
-        rt_signal(rt);
+        erpsi_rt_signal(rt);
     return rc;
 }
 
@@ -295,7 +296,7 @@ static void port_forget(erps_rt_t *rt, struct rt_port *p)
 }
 
 /* Each state gives up to two events: it failed (even if it works again now), and the present state. */
-bool rt_event_next(erps_rt_t *rt, erps_time_t limit, struct rt_event *out)
+bool erpsi_rt_event_next(erps_rt_t *rt, erps_time_t limit, struct rt_event *out)
 {
     struct rt_latch *first = NULL;
     struct rt_port *port = NULL;
@@ -346,16 +347,16 @@ static unsigned port_refresh(erps_rt_t *rt, uint32_t port, bool first, bool *kno
     if (!p)
         return 0;
     int up = -1;
-    erps_time_t begin = rt_now(rt);
+    erps_time_t begin = erpsi_rt_now(rt);
     if (rt->p.port_link) {
         up = rt->p.port_link(rt->ctx, port);
-        rt_call_end(rt, "port_link", begin);
+        erpsi_rt_call_end(rt, "port_link", begin);
         *known = up >= 0;
     }
     bool signal = false;
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     if (up >= 0 && p->link_reports == reports)
-        signal = port_set(rt, p, ERPS_SF_LINK, up == 0, begin) && !first && rt_post(rt);
+        signal = port_set(rt, p, ERPS_SF_LINK, up == 0, begin) && !first && erpsi_rt_post(rt);
     else if (up >= 0)
         *known = (up == 0) == ((p->in.state & ERPS_SF_LINK) != 0u);
     if (first) {
@@ -365,11 +366,11 @@ static unsigned port_refresh(erps_rt_t *rt, uint32_t port, bool first, bool *kno
     unsigned reasons = p->in.state;
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     if (signal)
-        rt_signal(rt);
+        erpsi_rt_signal(rt);
     return reasons;
 }
 
-erps_err_t rt_port_use(erps_rt_t *rt, uint32_t port, unsigned *reasons)
+erps_err_t erpsi_rt_port_use(erps_rt_t *rt, uint32_t port, unsigned *reasons)
 {
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     struct rt_port *p = port_find_or_add(rt, port);
@@ -380,11 +381,11 @@ erps_err_t rt_port_use(erps_rt_t *rt, uint32_t port, unsigned *reasons)
     bool known;
     *reasons = port_refresh(rt, port, first, &known);
     if (!known)
-        rt_ask_again(rt);
+        erpsi_rt_ask_again(rt);
     return ERPS_OK;
 }
 
-void rt_port_release(erps_rt_t *rt, uint32_t port)
+void erpsi_rt_port_release(erps_rt_t *rt, uint32_t port)
 {
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     struct rt_port *p = port_find(rt, port);
@@ -395,7 +396,7 @@ void rt_port_release(erps_rt_t *rt, uint32_t port)
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
 }
 
-bool rt_ports_refresh(erps_rt_t *rt)
+bool erpsi_rt_ports_refresh(erps_rt_t *rt)
 {
     bool all_known = true;
     for (uint32_t i = 0;; i++) {
@@ -419,15 +420,15 @@ void erps_rt_resync(erps_rt_t *rt)
         return;
     ERPS_PORT_MUTEX_LOCK(&rt->lock);
     rt->in.resync = true;
-    bool signal = rt_post(rt);
+    bool signal = erpsi_rt_post(rt);
     ERPS_PORT_MUTEX_UNLOCK(&rt->lock);
     if (signal)
-        rt_signal(rt);
+        erpsi_rt_signal(rt);
 }
 
 /* ---- lifecycle -------------------------------------------------------------------------------- */
 
-erps_err_t rt_inbox_open(erps_rt_t *rt, uint32_t frames, uint32_t max_ports)
+erps_err_t erpsi_rt_inbox_open(erps_rt_t *rt, uint32_t frames, uint32_t max_ports)
 {
     if (ERPS_PORT_MUTEX_INIT(&rt->lock) != 0)
         return ERPS_E_PLATFORM;
@@ -436,13 +437,13 @@ erps_err_t rt_inbox_open(erps_rt_t *rt, uint32_t frames, uint32_t max_ports)
     rt->in.ports = (struct rt_port *)ERPS_PORT_MALLOC(max_ports * sizeof *rt->in.ports);
     if (!rt->in.ports || queue_open(&rt->in.raps, frames) != ERPS_OK ||
         queue_open(&rt->in.ccm, frames) != ERPS_OK) {
-        rt_inbox_close(rt);
+        erpsi_rt_inbox_close(rt);
         return ERPS_E_NOMEM;
     }
     return ERPS_OK;
 }
 
-void rt_inbox_close(erps_rt_t *rt)
+void erpsi_rt_inbox_close(erps_rt_t *rt)
 {
     ERPS_PORT_FREE(rt->in.raps.slot);
     ERPS_PORT_FREE(rt->in.ccm.slot);

@@ -14,7 +14,7 @@ static uint32_t depth(const erps_t *e)
     return e->cfg.history_depth ? e->cfg.history_depth : 1u;
 }
 
-void erps__trace_begin(erps_t *e, const erps_req_t *req, uint8_t row)
+void erpsi_trace_begin(erps_t *e, const erps_req_t *req, uint8_t row)
 {
     /* Filled outside the ring: the entry may be folded away, and must not cost the oldest one. */
     erps_trace_t *t = &e->pend;
@@ -24,18 +24,18 @@ void erps__trace_begin(erps_t *e, const erps_req_t *req, uint8_t row)
     t->req = *req;
     t->from = e->state;
     t->row = row;
-    t->ports_before = erps__ports_mask(e);
+    t->ports_before = erpsi_ports_mask(e);
     e->cur = t;
 }
 
-void erps__trace_action(erps_t *e, erps_action_t a)
+void erpsi_trace_action(erps_t *e, erps_action_t a)
 {
     erps_trace_t *t = e->cur;
     if (t && t->n_actions < ERPS_TRACE_MAX_ACTIONS)
         t->actions[t->n_actions++] = (uint8_t)a;
 }
 
-void erps__trace_tx(erps_t *e, const erps_raps_msg_t *m)
+void erpsi_trace_tx(erps_t *e, const erps_raps_msg_t *m)
 {
     if (e->cur)
         e->cur->tx = *m;
@@ -46,13 +46,13 @@ static bool is_noop(const erps_trace_t *t)
     return t->n_actions == 0 && t->from == t->to && t->ports_before == t->ports_after;
 }
 
-void erps__trace_end(erps_t *e)
+void erpsi_trace_end(erps_t *e)
 {
     erps_trace_t *t = e->cur;
     if (!t)
         return;
     t->to = e->state;
-    t->ports_after = erps__ports_mask(e);
+    t->ports_after = erpsi_ports_mask(e);
     e->cur = NULL;
     /* Periodic R-APS re-runs no-action rows (e.g. row 21 every 5 s in Protection). Fold such a
      * run into the previous entry when it is the same no-op, so history keeps the transitions. */
@@ -155,7 +155,7 @@ erps_err_t erps_get_status(const erps_t *e, erps_status_t *st)
     st->wtb_remaining = remaining(e, e->wtb_deadline);
     st->guard_remaining = remaining(e, e->guard_deadline);
     st->fop_pm = e->fop_pm;
-    st->revertive = erps__revertive(e);
+    st->revertive = erpsi_revertive(e);
     return ERPS_OK;
 }
 
@@ -268,7 +268,7 @@ static void text_config(struct out *o, const erps_t *e)
 {
     const erps_config_t *c = &e->cfg;
     char mac[24];
-    erps__fmt_mac(c->node_id, mac, sizeof mac);
+    erpsi_fmt_mac(c->node_id, mac, sizeof mac);
     outf(o, "ERP instance %s\n", c->name);
     outf(o, "  Ring ID %u, R-APS VID %u, MEL %u, node ID %s\n", c->ring_id, c->raps_vid, c->mel,
          mac);
@@ -279,9 +279,8 @@ static void text_config(struct out *o, const erps_t *e)
              c->port[c->rpl_port].name[0] ? c->port[c->rpl_port].name : "-");
     outf(o, "  Ports: 0=%s 1=%s\n", c->port[0].name[0] ? c->port[0].name : "-",
          c->port[1].name[0] ? c->port[1].name : "-");
-    outf(o, "  Mode: %s, compatible-version %u%s\n",
-         erps__revertive(e) ? "revertive" : "non-revertive", c->compat_version,
-         c->sw_raps_forwarding ? ", software R-APS forwarding" : "");
+    outf(o, "  Mode: %s, compatible-version %u%s\n", erpsi_revertive(e) ? "revertive" : "non-revertive",
+         c->compat_version, c->sw_raps_forwarding ? ", software R-APS forwarding" : "");
     char wtr[24], guard[24], ho[24], wtb[24];
     fmt_dur(ERPS_MSEC(c->wtr_ms), wtr, sizeof wtr);
     fmt_dur(ERPS_MSEC(c->guard_ms), guard, sizeof guard);
@@ -423,7 +422,7 @@ static void json_str(struct out *o, const char *s)
 static void json_mac(struct out *o, const uint8_t m[6])
 {
     char b[24];
-    erps__fmt_mac(m, b, sizeof b);
+    erpsi_fmt_mac(m, b, sizeof b);
     json_str(o, b);
 }
 
@@ -458,7 +457,7 @@ static void json_config(struct out *o, const erps_t *e)
     outf(o,
          "],\"revertive\":%s,\"compat_version\":%u,\"wtr_ms\":%u,\"guard_ms\":%u,"
          "\"wtb_ms\":%u,\"holdoff_ms\":%u,\"sw_raps_forwarding\":%s}",
-         erps__revertive(e) ? "true" : "false", c->compat_version, c->wtr_ms, c->guard_ms,
+         erpsi_revertive(e) ? "true" : "false", c->compat_version, c->wtr_ms, c->guard_ms,
          c->guard_ms + ERPS_WTB_EXTRA_MS, c->holdoff_ms, c->sw_raps_forwarding ? "true" : "false");
 }
 

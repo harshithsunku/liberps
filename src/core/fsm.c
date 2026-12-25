@@ -18,12 +18,12 @@
 
 static void block(erps_t *e, erps_port_t p)
 {
-    erps__port_set(e, p, true);
+    erpsi_port_set(e, p, true);
 }
 
 static void unblock(erps_t *e, erps_port_t p)
 {
-    erps__port_set(e, p, false);
+    erpsi_port_set(e, p, false);
 }
 
 /* a) Block requested ring port */
@@ -35,7 +35,7 @@ static void block_requested(erps_t *e, const erps_req_t *r)
 /* b) Unblock non-requested ring port */
 static void unblock_non_requested(erps_t *e, const erps_req_t *r)
 {
-    unblock(e, erps__other(r->port));
+    unblock(e, erpsi_other(r->port));
 }
 
 /* c) Block failed ring port (every port with a declared SF) */
@@ -93,8 +93,8 @@ static void unblock_ring_ports(erps_t *e)
 static void start_wtr(erps_t *e)
 {
     if (e->wtr_deadline == ERPS_TIME_NEVER) {
-        e->wtr_deadline = erps__deadline_after(e, e->cfg.wtr_ms);
-        erps__trace_action(e, ERPS_ACT_START_WTR);
+        e->wtr_deadline = erpsi_deadline_after(e, e->cfg.wtr_ms);
+        erpsi_trace_action(e, ERPS_ACT_START_WTR);
     }
 }
 
@@ -102,15 +102,15 @@ static void stop_wtr(erps_t *e)
 {
     if (e->wtr_deadline != ERPS_TIME_NEVER) {
         e->wtr_deadline = ERPS_TIME_NEVER;
-        erps__trace_action(e, ERPS_ACT_STOP_WTR);
+        erpsi_trace_action(e, ERPS_ACT_STOP_WTR);
     }
 }
 
 static void start_wtb(erps_t *e)
 {
     if (e->wtb_deadline == ERPS_TIME_NEVER) {
-        e->wtb_deadline = erps__deadline_after(e, (uint64_t)e->cfg.guard_ms + ERPS_WTB_EXTRA_MS);
-        erps__trace_action(e, ERPS_ACT_START_WTB);
+        e->wtb_deadline = erpsi_deadline_after(e, (uint64_t)e->cfg.guard_ms + ERPS_WTB_EXTRA_MS);
+        erpsi_trace_action(e, ERPS_ACT_START_WTB);
     }
 }
 
@@ -118,36 +118,36 @@ static void stop_wtb(erps_t *e)
 {
     if (e->wtb_deadline != ERPS_TIME_NEVER) {
         e->wtb_deadline = ERPS_TIME_NEVER;
-        erps__trace_action(e, ERPS_ACT_STOP_WTB);
+        erpsi_trace_action(e, ERPS_ACT_STOP_WTB);
     }
 }
 
 /* n) Start guard timer — (re)starts it. o) Stop guard timer. */
 static void start_guard(erps_t *e)
 {
-    e->guard_deadline = erps__deadline_after(e, e->cfg.guard_ms);
-    erps__trace_action(e, ERPS_ACT_START_GUARD);
+    e->guard_deadline = erpsi_deadline_after(e, e->cfg.guard_ms);
+    erpsi_trace_action(e, ERPS_ACT_START_GUARD);
 }
 
 static void stop_guard(erps_t *e)
 {
     if (e->guard_deadline != ERPS_TIME_NEVER) {
         e->guard_deadline = ERPS_TIME_NEVER;
-        erps__trace_action(e, ERPS_ACT_STOP_GUARD);
+        erpsi_trace_action(e, ERPS_ACT_STOP_GUARD);
     }
 }
 
 /* p) Stop Tx R-APS */
 static void stop_tx(erps_t *e)
 {
-    erps__tx_stop(e);
+    erpsi_tx_stop(e);
 }
 
 /* r) Flush FDB */
 static void flush(erps_t *e)
 {
-    erps__trace_action(e, ERPS_ACT_FLUSH);
-    erps__flush_request(e);
+    erpsi_trace_action(e, ERPS_ACT_FLUSH);
+    erpsi_flush_request(e);
 }
 
 /*
@@ -176,7 +176,7 @@ static void tx(erps_t *e, uint8_t code, bool rb, bool dnf, erps_port_t subject)
     m.bpr = bpr_for(e, subject);
     m.status = erps_status_octet(rb, dnf, m.bpr);
     ERPS_PORT_MEMCPY(m.node_id, e->cfg.node_id, 6);
-    erps__tx_start(e, &m);
+    erpsi_tx_start(e, &m);
 }
 
 static bool any_port_blocked(const erps_t *e)
@@ -265,7 +265,7 @@ static erps_state_t ms_switch(erps_t *e, const erps_req_t *r, erps_state_t next)
 static erps_state_t fs_switch_from_pending(erps_t *e, const erps_req_t *r, erps_state_t next)
 {
     switch_to_requested(e, r, ERPS_RAPS_FS);
-    if (erps__is_owner(e)) {
+    if (erpsi_is_owner(e)) {
         stop_wtr(e);
         stop_wtb(e);
     }
@@ -275,7 +275,7 @@ static erps_state_t fs_switch_from_pending(erps_t *e, const erps_req_t *r, erps_
 /* Row 65: if owner stop WTR/WTB, then as row 9 */
 static erps_state_t ms_switch_from_pending(erps_t *e, const erps_req_t *r, erps_state_t next)
 {
-    if (erps__is_owner(e)) {
+    if (erpsi_is_owner(e)) {
         stop_wtr(e);
         stop_wtb(e);
     }
@@ -305,7 +305,7 @@ static erps_state_t raps_fs(erps_t *e, const erps_req_t *r, erps_state_t next)
 static erps_state_t raps_fs_from_pending(erps_t *e, const erps_req_t *r, erps_state_t next)
 {
     raps_fs(e, r, next);
-    if (erps__is_owner(e)) {
+    if (erpsi_is_owner(e)) {
         stop_wtr(e);
         stop_wtb(e);
     }
@@ -337,7 +337,7 @@ static erps_state_t local_sf(erps_t *e, const erps_req_t *r, erps_state_t next)
 static erps_state_t local_sf_from_pending(erps_t *e, const erps_req_t *r, erps_state_t next)
 {
     local_sf_actions(e, r);
-    if (erps__is_owner(e)) {
+    if (erpsi_is_owner(e)) {
         stop_wtr(e);
         stop_wtb(e);
     }
@@ -358,7 +358,7 @@ static erps_state_t unblock_non_failed_stop_tx_from_pending(erps_t *e, const erp
                                                             erps_state_t next)
 {
     unblock_non_failed_stop_tx(e, r, next);
-    if (erps__is_owner(e)) {
+    if (erpsi_is_owner(e)) {
         stop_wtr(e);
         stop_wtb(e);
     }
@@ -370,7 +370,7 @@ static erps_state_t raps_nr_rb_idle(erps_t *e, const erps_req_t *r, erps_state_t
 {
     (void)r;
     unblock_non_rpl(e);
-    if (!erps__is_owner(e))
+    if (!erpsi_is_owner(e))
         stop_tx(e);
     return next;
 }
@@ -390,7 +390,7 @@ static erps_state_t clear_sf_protection(erps_t *e, const erps_req_t *r, erps_sta
 {
     start_guard(e);
     tx(e, ERPS_RAPS_NR, false, false, r->port);
-    if (erps__is_owner(e) && erps__revertive(e))
+    if (erpsi_is_owner(e) && erpsi_revertive(e))
         start_wtr(e);
     return next;
 }
@@ -399,7 +399,7 @@ static erps_state_t clear_sf_protection(erps_t *e, const erps_req_t *r, erps_sta
 static erps_state_t owner_start_wtr(erps_t *e, const erps_req_t *r, erps_state_t next)
 {
     (void)r;
-    if (erps__is_owner(e) && erps__revertive(e))
+    if (erpsi_is_owner(e) && erpsi_revertive(e))
         start_wtr(e);
     return next;
 }
@@ -408,7 +408,7 @@ static erps_state_t owner_start_wtr(erps_t *e, const erps_req_t *r, erps_state_t
 static erps_state_t owner_start_wtb(erps_t *e, const erps_req_t *r, erps_state_t next)
 {
     (void)r;
-    if (erps__is_owner(e) && erps__revertive(e))
+    if (erpsi_is_owner(e) && erpsi_revertive(e))
         start_wtb(e);
     return next;
 }
@@ -420,7 +420,7 @@ static erps_state_t clear_command(erps_t *e, const erps_req_t *r, erps_state_t n
     if (any_port_blocked(e)) {
         start_guard(e);
         tx(e, ERPS_RAPS_NR, false, false, ERPS_PORT_NONE);
-        if (erps__is_owner(e) && erps__revertive(e))
+        if (erpsi_is_owner(e) && erpsi_revertive(e))
             start_wtb(e);
     }
     return next;
@@ -452,7 +452,7 @@ static void owner_revert(erps_t *e)
 static erps_state_t clear_pending(erps_t *e, const erps_req_t *r, erps_state_t next)
 {
     (void)r;
-    if (erps__is_owner(e)) {
+    if (erpsi_is_owner(e)) {
         stop_wtr(e);
         stop_wtb(e);
         owner_revert(e);
@@ -464,7 +464,7 @@ static erps_state_t clear_pending(erps_t *e, const erps_req_t *r, erps_state_t n
 static erps_state_t wtr_expires(erps_t *e, const erps_req_t *r, erps_state_t next)
 {
     (void)r;
-    if (erps__is_owner(e)) {
+    if (erpsi_is_owner(e)) {
         stop_wtb(e);
         owner_revert(e);
     }
@@ -475,7 +475,7 @@ static erps_state_t wtr_expires(erps_t *e, const erps_req_t *r, erps_state_t nex
 static erps_state_t wtb_expires(erps_t *e, const erps_req_t *r, erps_state_t next)
 {
     (void)r;
-    if (erps__is_owner(e)) {
+    if (erpsi_is_owner(e)) {
         stop_wtr(e);
         owner_revert(e);
     }
@@ -486,7 +486,7 @@ static erps_state_t wtb_expires(erps_t *e, const erps_req_t *r, erps_state_t nex
 static erps_state_t raps_nr_rb_pending(erps_t *e, const erps_req_t *r, erps_state_t next)
 {
     (void)r;
-    if (erps__is_owner(e)) {
+    if (erpsi_is_owner(e)) {
         stop_wtr(e);
         stop_wtb(e);
     }
@@ -494,7 +494,7 @@ static erps_state_t raps_nr_rb_pending(erps_t *e, const erps_req_t *r, erps_stat
         unblock_ring_ports(e);
         stop_tx(e);
     }
-    if (erps__is_neighbour(e)) {
+    if (erpsi_is_neighbour(e)) {
         block_rpl(e);
         unblock_non_rpl(e);
         stop_tx(e);
@@ -624,20 +624,20 @@ static_assert(FSM_FIRST_ROW + 5 * FSM_REQS - 1 == ERPS_ROWS, "Table 10-2 ends wi
 
 static const struct fsm_row *row_for(erps_state_t s, erps_req_type_t t)
 {
-    if (!erps__state_valid(s) || (int)t < (int)ERPS_REQ_RAPS_NR || (int)t > (int)ERPS_REQ_CLEAR)
+    if (!erpsi_state_valid(s) || (int)t < (int)ERPS_REQ_RAPS_NR || (int)t > (int)ERPS_REQ_CLEAR)
         return NULL;
     const struct fsm_row *row =
         &fsm_table[((int)s - ERPS_STATE_IDLE) * FSM_REQS + (ERPS_REQ_CLEAR - (int)t)];
     return row->state == s && row->req == t ? row : NULL;
 }
 
-uint8_t erps__fsm_row(erps_state_t s, erps_req_type_t t)
+uint8_t erpsi_fsm_row(erps_state_t s, erps_req_type_t t)
 {
     const struct fsm_row *row = row_for(s, t);
     return row ? row->row : 0;
 }
 
-bool erps__fsm_row_is_noop(erps_state_t s, erps_req_type_t t)
+bool erpsi_fsm_row_is_noop(erps_state_t s, erps_req_type_t t)
 {
     const struct fsm_row *row = row_for(s, t);
     return !row || (row->fn == no_action && row->next == s);
@@ -672,37 +672,37 @@ static void set_state(erps_t *e, erps_state_t to, uint8_t row, erps_req_type_t r
 
     ERPS_LOG(e, INFO, FSM, "state %s -> %s (row %u, %s)", erps_state_str(from),
               erps_state_str(to), row, erps_req_type_str(req));
-    erps_event_t ev = erps__event(ERPS_EV_STATE_CHANGE);
+    erps_event_t ev = erpsi_event(ERPS_EV_STATE_CHANGE);
     ev.u.state.from = from;
     ev.u.state.to = to;
     ev.u.state.row = row;
     ev.u.state.req = req;
-    erps__notify(e, &ev);
+    erpsi_notify(e, &ev);
 }
 
-void erps__fsm_init(erps_t *e)
+void erpsi_fsm_init(erps_t *e)
 {
     erps_req_t req;
     ERPS_PORT_MEMSET(&req, 0, sizeof req);
     req.type = ERPS_REQ_INIT;
     req.port = ERPS_PORT_NONE;
-    erps__trace_begin(e, &req, 1);
+    erpsi_trace_begin(e, &req, 1);
 
     /* Row 1 */
     stop_guard(e);
     stop_wtr(e);
     stop_wtb(e);
-    if (erps__is_owner(e)) {
+    if (erpsi_is_owner(e)) {
         block_rpl(e);
         unblock_non_rpl(e);
         tx(e, ERPS_RAPS_NR, false, false, e->cfg.rpl_port);
-        if (erps__revertive(e)) {
+        if (erpsi_revertive(e)) {
             if (e->cfg.init_wtb)
                 start_wtb(e); /* App. VIII Table VIII.1 row 1 (opt-in) */
             else
                 start_wtr(e);
         }
-    } else if (erps__is_neighbour(e)) {
+    } else if (erpsi_is_neighbour(e)) {
         block_rpl(e);
         unblock_non_rpl(e);
         tx(e, ERPS_RAPS_NR, false, false, e->cfg.rpl_port);
@@ -718,29 +718,29 @@ void erps__fsm_init(erps_t *e)
     e->last_row = 1;
     mark_row(e, 1);
     e->ctr.fsm_runs++;
-    erps__trace_end(e);
+    erpsi_trace_end(e);
 }
 
-void erps__fsm_run(erps_t *e, const erps_req_t *req)
+void erpsi_fsm_run(erps_t *e, const erps_req_t *req)
 {
     const struct fsm_row *row = row_for(e->state, req->type);
     if (!row) {
         /* Every (state, request) pair of Table 10-2 is defined, so one of the two is damaged. */
-        erps__internal_error(e, "no row of Table 10-2 for this state and request");
+        erpsi_internal_error(e, "no row of Table 10-2 for this state and request");
         return;
     }
 
-    erps__trace_begin(e, req, row->row);
+    erpsi_trace_begin(e, req, row->row);
     erps_state_t next = row->fn(e, req, row->next);
     set_state(e, next, row->row, req->type);
     e->top = *req;
     e->last_row = row->row;
     mark_row(e, row->row);
     e->ctr.fsm_runs++;
-    erps__trace_end(e);
+    erpsi_trace_end(e);
 }
 
-void erps__test_set_state(erps_t *e, erps_state_t s)
+void erpsi_test_set_state(erps_t *e, erps_state_t s)
 {
     e->state = s;
 }

@@ -74,7 +74,7 @@ static const struct keyword {
 static const struct keyword *find_keyword(const char *word)
 {
     for (size_t i = 0; i < sizeof keywords / sizeof keywords[0]; i++)
-        if (cli_is(word, keywords[i].word))
+        if (erpsi_cli_is(word, keywords[i].word))
             return &keywords[i];
     return NULL;
 }
@@ -84,41 +84,42 @@ static const struct keyword *find_keyword(const char *word)
 static erps_err_t set_port(struct cli *c, erps_port_cfg_t *port, const char *name)
 {
     if (!erps_name_valid(name))
-        return cli_fail(c, ERPS_E_INVAL,
-                        "a port name is 1..%d visible ASCII characters without quotes or backslashes",
-                        ERPS_PORT_NAME_MAX - 1);
+        return erpsi_cli_fail(c, ERPS_E_INVAL,
+                              "a port name is 1..%d visible ASCII characters without quotes or backslashes",
+                              ERPS_PORT_NAME_MAX - 1);
     ERPS_PORT_MEMSET(port, 0, sizeof *port);
     (void)ERPS_PORT_SNPRINTF(port->name, sizeof port->name, "%s", name);
     const erps_platform_t *p = &c->rt->p;
     uint32_t handle;
     uint8_t mac[6];
     if (p->port_lookup && p->port_lookup(c->rt->ctx, name, &handle, mac) != 0)
-        cli_out(c, "note: there is no port %s now; it must exist when the ring is enabled\n", name);
+        erpsi_cli_out(c, "note: there is no port %s now; it must exist when the ring is enabled\n", name);
     return ERPS_OK;
 }
 
 static erps_err_t set_role(struct cli *c, erps_config_t *cfg, const char *v)
 {
-    if (cli_is(v, "owner") || cli_is(v, "rpl-owner"))
+    if (erpsi_cli_is(v, "owner") || erpsi_cli_is(v, "rpl-owner"))
         cfg->role = ERPS_ROLE_RPL_OWNER;
-    else if (cli_is(v, "neighbour") || cli_is(v, "neighbor") || cli_is(v, "rpl-neighbour"))
+    else if (erpsi_cli_is(v, "neighbour") || erpsi_cli_is(v, "neighbor") || erpsi_cli_is(v, "rpl-neighbour"))
         cfg->role = ERPS_ROLE_RPL_NEIGHBOUR;
-    else if (cli_is(v, "none"))
+    else if (erpsi_cli_is(v, "none"))
         cfg->role = ERPS_ROLE_NONE;
     else
-        return cli_fail(c, ERPS_E_INVAL, "role must be owner, neighbour or none");
+        return erpsi_cli_fail(c, ERPS_E_INVAL, "role must be owner, neighbour or none");
     return ERPS_OK;
 }
 
 /* protected-vlans <list> replaces the set; add <list> and remove <list> change it. */
 static erps_err_t set_vlans(struct cli *c, erps_vlans_t *set, const char *v, const char *list)
 {
-    bool add = cli_is(v, "add"), edit = add || cli_is(v, "remove");
+    bool add = erpsi_cli_is(v, "add"), edit = add || erpsi_cli_is(v, "remove");
     erps_vlans_t given;
     if (edit && !list)
-        return cli_fail(c, ERPS_E_INVAL, "protected-vlans %s: missing value", v);
-    if (!cli_parse_vlans(edit ? list : v, &given))
-        return cli_fail(c, ERPS_E_INVAL, "protected-vlans: bad list '%s' (e.g. 10-20,30)", edit ? list : v);
+        return erpsi_cli_fail(c, ERPS_E_INVAL, "protected-vlans %s: missing value", v);
+    if (!erpsi_cli_parse_vlans(edit ? list : v, &given))
+        return erpsi_cli_fail(c, ERPS_E_INVAL, "protected-vlans: bad list '%s' (e.g. 10-20,30)",
+                              edit ? list : v);
     if (!edit) {
         *set = given;
         return ERPS_OK;
@@ -136,29 +137,30 @@ static erps_err_t set_text(struct cli *c, erps_ring_config_t *r, const struct ke
     case KEY_PORT1:
         return set_port(c, &cfg->port[k->key == KEY_PORT1], v);
     case KEY_NODE_ID:
-        if (cli_is(v, "auto"))
+        if (erpsi_cli_is(v, "auto"))
             ERPS_PORT_MEMSET(cfg->node_id, 0, sizeof cfg->node_id);
-        else if (!cli_parse_mac(v, cfg->node_id))
-            return cli_fail(c, ERPS_E_INVAL, "node-id must be a MAC address or 'auto'");
+        else if (!erpsi_cli_parse_mac(v, cfg->node_id))
+            return erpsi_cli_fail(c, ERPS_E_INVAL, "node-id must be a MAC address or 'auto'");
         return ERPS_OK;
     case KEY_ROLE:
         return set_role(c, cfg, v);
     case KEY_RPL_PORT:
-        return cli_parse_port(v, &cfg->rpl_port) ? ERPS_OK
-                                                 : cli_fail(c, ERPS_E_INVAL, "rpl-port must be 0 or 1");
+        return erpsi_cli_parse_port(v, &cfg->rpl_port)
+                 ? ERPS_OK
+                 : erpsi_cli_fail(c, ERPS_E_INVAL, "rpl-port must be 0 or 1");
     case KEY_INIT_TIMER:
-        if (!cli_is(v, "wtb") && !cli_is(v, "wtr"))
-            return cli_fail(c, ERPS_E_INVAL, "init-timer must be wtr or wtb");
-        cfg->init_wtb = cli_is(v, "wtb");
+        if (!erpsi_cli_is(v, "wtb") && !erpsi_cli_is(v, "wtr"))
+            return erpsi_cli_fail(c, ERPS_E_INVAL, "init-timer must be wtr or wtb");
+        cfg->init_wtb = erpsi_cli_is(v, "wtb");
         return ERPS_OK;
     default:
-        return cli_parse_shutdown(v, &r->shutdown)
-                   ? ERPS_OK
-                   : cli_fail(c, ERPS_E_INVAL, "shutdown-action must be block, keep or forward");
+        return erpsi_cli_parse_shutdown(v, &r->shutdown)
+                 ? ERPS_OK
+                 : erpsi_cli_fail(c, ERPS_E_INVAL, "shutdown-action must be block, keep or forward");
     }
 }
 
-/* ---- continuity-check ... ------------------------------------------------------------------------------- */
+/* ---- continuity-check ... ------------------------------------------------------------------------------ */
 
 /* One setting, t[0], of the port @p. Returns the number of words used, or 0 after a message. */
 static int set_cc_port(struct cli *c, erps_cc_port_config_t *p, char **t, int n)
@@ -174,25 +176,38 @@ static int set_cc_port(struct cli *c, erps_cc_port_config_t *p, char **t, int n)
                   { "meg-id", "icc <1-13 letters or digits>, ieee [<domain>/]<name>, or hex <digits>" } };
     enum { INTERVAL, LEVEL, VLAN, PRIORITY, MEP, PEER, MEG_ID, COUNT };
     int k = 0;
-    while (k < COUNT && !cli_is(t[0], words[k].word))
+    while (k < COUNT && !erpsi_cli_is(t[0], words[k].word))
         k++;
     if (k == COUNT) {
-        (void)cli_fail(c, ERPS_E_INVAL, "continuity-check: unknown keyword '%s' (try 'help')", t[0]);
+        (void)erpsi_cli_fail(c, ERPS_E_INVAL, "continuity-check: unknown keyword '%s' (try 'help')", t[0]);
         return 0;
     }
     uint32_t v = 0;
     const char *text = n > 1 ? t[1] : NULL;
     bool ok = false;
     switch (k) {
-    case INTERVAL: ok = cli_parse_cc_interval(text, &p->interval); break;
-    case LEVEL: ok = cli_parse_uint(text, 0, 7, &v); break;
-    case VLAN: ok = cli_is(text, "untagged") || cli_parse_uint(text, 1, 4094, &v); break;
-    case PRIORITY: ok = cli_parse_uint(text, 0, 7, &v); break;
-    case MEG_ID: ok = n > 2 && cli_parse_meg_id(text, t[2], p->meg_id); break;
-    default: ok = cli_parse_uint(text, 1, 8191, &v); break;
+    case INTERVAL:
+        ok = erpsi_cli_parse_cc_interval(text, &p->interval);
+        break;
+    case LEVEL:
+        ok = erpsi_cli_parse_uint(text, 0, 7, &v);
+        break;
+    case VLAN:
+        ok = erpsi_cli_is(text, "untagged") || erpsi_cli_parse_uint(text, 1, 4094, &v);
+        break;
+    case PRIORITY:
+        ok = erpsi_cli_parse_uint(text, 0, 7, &v);
+        break;
+    case MEG_ID:
+        ok = n > 2 && erpsi_cli_parse_meg_id(text, t[2], p->meg_id);
+        break;
+    default:
+        ok = erpsi_cli_parse_uint(text, 1, 8191, &v);
+        break;
     }
     if (!ok) {
-        (void)cli_fail(c, ERPS_E_INVAL, "continuity-check %s: expected %s", words[k].word, words[k].values);
+        (void)erpsi_cli_fail(c, ERPS_E_INVAL, "continuity-check %s: expected %s", words[k].word,
+                             words[k].values);
         return 0;
     }
     switch (k) {
@@ -212,18 +227,18 @@ static erps_err_t set_cc(struct cli *c, erps_cc_config_t *cc, char **t, int n)
 {
     int first = 0, last = 1;
     if (n == 0)
-        return cli_fail(c, ERPS_E_INVAL, "continuity-check: missing keyword (try 'help')");
+        return erpsi_cli_fail(c, ERPS_E_INVAL, "continuity-check: missing keyword (try 'help')");
     for (int i = 0; i < n;) {
         const char *v = i + 1 < n ? t[i + 1] : NULL;
         erps_port_t port;
-        if (cli_is(t[i], "mode")) {
-            if (!cli_parse_cc_mode(v, &cc->mode))
-                return cli_fail(c, ERPS_E_INVAL,
-                                "continuity-check mode: expected off, software, hardware or auto");
+        if (erpsi_cli_is(t[i], "mode")) {
+            if (!erpsi_cli_parse_cc_mode(v, &cc->mode))
+                return erpsi_cli_fail(c, ERPS_E_INVAL,
+                                      "continuity-check mode: expected off, software, hardware or auto");
             i += 2;
-        } else if (cli_is(t[i], "port")) {
-            if (!cli_parse_port(v, &port))
-                return cli_fail(c, ERPS_E_INVAL, "continuity-check port: expected 0 or 1");
+        } else if (erpsi_cli_is(t[i], "port")) {
+            if (!erpsi_cli_parse_port(v, &port))
+                return erpsi_cli_fail(c, ERPS_E_INVAL, "continuity-check port: expected 0 or 1");
             first = last = port == ERPS_PORT1;
             i += 2;
         } else {
@@ -267,33 +282,34 @@ static erps_err_t set_words(struct cli *c, erps_ring_config_t *r, char **t, int 
     for (int i = 0; i < n; i++) {
         const struct keyword *k = find_keyword(t[i]);
         if (!k)
-            return cli_fail(c, ERPS_E_INVAL, "unknown keyword '%s' (try 'help')", t[i]);
+            return erpsi_cli_fail(c, ERPS_E_INVAL, "unknown keyword '%s' (try 'help')", t[i]);
         if (k->key == KEY_CC)
             return set_cc(c, &r->cc, t + i + 1, n - i - 1);
         if (k->key == KEY_TIMERS) {
             const struct keyword *next = i + 1 < n ? find_keyword(t[i + 1]) : NULL;
             if (!next || (next->key != KEY_WTR && next->key != KEY_GUARD && next->key != KEY_HOLDOFF))
-                return cli_fail(c, ERPS_E_INVAL, "timers: expected wtr, guard or holdoff");
+                return erpsi_cli_fail(c, ERPS_E_INVAL, "timers: expected wtr, guard or holdoff");
         }
         const char *v = NULL;
         if (k->value != NONE) {
             if (++i == n)
-                return cli_fail(c, ERPS_E_INVAL, "%s: missing value", k->word);
+                return erpsi_cli_fail(c, ERPS_E_INVAL, "%s: missing value", k->word);
             v = t[i];
         }
         uint32_t number = 0;
         bool on = false;
         erps_err_t rc = ERPS_OK;
-        if (k->value == NUMBER && !cli_parse_uint(v, k->min, k->max, &number))
-            return cli_fail(c, ERPS_E_INVAL, "%s must be %u..%u", k->word, (unsigned)k->min, (unsigned)k->max);
-        if (k->value == DURATION && !cli_parse_duration(v, &number))
-            return cli_fail(c, ERPS_E_INVAL, "%s: bad duration '%s' (e.g. 5m, 500ms, 2s)", k->word, v);
-        if (k->value == ONOFF && !cli_parse_onoff(v, &on))
-            return cli_fail(c, ERPS_E_INVAL, "%s: expected on|off", k->word);
+        if (k->value == NUMBER && !erpsi_cli_parse_uint(v, k->min, k->max, &number))
+            return erpsi_cli_fail(c, ERPS_E_INVAL, "%s must be %u..%u", k->word, (unsigned)k->min,
+                                  (unsigned)k->max);
+        if (k->value == DURATION && !erpsi_cli_parse_duration(v, &number))
+            return erpsi_cli_fail(c, ERPS_E_INVAL, "%s: bad duration '%s' (e.g. 5m, 500ms, 2s)", k->word, v);
+        if (k->value == ONOFF && !erpsi_cli_parse_onoff(v, &on))
+            return erpsi_cli_fail(c, ERPS_E_INVAL, "%s: expected on|off", k->word);
         if (k->key == KEY_VLANS) {
             const char *list = i + 1 < n ? t[i + 1] : NULL;
             rc = set_vlans(c, &r->vlans, v, list);
-            i += cli_is(v, "add") || cli_is(v, "remove");
+            i += erpsi_cli_is(v, "add") || erpsi_cli_is(v, "remove");
         } else if (k->value == TEXT) {
             rc = set_text(c, r, k, v);
         } else {
@@ -305,56 +321,57 @@ static erps_err_t set_words(struct cli *c, erps_ring_config_t *r, char **t, int 
     return ERPS_OK;
 }
 
-/* ---- commands --------------------------------------------------------------------------------------------- */
+/* ---- commands ------------------------------------------------------------------------------------------ */
 
 static erps_err_t apply(struct cli *c, const erps_ring_config_t *cfg, unsigned flags)
 {
     char why[256];
-    erps_err_t rc = rt_ring_apply(c->rt, cfg, flags, why, sizeof why);
-    return rc == ERPS_OK ? rc : cli_fail(c, rc, "ring %s: %s", cfg->cfg.name, why);
+    erps_err_t rc = erpsi_rt_ring_apply(c->rt, cfg, flags, why, sizeof why);
+    return rc == ERPS_OK ? rc : erpsi_cli_fail(c, rc, "ring %s: %s", cfg->cfg.name, why);
 }
 
 static erps_err_t operate(struct cli *c, const struct rt_ring *r, char **t, int n)
 {
     const char *name = t[2], *k = t[3];
-    bool forced = cli_is(k, "force-switch"), manual = cli_is(k, "manual-switch");
+    bool forced = erpsi_cli_is(k, "force-switch"), manual = erpsi_cli_is(k, "manual-switch");
     erps_port_t port = ERPS_PORT_NONE;
     if (forced || manual) {
-        const char *word = n == 6 && cli_is(t[4], "port") ? t[5] : n == 5 ? t[4] : NULL;
-        if (!cli_parse_port(word, &port))
-            return cli_fail(c, ERPS_E_INVAL, "usage: erps ring %s %s port <0|1>", name, k);
+        const char *word = n == 6 && erpsi_cli_is(t[4], "port") ? t[5] : n == 5 ? t[4] : NULL;
+        if (!erpsi_cli_parse_port(word, &port))
+            return erpsi_cli_fail(c, ERPS_E_INVAL, "usage: erps ring %s %s port <0|1>", name, k);
     } else if (n != 4) {
-        return cli_fail(c, ERPS_E_INVAL, "usage: erps ring %s %s%s", name, k,
-                        cli_is(k, "clear") ? " (for counters: clear erps ring <name> counters)" : "");
+        return erpsi_cli_fail(c, ERPS_E_INVAL, "usage: erps ring %s %s%s", name, k,
+                              erpsi_cli_is(k, "clear") ? " (for counters: clear erps ring <name> counters)"
+                                                       : "");
     }
     if (!r)
-        return cli_fail(c, ERPS_E_NOTFOUND, "no ring %s", name);
+        return erpsi_cli_fail(c, ERPS_E_NOTFOUND, "no ring %s", name);
     if (!r->e)
-        return cli_fail(c, ERPS_E_STATE, "ring %s is not enabled", name);
-    if (cli_is(k, "flush-event")) {
+        return erpsi_cli_fail(c, ERPS_E_STATE, "ring %s is not enabled", name);
+    if (erpsi_cli_is(k, "flush-event")) {
         erps_err_t rc = erps_send_flush_event(r->e, c->rt->now);
-        return rc == ERPS_OK ? rc : cli_fail(c, rc, "%s", erps_strerror(rc));
+        return rc == ERPS_OK ? rc : erpsi_cli_fail(c, rc, "%s", erps_strerror(rc));
     }
     erps_cmd_t cmd = forced ? ERPS_CMD_FORCED_SWITCH : manual ? ERPS_CMD_MANUAL_SWITCH : ERPS_CMD_CLEAR;
     erps_reject_t why = ERPS_REJECT_NONE;
     erps_err_t rc = erps_command(r->e, cmd, port, c->rt->now, &why);
     if (rc == ERPS_E_REJECTED)
-        return cli_fail(c, rc, "%s rejected: %s", erps_cmd_str(cmd), erps_reject_str(why));
-    return rc == ERPS_OK ? rc : cli_fail(c, rc, "%s", erps_strerror(rc));
+        return erpsi_cli_fail(c, rc, "%s rejected: %s", erps_cmd_str(cmd), erps_reject_str(why));
+    return rc == ERPS_OK ? rc : erpsi_cli_fail(c, rc, "%s", erps_strerror(rc));
 }
 
-erps_err_t cli_cmd_ring(struct cli *c, char **t, int n)
+erps_err_t erpsi_cli_cmd_ring(struct cli *c, char **t, int n)
 {
     if (n < 4)
-        return cli_fail(c, ERPS_E_INVAL, "usage: erps ring <name> <keyword> ...");
+        return erpsi_cli_fail(c, ERPS_E_INVAL, "usage: erps ring <name> <keyword> ...");
     const char *name = t[2], *k = t[3];
     if (!erps_name_valid(name))
-        return cli_fail(c, ERPS_E_INVAL,
-                        "a ring name is 1..%d visible ASCII characters without quotes or backslashes",
-                        ERPS_NAME_MAX - 1);
-    const struct rt_ring *r = rt_ring_find(c->rt, name);
-    if (cli_is(k, "force-switch") || cli_is(k, "manual-switch") || cli_is(k, "clear") ||
-        cli_is(k, "flush-event"))
+        return erpsi_cli_fail(c, ERPS_E_INVAL,
+                              "a ring name is 1..%d visible ASCII characters without quotes or backslashes",
+                              ERPS_NAME_MAX - 1);
+    const struct rt_ring *r = erpsi_rt_ring_find(c->rt, name);
+    if (erpsi_cli_is(k, "force-switch") || erpsi_cli_is(k, "manual-switch") || erpsi_cli_is(k, "clear") ||
+        erpsi_cli_is(k, "flush-event"))
         return operate(c, r, t, n);
 
     erps_ring_config_t cfg;
@@ -366,34 +383,34 @@ erps_err_t cli_cmd_ring(struct cli *c, char **t, int n)
         cfg.cfg.log_level = c->rt->log_level;
         cfg.cfg.debug = c->rt->debug;
     }
-    bool restart = cli_is(k, "restart");
-    if (restart || cli_is(k, "enable") || cli_is(k, "disable")) {
+    bool restart = erpsi_cli_is(k, "restart");
+    if (restart || erpsi_cli_is(k, "enable") || erpsi_cli_is(k, "disable")) {
         if (n != 4)
-            return cli_fail(c, ERPS_E_INVAL, "usage: erps ring %s %s", name, k);
+            return erpsi_cli_fail(c, ERPS_E_INVAL, "usage: erps ring %s %s", name, k);
         if (!r)
-            return cli_fail(c, ERPS_E_NOTFOUND, "no ring %s", name);
+            return erpsi_cli_fail(c, ERPS_E_NOTFOUND, "no ring %s", name);
         if (restart && !r->e)
-            return cli_fail(c, ERPS_E_STATE, "ring %s is not enabled", name);
-        cfg.enabled = !cli_is(k, "disable");
+            return erpsi_cli_fail(c, ERPS_E_STATE, "ring %s is not enabled", name);
+        cfg.enabled = !erpsi_cli_is(k, "disable");
         return apply(c, &cfg, restart ? ERPS_APPLY_RESTART_ALWAYS : 0u);
     }
     erps_err_t rc = set_words(c, &cfg, t + 3, n - 3);
     return rc == ERPS_OK ? apply(c, &cfg, 0) : rc;
 }
 
-erps_err_t cli_cmd_no_ring(struct cli *c, char **t, int n)
+erps_err_t erpsi_cli_cmd_no_ring(struct cli *c, char **t, int n)
 {
-    if (n != 4 || !cli_is(t[2], "ring"))
-        return cli_fail(c, ERPS_E_INVAL, "usage: no erps ring <name>");
-    struct rt_ring *r = rt_ring_find(c->rt, t[3]);
+    if (n != 4 || !erpsi_cli_is(t[2], "ring"))
+        return erpsi_cli_fail(c, ERPS_E_INVAL, "usage: no erps ring <name>");
+    struct rt_ring *r = erpsi_rt_ring_find(c->rt, t[3]);
     if (!r)
-        return cli_fail(c, ERPS_E_NOTFOUND, "no ring %s", t[3]);
+        return erpsi_cli_fail(c, ERPS_E_NOTFOUND, "no ring %s", t[3]);
     char why[256];
-    erps_err_t rc = rt_ring_remove(c->rt, r, why, sizeof why);
-    return rc == ERPS_OK ? rc : cli_fail(c, rc, "ring %s: %s", t[3], why);
+    erps_err_t rc = erpsi_rt_ring_remove(c->rt, r, why, sizeof why);
+    return rc == ERPS_OK ? rc : erpsi_cli_fail(c, rc, "ring %s: %s", t[3], why);
 }
 
-/* ---- running configuration ---------------------------------------------------------------------------------- */
+/* ---- running configuration ----------------------------------------------------------------------------- */
 
 struct vlan_lines {
     struct cli *c;
@@ -403,7 +420,7 @@ struct vlan_lines {
 static void vlan_line(void *ctx, const char *piece, bool first)
 {
     const struct vlan_lines *v = (const struct vlan_lines *)ctx;
-    cli_out(v->c, "erps ring %s protected-vlans %s%s\n", v->ring, first ? "" : "add ", piece);
+    erpsi_cli_out(v->c, "erps ring %s protected-vlans %s%s\n", v->ring, first ? "" : "add ", piece);
 }
 
 static void cc_config(struct cli *c, const char *ring, const erps_cc_config_t *cc)
@@ -416,25 +433,25 @@ static void cc_config(struct cli *c, const char *ring, const erps_cc_config_t *c
         if (!meg && !p->mep && !p->peer && p->interval == s->interval && p->level == s->level && !p->vid &&
             p->pcp == s->pcp)
             continue;
-        cli_out(c, "erps ring %s continuity-check port %d interval %s level %u", ring, i,
-                erps_cc_interval_str(p->interval), p->level);
+        erpsi_cli_out(c, "erps ring %s continuity-check port %d interval %s level %u", ring, i,
+                      erps_cc_interval_str(p->interval), p->level);
         if (p->vid)
-            cli_out(c, " vlan %u", p->vid);
+            erpsi_cli_out(c, " vlan %u", p->vid);
         if (p->pcp != s->pcp)
-            cli_out(c, " priority %u", p->pcp);
+            erpsi_cli_out(c, " priority %u", p->pcp);
         if (meg) {
             char id[112];
             (void)erps_meg_id_format(p->meg_id, id, sizeof id);
-            cli_out(c, " meg-id %s", id);
+            erpsi_cli_out(c, " meg-id %s", id);
         }
         if (p->mep)
-            cli_out(c, " mep %u", p->mep);
+            erpsi_cli_out(c, " mep %u", p->mep);
         if (p->peer)
-            cli_out(c, " peer %u", p->peer);
-        cli_out(c, "\n");
+            erpsi_cli_out(c, " peer %u", p->peer);
+        erpsi_cli_out(c, "\n");
     }
     if (cc->mode != ERPS_CC_OFF)
-        cli_out(c, "erps ring %s continuity-check mode %s\n", ring, erps_cc_mode_str(cc->mode));
+        erpsi_cli_out(c, "erps ring %s continuity-check mode %s\n", ring, erps_cc_mode_str(cc->mode));
 }
 
 static void ring_config(struct cli *c, const struct rt_ring *r)
@@ -442,62 +459,62 @@ static void ring_config(struct cli *c, const struct rt_ring *r)
     const erps_config_t *cfg = &r->cfg.cfg;
     const char *name = cfg->name;
     char a[16], b[16], d[16];
-    cli_out(c, "erps ring %s ring-id %u", name, cfg->ring_id);
+    erpsi_cli_out(c, "erps ring %s ring-id %u", name, cfg->ring_id);
     if (cfg->raps_vid)
-        cli_out(c, " raps-vid %u", cfg->raps_vid);
-    cli_out(c, " mel %u", cfg->mel);
+        erpsi_cli_out(c, " raps-vid %u", cfg->raps_vid);
+    erpsi_cli_out(c, " mel %u", cfg->mel);
     for (int p = 0; p < 2; p++)
         if (cfg->port[p].name[0])
-            cli_out(c, " port%d %s", p, cfg->port[p].name);
-    cli_out(c, "\n");
+            erpsi_cli_out(c, " port%d %s", p, cfg->port[p].name);
+    erpsi_cli_out(c, "\n");
     const uint8_t *id = cfg->node_id;
     if (id[0] | id[1] | id[2] | id[3] | id[4] | id[5])
-        cli_out(c, "erps ring %s node-id %02x:%02x:%02x:%02x:%02x:%02x\n", name, id[0], id[1], id[2], id[3],
-                id[4], id[5]);
+        erpsi_cli_out(c, "erps ring %s node-id %02x:%02x:%02x:%02x:%02x:%02x\n", name, id[0], id[1], id[2],
+                      id[3], id[4], id[5]);
     if (cfg->role != ERPS_ROLE_NONE)
-        cli_out(c, "erps ring %s role %s rpl-port %d\n", name,
-                cfg->role == ERPS_ROLE_RPL_OWNER ? "owner" : "neighbour", (int)cfg->rpl_port);
+        erpsi_cli_out(c, "erps ring %s role %s rpl-port %d\n", name,
+                      cfg->role == ERPS_ROLE_RPL_OWNER ? "owner" : "neighbour", (int)cfg->rpl_port);
     else if (cfg->rpl_port == ERPS_PORT1)
-        cli_out(c, "erps ring %s rpl-port 1\n", name);
+        erpsi_cli_out(c, "erps ring %s rpl-port 1\n", name);
     if (cfg->relaxed_timers)
-        cli_out(c, "erps ring %s relaxed-timers on\n", name);
-    cli_format_duration(cfg->wtr_ms, a, sizeof a);
-    cli_format_duration(cfg->guard_ms, b, sizeof b);
-    cli_format_duration(cfg->holdoff_ms, d, sizeof d);
-    cli_out(c, "erps ring %s timers wtr %s guard %s holdoff %s\n", name, a, b, d);
+        erpsi_cli_out(c, "erps ring %s relaxed-timers on\n", name);
+    erpsi_cli_format_duration(cfg->wtr_ms, a, sizeof a);
+    erpsi_cli_format_duration(cfg->guard_ms, b, sizeof b);
+    erpsi_cli_format_duration(cfg->holdoff_ms, d, sizeof d);
+    erpsi_cli_out(c, "erps ring %s timers wtr %s guard %s holdoff %s\n", name, a, b, d);
     if (!cfg->revertive)
-        cli_out(c, "erps ring %s non-revertive\n", name);
+        erpsi_cli_out(c, "erps ring %s non-revertive\n", name);
     if (cfg->init_wtb)
-        cli_out(c, "erps ring %s init-timer wtb\n", name);
+        erpsi_cli_out(c, "erps ring %s init-timer wtb\n", name);
     if (cfg->compat_version != 2)
-        cli_out(c, "erps ring %s compat-version %u\n", name, cfg->compat_version);
+        erpsi_cli_out(c, "erps ring %s compat-version %u\n", name, cfg->compat_version);
     if (cfg->raps_pcp != 7)
-        cli_out(c, "erps ring %s pcp %u\n", name, cfg->raps_pcp);
+        erpsi_cli_out(c, "erps ring %s pcp %u\n", name, cfg->raps_pcp);
     struct vlan_lines lines = { c, name };
-    cli_format_vlans(&r->cfg.vlans, vlan_line, &lines);
+    erpsi_cli_format_vlans(&r->cfg.vlans, vlan_line, &lines);
     if (cfg->sw_raps_forwarding)
-        cli_out(c, "erps ring %s sw-forwarding on\n", name);
+        erpsi_cli_out(c, "erps ring %s sw-forwarding on\n", name);
     if (!cfg->fop_pm_enable)
-        cli_out(c, "erps ring %s fop-pm off\n", name);
+        erpsi_cli_out(c, "erps ring %s fop-pm off\n", name);
     if (cfg->fop_to_enable)
-        cli_out(c, "erps ring %s fop-to on\n", name);
+        erpsi_cli_out(c, "erps ring %s fop-to on\n", name);
     if (cfg->fop_timeout_ms != 17500) {
-        cli_format_duration(cfg->fop_timeout_ms, a, sizeof a);
-        cli_out(c, "erps ring %s fop-timeout %s\n", name, a);
+        erpsi_cli_format_duration(cfg->fop_timeout_ms, a, sizeof a);
+        erpsi_cli_out(c, "erps ring %s fop-timeout %s\n", name, a);
     }
     if (r->cfg.shutdown != ERPS_SHUTDOWN_BLOCK)
-        cli_out(c, "erps ring %s shutdown-action %s\n", name, cli_shutdown_str(r->cfg.shutdown));
+        erpsi_cli_out(c, "erps ring %s shutdown-action %s\n", name, erpsi_cli_shutdown_str(r->cfg.shutdown));
     cc_config(c, name, &r->cfg.cc);
-    cli_debug_config(c, name, cfg->log_level, cfg->debug, c->rt->log_level, c->rt->debug);
+    erpsi_cli_debug_config(c, name, cfg->log_level, cfg->debug, c->rt->log_level, c->rt->debug);
     if (r->cfg.enabled)
-        cli_out(c, "erps ring %s enable\n", name);
-    cli_out(c, "!\n");
+        erpsi_cli_out(c, "erps ring %s enable\n", name);
+    erpsi_cli_out(c, "!\n");
 }
 
-void cli_running_config(struct cli *c, const struct rt_ring *only)
+void erpsi_cli_running_config(struct cli *c, const struct rt_ring *only)
 {
     if (!only) /* first, since new rings start with these */
-        cli_debug_config(c, NULL, c->rt->log_level, c->rt->debug, ERPS_LOG_NOTICE, 0);
+        erpsi_cli_debug_config(c, NULL, c->rt->log_level, c->rt->debug, ERPS_LOG_NOTICE, 0);
     for (size_t i = 0; i < c->rt->n_rings; i++)
         if (!only || only == c->rt->rings[i])
             ring_config(c, c->rt->rings[i]);

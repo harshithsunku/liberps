@@ -170,7 +170,7 @@ int erps_main(int argc, char **argv, const erps_platform_t *platform, void *ctx)
         }
     }
     erps_log_level_t level;
-    if (optind != argc || !cli_parse_level(o.level, &level) || !platform) {
+    if (optind != argc || !erpsi_cli_parse_level(o.level, &level) || !platform) {
         usage(stderr, o.program);
         return 2;
     }

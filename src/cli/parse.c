@@ -19,7 +19,7 @@ static bool number(const char **s, uint64_t max, uint64_t *out)
     return true;
 }
 
-bool cli_parse_uint(const char *s, uint32_t min, uint32_t max, uint32_t *out)
+bool erpsi_cli_parse_uint(const char *s, uint32_t min, uint32_t max, uint32_t *out)
 {
     uint64_t v;
     if (!s || !number(&s, max, &v) || *s || v < min)
@@ -28,7 +28,7 @@ bool cli_parse_uint(const char *s, uint32_t min, uint32_t max, uint32_t *out)
     return true;
 }
 
-bool cli_parse_duration(const char *s, uint32_t *ms)
+bool erpsi_cli_parse_duration(const char *s, uint32_t *ms)
 {
     static const struct {
         const char *unit;
@@ -48,7 +48,7 @@ bool cli_parse_duration(const char *s, uint32_t *ms)
     return false;
 }
 
-void cli_format_duration(uint32_t ms, char *buf, size_t len)
+void erpsi_cli_format_duration(uint32_t ms, char *buf, size_t len)
 {
     static const struct {
         const char *unit;
@@ -72,7 +72,7 @@ static int hex_digit(char ch)
 }
 
 /* 00:11:22:33:44:55 or 00-11-22-33-44-55; a leading zero may be missing. */
-bool cli_parse_mac(const char *s, uint8_t mac[6])
+bool erpsi_cli_parse_mac(const char *s, uint8_t mac[6])
 {
     uint8_t v[6];
     char sep = '\0';
@@ -95,7 +95,7 @@ bool cli_parse_mac(const char *s, uint8_t mac[6])
 }
 
 /* "none", or numbers and ranges: 10-20,30 */
-bool cli_parse_vlans(const char *s, erps_vlans_t *out)
+bool erpsi_cli_parse_vlans(const char *s, erps_vlans_t *out)
 {
     erps_vlans_t set;
     ERPS_PORT_MEMSET(&set, 0, sizeof set);
@@ -120,7 +120,8 @@ bool cli_parse_vlans(const char *s, erps_vlans_t *out)
     return true;
 }
 
-void cli_format_vlans(const erps_vlans_t *s, void (*emit)(void *ctx, const char *piece, bool first), void *ctx)
+void erpsi_cli_format_vlans(const erps_vlans_t *s, void (*emit)(void *ctx, const char *piece, bool first),
+                            void *ctx)
 {
     char piece[1024];
     size_t len = 0;
@@ -149,26 +150,26 @@ void cli_format_vlans(const erps_vlans_t *s, void (*emit)(void *ctx, const char 
         emit(ctx, piece, first);
 }
 
-bool cli_parse_onoff(const char *s, bool *out)
+bool erpsi_cli_parse_onoff(const char *s, bool *out)
 {
-    *out = cli_is(s, "on") || cli_is(s, "enable") || cli_is(s, "true");
-    return *out || cli_is(s, "off") || cli_is(s, "disable") || cli_is(s, "false");
+    *out = erpsi_cli_is(s, "on") || erpsi_cli_is(s, "enable") || erpsi_cli_is(s, "true");
+    return *out || erpsi_cli_is(s, "off") || erpsi_cli_is(s, "disable") || erpsi_cli_is(s, "false");
 }
 
-bool cli_parse_port(const char *s, erps_port_t *out)
+bool erpsi_cli_parse_port(const char *s, erps_port_t *out)
 {
-    *out = cli_is(s, "1") || cli_is(s, "port1") ? ERPS_PORT1 : ERPS_PORT0;
-    return *out == ERPS_PORT1 || cli_is(s, "0") || cli_is(s, "port0");
+    *out = erpsi_cli_is(s, "1") || erpsi_cli_is(s, "port1") ? ERPS_PORT1 : ERPS_PORT0;
+    return *out == ERPS_PORT1 || erpsi_cli_is(s, "0") || erpsi_cli_is(s, "port0");
 }
 
-bool cli_parse_level(const char *s, erps_log_level_t *out)
+bool erpsi_cli_parse_level(const char *s, erps_log_level_t *out)
 {
-    if (cli_is(s, "err"))
+    if (erpsi_cli_is(s, "err"))
         s = "error";
-    else if (cli_is(s, "warn"))
+    else if (erpsi_cli_is(s, "warn"))
         s = "warning";
     for (int i = ERPS_LOG_ERR; i <= ERPS_LOG_TRACE; i++) {
-        if (cli_is(s, erps_log_level_str((erps_log_level_t)i))) {
+        if (erpsi_cli_is(s, erps_log_level_str((erps_log_level_t)i))) {
             *out = (erps_log_level_t)i;
             return true;
         }
@@ -176,14 +177,14 @@ bool cli_parse_level(const char *s, erps_log_level_t *out)
     return false;
 }
 
-bool cli_parse_category(const char *s, uint32_t *out)
+bool erpsi_cli_parse_category(const char *s, uint32_t *out)
 {
-    if (cli_is(s, "all")) {
+    if (erpsi_cli_is(s, "all")) {
         *out = (uint32_t)ERPS_CAT_ALL;
         return true;
     }
     for (uint32_t bit = 1; bit < (uint32_t)ERPS_CAT_ALL; bit <<= 1) {
-        if (cli_is(s, erps_cat_str(bit))) {
+        if (erpsi_cli_is(s, erps_cat_str(bit))) {
             *out = bit;
             return true;
         }
@@ -191,15 +192,15 @@ bool cli_parse_category(const char *s, uint32_t *out)
     return false;
 }
 
-const char *cli_shutdown_str(erps_shutdown_t a)
+const char *erpsi_cli_shutdown_str(erps_shutdown_t a)
 {
     return a == ERPS_SHUTDOWN_KEEP ? "keep" : a == ERPS_SHUTDOWN_FORWARD ? "forward" : "block";
 }
 
-bool cli_parse_shutdown(const char *s, erps_shutdown_t *out)
+bool erpsi_cli_parse_shutdown(const char *s, erps_shutdown_t *out)
 {
     for (int i = ERPS_SHUTDOWN_BLOCK; i <= ERPS_SHUTDOWN_FORWARD; i++) {
-        if (cli_is(s, cli_shutdown_str((erps_shutdown_t)i))) {
+        if (erpsi_cli_is(s, erpsi_cli_shutdown_str((erps_shutdown_t)i))) {
             *out = (erps_shutdown_t)i;
             return true;
         }
@@ -207,10 +208,10 @@ bool cli_parse_shutdown(const char *s, erps_shutdown_t *out)
     return false;
 }
 
-bool cli_parse_cc_mode(const char *s, erps_cc_mode_t *out)
+bool erpsi_cli_parse_cc_mode(const char *s, erps_cc_mode_t *out)
 {
     for (int i = ERPS_CC_OFF; i <= ERPS_CC_AUTO; i++) {
-        if (cli_is(s, erps_cc_mode_str((erps_cc_mode_t)i))) {
+        if (erpsi_cli_is(s, erps_cc_mode_str((erps_cc_mode_t)i))) {
             *out = (erps_cc_mode_t)i;
             return true;
         }
@@ -218,10 +219,10 @@ bool cli_parse_cc_mode(const char *s, erps_cc_mode_t *out)
     return false;
 }
 
-bool cli_parse_cc_interval(const char *s, erps_cc_interval_t *out)
+bool erpsi_cli_parse_cc_interval(const char *s, erps_cc_interval_t *out)
 {
     for (int i = ERPS_CC_3_33MS; i <= ERPS_CC_10MIN; i++) {
-        if (cli_is(s, erps_cc_interval_str((erps_cc_interval_t)i))) {
+        if (erpsi_cli_is(s, erps_cc_interval_str((erps_cc_interval_t)i))) {
             *out = (erps_cc_interval_t)i;
             return true;
         }
@@ -242,13 +243,13 @@ static bool parse_hex_id(const char *s, uint8_t out[ERPS_MEG_ID_LEN])
     return n != 0;
 }
 
-bool cli_parse_meg_id(const char *format, const char *text, uint8_t out[ERPS_MEG_ID_LEN])
+bool erpsi_cli_parse_meg_id(const char *format, const char *text, uint8_t out[ERPS_MEG_ID_LEN])
 {
-    if (cli_is(format, "icc"))
+    if (erpsi_cli_is(format, "icc"))
         return erps_meg_id_icc(text, out) == ERPS_OK;
-    if (cli_is(format, "hex"))
+    if (erpsi_cli_is(format, "hex"))
         return parse_hex_id(text, out);
-    if (!cli_is(format, "ieee"))
+    if (!erpsi_cli_is(format, "ieee"))
         return false;
     char domain[ERPS_MEG_ID_LEN] = "";
     const char *slash = strchr(text, '/');

@@ -266,7 +266,7 @@ erps_err_t erps_mgr_poll(erps_mgr_t *m, erps_time_t now)
         return ERPS_E_INVAL;
     walk_begin(m);
     for (size_t i = 0; i < m->n && !m->destroy_pending; i++)
-        if (m->slot[i].e && erps__next(m->slot[i].e) <= now)
+        if (m->slot[i].e && erpsi_next(m->slot[i].e) <= now)
             erps_poll(m->slot[i].e, now);
     walk_end(m);
     return ERPS_OK;
@@ -279,7 +279,7 @@ erps_time_t erps_mgr_next_deadline(const erps_mgr_t *m)
         return t;
     for (size_t i = 0; i < m->n; i++) {
         if (m->slot[i].e) {
-            erps_time_t d = erps__next(m->slot[i].e);
+            erps_time_t d = erpsi_next(m->slot[i].e);
             t = d < t ? d : t;
         }
     }

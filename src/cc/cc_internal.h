@@ -29,9 +29,9 @@ struct erps_ccm {
 };
 
 /* The frame that session @s sends. Returns its length, or 0 if @len is less than ERPS_CCM_FRAME_MAX. */
-size_t erps__ccm_encode(const erps_cc_session_t *s, bool rdi, uint8_t *buf, size_t len);
+size_t erpsi_ccm_encode(const erps_cc_session_t *s, bool rdi, uint8_t *buf, size_t len);
 /* @pdu begins behind the EtherType. False: not a complete CCM. */
-bool erps__ccm_decode(const uint8_t *pdu, size_t len, struct erps_ccm *out);
+bool erpsi_ccm_decode(const uint8_t *pdu, size_t len, struct erps_ccm *out);
 
 /* ---- MEP ------------------------------------------------------------------------------------- */
 
@@ -51,19 +51,19 @@ struct erps_mep {
     size_t frame_len;
 };
 
-void erps__mep_start(struct erps_mep *m, const erps_cc_session_t *cfg, erps_time_t now);
+void erpsi_mep_start(struct erps_mep *m, const erps_cc_session_t *cfg, erps_time_t now);
 /* A CCM of this level or a lower one has arrived at @when. @pcp: priority in its tag, negative without. */
-void erps__mep_rx(struct erps_mep *m, const struct erps_ccm *c, int pcp, erps_time_t when);
-/* Every CCM that arrived until @now has been given to erps__mep_rx(): find out what is missing. */
-void erps__mep_check(struct erps_mep *m, erps_time_t now);
+void erpsi_mep_rx(struct erps_mep *m, const struct erps_ccm *c, int pcp, erps_time_t when);
+/* Every CCM that arrived until @now has been given to erpsi_mep_rx(): find out what is missing. */
+void erpsi_mep_check(struct erps_mep *m, erps_time_t now);
 /* Is it time to send m->frame? If so, set the time for the next one. */
-bool erps__mep_tx_due(struct erps_mep *m, erps_time_t now);
-void erps__mep_set_rdi(struct erps_mep *m, bool rdi);
-/* When erps__mep_check() or erps__mep_tx_due() has something to do. */
-erps_time_t erps__mep_next(const struct erps_mep *m);
+bool erpsi_mep_tx_due(struct erps_mep *m, erps_time_t now);
+void erpsi_mep_set_rdi(struct erps_mep *m, bool rdi);
+/* When erpsi_mep_check() or erpsi_mep_tx_due() has something to do. */
+erps_time_t erpsi_mep_next(const struct erps_mep *m);
 
 /* 3.5 intervals, the time after which a silent peer is lost. */
-static inline erps_time_t erps__cc_loss_time(erps_time_t interval_us)
+static inline erps_time_t erpsi_cc_loss_time(erps_time_t interval_us)
 {
     return interval_us * 7u / 2u;
 }

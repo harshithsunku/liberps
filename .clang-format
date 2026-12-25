@@ -1,0 +1,15 @@
+# The style of this code. Tables and other places laid out by hand stay as they are, so format only what
+# you have changed:  git clang-format
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 110
+BreakBeforeBraces: Linux
+AllowShortFunctionsOnASingleLine: None
+AllowShortLoopsOnASingleLine: false
+IndentCaseLabels: false
+Cpp11BracedListStyle: false
+AlignEscapedNewlines: Left
+AlignOperands: AlignAfterOperator
+SortIncludes: Never
+PenaltyBreakAssignment: 100
+PenaltyReturnTypeOnItsOwnLine: 200

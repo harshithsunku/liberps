@@ -233,7 +233,7 @@ static inline erps_req_t mk_raps(erps_req_type_t t, erps_port_t p, uint8_t id_la
 
 static inline void run_row(struct mock *m, erps_req_t r)
 {
-    erps__test_fsm_run(m->e, &r, m->now);
+    erpsi_test_fsm_run(m->e, &r, m->now);
 }
 
 /* Last transmitted R-APS (decoded); NULL if none. */

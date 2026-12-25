@@ -176,7 +176,14 @@ $(BUILD)/test-port: $(BUILD)/obj/tests/port/test_port.o $(HARN_SRC:%.c=$(BUILD)/
 	  $(wildcard src/rt/*.c)
 	$(Q)$(LINK) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
-test: all tests
+# Everything the library exports begins with erps_, or erpsi_ if it is internal: nothing else can clash with a
+# function of the NOS it is linked into. (Sanitizers and gcov add symbols of their own.)
+.PHONY: check-names
+check-names: $(STATIC)
+	$(if $(SAN)$(filter 1,$(COV)),,@! nm -g --defined-only $< | grep -E '^[0-9a-f]+ [A-Z] ' | \
+	  grep -vE ' erpsi?_[a-z0-9_]+$$' || { echo "names without the prefix"; false; })
+
+test: all tests check-names
 	@set -e; for t in $(TESTS); do echo "== $$t"; $(RUN) $$t $(TEST_ARGS); done
 
 # ---- Linux end-to-end (no root: user + network + mount namespace) ----------------------------

@@ -46,7 +46,7 @@ static int ctl(struct rt_loop *l, int op, int fd, uint32_t events, uint32_t id)
     return epoll_ctl(l->epoll_fd, op, fd, &ev);
 }
 
-erps_err_t rt_loop_open(erps_rt_t *rt)
+erps_err_t erpsi_rt_loop_open(erps_rt_t *rt)
 {
     struct rt_loop *l = (struct rt_loop *)ERPS_PORT_MALLOC(sizeof *l);
     if (!l)
@@ -61,13 +61,13 @@ erps_err_t rt_loop_open(erps_rt_t *rt)
     if (l->epoll_fd < 0 || l->wake_fd < 0 || l->timer_fd < 0 ||
         ctl(l, EPOLL_CTL_ADD, l->wake_fd, EPOLLIN, ID_WAKE) != 0 ||
         ctl(l, EPOLL_CTL_ADD, l->timer_fd, EPOLLIN, ID_TIMER) != 0) {
-        rt_loop_close(rt);
+        erpsi_rt_loop_close(rt);
         return ERPS_E_PLATFORM;
     }
     return ERPS_OK;
 }
 
-void rt_loop_close(erps_rt_t *rt)
+void erpsi_rt_loop_close(erps_rt_t *rt)
 {
     struct rt_loop *l = rt->loop;
     if (!l)
@@ -88,7 +88,7 @@ void rt_loop_close(erps_rt_t *rt)
 }
 
 /* From any thread. The only possible error, a full counter, means that it is already readable. */
-void rt_loop_signal(erps_rt_t *rt)
+void erpsi_rt_loop_signal(erps_rt_t *rt)
 {
     const uint64_t one = 1;
     ssize_t n;
@@ -98,7 +98,7 @@ void rt_loop_signal(erps_rt_t *rt)
 }
 
 /* Set the timer to @deadline. A deadline in the past fires at once. */
-void rt_loop_arm(erps_rt_t *rt, erps_time_t deadline)
+void erpsi_rt_loop_arm(erps_rt_t *rt, erps_time_t deadline)
 {
     struct rt_loop *l = rt->loop;
     if (deadline == l->armed)
@@ -108,7 +108,7 @@ void rt_loop_arm(erps_rt_t *rt, erps_time_t deadline)
     if (deadline != ERPS_TIME_NEVER) {
         /* relative, because the platform may have a clock of its own */
         const erps_time_t day = ERPS_SEC(86400);
-        erps_time_t now = rt_now(rt);
+        erps_time_t now = erpsi_rt_now(rt);
         erps_time_t wait = deadline > now ? deadline - now : 0;
         wait = wait < day ? wait : day;
         ts.it_value.tv_sec = (time_t)(wait / 1000000u);
@@ -135,7 +135,7 @@ static void drain(int fd)
 
 /* Wait until something happens (or not at all, if @wait is false), then serve the descriptors. The
  * inbox and the timers are the business of the caller. */
-erps_err_t rt_loop_poll(erps_rt_t *rt, bool wait)
+erps_err_t erpsi_rt_loop_poll(erps_rt_t *rt, bool wait)
 {
     struct rt_loop *l = rt->loop;
     struct epoll_event ev[EVENTS_PER_ROUND];
@@ -145,7 +145,7 @@ erps_err_t rt_loop_poll(erps_rt_t *rt, bool wait)
     } while (n < 0 && errno == EINTR);
     if (n < 0)
         return ERPS_E_PLATFORM;
-    rt_awake(rt); /* what the functions below put into the inbox needs no signal */
+    erpsi_rt_awake(rt); /* what the functions below put into the inbox needs no signal */
     rt->polling = true;
     for (int i = 0; i < n; i++) {
         uint32_t id = (uint32_t)(ev[i].data.u64 >> 32);

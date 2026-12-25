@@ -2,8 +2,8 @@
 /*
  * The rings of a runtime: configuration, start, stop, signal fail, status.
  *
- * There is one way to change a ring, rt_ring_apply(). Commands, erps_rt_ring_apply() and the start and end
- * of the runtime all use it, so they cannot behave differently.
+ * There is one way to change a ring, erpsi_rt_ring_apply(). Commands, erps_rt_ring_apply() and the start and
+ * end of the runtime all use it, so they cannot behave differently.
  */
 #include "rt_internal.h"
 
@@ -14,9 +14,9 @@
 static int op_tx(void *user, erps_port_t port, const uint8_t *frame, size_t len)
 {
     struct rt_ring *r = (struct rt_ring *)user;
-    erps_time_t begin = rt_now(r->rt);
+    erps_time_t begin = erpsi_rt_now(r->rt);
     int rc = r->rt->p.tx(r->rt->ctx, r->run.cfg.port[port].handle, frame, len);
-    rt_call_end(r->rt, "tx", begin);
+    erpsi_rt_call_end(r->rt, "tx", begin);
     return rc;
 }
 
@@ -24,18 +24,18 @@ static int op_set_port_state(void *user, erps_port_t port, unsigned block)
 {
     struct rt_ring *r = (struct rt_ring *)user;
     r->pub.block[port] = block;
-    erps_time_t begin = rt_now(r->rt);
+    erps_time_t begin = erpsi_rt_now(r->rt);
     int rc = r->rt->p.set_port_state(r->rt->ctx, &r->pub, r->run.cfg.port[port].handle, block);
-    rt_call_end(r->rt, "set_port_state", begin);
+    erpsi_rt_call_end(r->rt, "set_port_state", begin);
     return rc;
 }
 
 static int op_flush_fdb(void *user)
 {
     struct rt_ring *r = (struct rt_ring *)user;
-    erps_time_t begin = rt_now(r->rt);
+    erps_time_t begin = erpsi_rt_now(r->rt);
     int rc = r->rt->p.flush_fdb(r->rt->ctx, &r->pub);
-    rt_call_end(r->rt, "flush_fdb", begin);
+    erpsi_rt_call_end(r->rt, "flush_fdb", begin);
     return rc;
 }
 
@@ -44,14 +44,14 @@ static void op_notify(void *user, const erps_event_t *ev)
     struct rt_ring *r = (struct rt_ring *)user;
     if (!r->rt->p.notify)
         return;
-    erps_time_t begin = rt_now(r->rt);
+    erps_time_t begin = erpsi_rt_now(r->rt);
     r->rt->p.notify(r->rt->ctx, &r->pub, ev);
-    rt_call_end(r->rt, "notify", begin);
+    erpsi_rt_call_end(r->rt, "notify", begin);
 }
 
 static void op_log_record(void *user, const erps_log_record_t *rec)
 {
-    rt_log_write(((struct rt_ring *)user)->rt, rec);
+    erpsi_rt_log_write(((struct rt_ring *)user)->rt, rec);
 }
 
 static erps_ops_t core_ops(void)
@@ -113,7 +113,7 @@ static erps_err_t check_basic(const erps_rt_t *rt, const erps_ring_config_t *c, 
         return refuse(err, errlen, ERPS_E_CONFIG, "protected VLANs must be 1..4094");
     if ((unsigned)c->shutdown > ERPS_SHUTDOWN_FORWARD)
         return refuse(err, errlen, ERPS_E_CONFIG, "invalid shutdown action");
-    erps_err_t rc = rt_cc_validate(rt, c, false, err, errlen);
+    erps_err_t rc = erpsi_rt_cc_validate(rt, c, false, err, errlen);
     if (rc != ERPS_OK)
         return rc;
     return erps_config_validate_timers(&c->cfg, err, errlen);
@@ -146,7 +146,7 @@ static erps_err_t check_against(const erps_ring_config_t *a, const erps_ring_con
         int pa = i / 2, pb = i % 2;
         if (a->cfg.port[pa].handle != b->cfg.port[pb].handle)
             continue;
-        erps_err_t rc = rt_cc_check_shared(a, pa, b, pb, err, errlen);
+        erps_err_t rc = erpsi_rt_cc_check_shared(a, pa, b, pb, err, errlen);
         if (rc != ERPS_OK)
             return rc;
     }
@@ -209,7 +209,7 @@ static erps_err_t resolve(erps_rt_t *rt, const struct rt_ring *self, const erps_
     if (erps_vlans_has(&out->vlans, cfg->raps_vid))
         return refuse(err, errlen, ERPS_E_CONFIG, "R-APS VLAN %u must not be a protected VLAN",
                       cfg->raps_vid);
-    rc = rt_cc_validate(rt, out, true, err, errlen);
+    rc = erpsi_rt_cc_validate(rt, out, true, err, errlen);
     if (rc != ERPS_OK)
         return rc;
     for (size_t i = 0; i < rt->n_rings; i++) {
@@ -225,17 +225,17 @@ static erps_err_t resolve(erps_rt_t *rt, const struct rt_ring *self, const erps_
 static void set_signal_fail(struct rt_ring *r, erps_port_t port)
 {
     (void)erps_set_signal_fail(r->e, port, r->reasons[port] != 0u, r->rt->now);
-    rt_cc_set_rdi(r->rt, r->cc[port], r->reasons[port] != 0u);
+    erpsi_rt_cc_set_rdi(r->rt, r->cc[port], r->reasons[port] != 0u);
 }
 
 static void release_ports(struct rt_ring *r, int n)
 {
     for (int p = 0; p < 2; p++) {
-        rt_cc_release(r->rt, r->cc[p]);
+        erpsi_rt_cc_release(r->rt, r->cc[p]);
         r->cc[p] = NULL;
     }
     for (int p = 0; p < n; p++) {
-        rt_port_release(r->rt, r->run.cfg.port[p].handle);
+        erpsi_rt_port_release(r->rt, r->run.cfg.port[p].handle);
         r->reasons[p] = 0;
     }
 }
@@ -262,13 +262,13 @@ static erps_err_t ring_start(struct rt_ring *r, const erps_ring_config_t *n, cha
     int ports = 0;
     erps_err_t rc = ERPS_OK;
     while (ports < 2 && rc == ERPS_OK) {
-        rc = rt_port_use(rt, n->cfg.port[ports].handle, &r->reasons[ports]);
+        rc = erpsi_rt_port_use(rt, n->cfg.port[ports].handle, &r->reasons[ports]);
         ports += rc == ERPS_OK;
     }
     if (rc != ERPS_OK)
         (void)refuse(err, errlen, rc, "too many ports: see max_ports in erps_rt_opts_t");
     for (int p = 0; p < 2 && rc == ERPS_OK; p++)
-        rc = rt_cc_open(r, (erps_port_t)p, &r->cc[p], err, errlen);
+        rc = erpsi_rt_cc_open(r, (erps_port_t)p, &r->cc[p], err, errlen);
     erps_ops_t ops = core_ops();
     if (rc == ERPS_OK && (rc = erps_mgr_add(rt->mgr, &r->run.cfg, &ops, r, &r->e)) != ERPS_OK)
         (void)refuse(err, errlen, rc, "%s", erps_strerror(rc));
@@ -302,8 +302,8 @@ static erps_err_t ring_stop(struct rt_ring *r, erps_shutdown_t action, char *err
         rc = ERPS_E_PLATFORM;
     if (rc == ERPS_OK)
         return ERPS_OK;
-    rt_log(r->rt, ERPS_LOG_ERR, ERPS_CAT_PORT, r->run.cfg.name,
-           "stopped, but the switch did not confirm the state of the ring ports");
+    erpsi_rt_log(r->rt, ERPS_LOG_ERR, ERPS_CAT_PORT, r->run.cfg.name,
+                 "stopped, but the switch did not confirm the state of the ring ports");
     return refuse(err, errlen, ERPS_E_PLATFORM,
                   "stopped, but the switch did not confirm that its ports are %s: check them%s",
                   action == ERPS_SHUTDOWN_FORWARD ? "open" : "blocked",
@@ -352,7 +352,7 @@ static const char *needs_restart(const struct rt_ring *r, const erps_ring_config
         return "failure of protocol";
     if (x->history_depth != y->history_depth)
         return "history";
-    if (!rt_cc_same_config(&r->run.cc, &n->cc))
+    if (!erpsi_rt_cc_same_config(&r->run.cc, &n->cc))
         return "continuity-check";
     return NULL;
 }
@@ -450,7 +450,7 @@ static void ring_free(erps_rt_t *rt, struct rt_ring *r)
     ERPS_PORT_FREE(r);
 }
 
-struct rt_ring *rt_ring_find(const erps_rt_t *rt, const char *name)
+struct rt_ring *erpsi_rt_ring_find(const erps_rt_t *rt, const char *name)
 {
     for (size_t i = 0; i < rt->n_rings; i++)
         if (strcmp(rt->rings[i]->cfg.cfg.name, name) == 0)
@@ -482,7 +482,7 @@ static erps_err_t apply_enabled(struct rt_ring *r, const erps_ring_config_t *c, 
     if (!(flags & (ERPS_APPLY_RESTART | ERPS_APPLY_RESTART_ALWAYS)))
         return refuse(err, errlen, ERPS_E_STATE,
                       "%s cannot change while the ring is enabled: disable it first", what);
-    rt_log(r->rt, ERPS_LOG_NOTICE, ERPS_CAT_CLI, r->cfg.cfg.name, "restart: %s changes", what);
+    erpsi_rt_log(r->rt, ERPS_LOG_NOTICE, ERPS_CAT_CLI, r->cfg.cfg.name, "restart: %s changes", what);
     erps_err_t rc = ring_stop(r, ERPS_SHUTDOWN_BLOCK, err, errlen);
     r->cfg = *c;
     if (rc == ERPS_OK)
@@ -491,15 +491,15 @@ static erps_err_t apply_enabled(struct rt_ring *r, const erps_ring_config_t *c, 
     return rc;
 }
 
-erps_err_t rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsigned flags, char *err,
-                         size_t errlen)
+erps_err_t erpsi_rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsigned flags, char *err,
+                               size_t errlen)
 {
     if (err && errlen)
         err[0] = '\0';
     erps_err_t rc = check_basic(rt, c, err, errlen);
     if (rc != ERPS_OK)
         return rc;
-    struct rt_ring *r = rt_ring_find(rt, c->cfg.name);
+    struct rt_ring *r = erpsi_rt_ring_find(rt, c->cfg.name);
     if (c->enabled && (rc = resolve(rt, r, c, &rt->next, err, errlen)) != ERPS_OK)
         return rc;
     if (r && !c->enabled) {
@@ -523,7 +523,7 @@ erps_err_t rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsigned fl
     return rc;
 }
 
-erps_err_t rt_ring_remove(erps_rt_t *rt, struct rt_ring *r, char *err, size_t errlen)
+erps_err_t erpsi_rt_ring_remove(erps_rt_t *rt, struct rt_ring *r, char *err, size_t errlen)
 {
     if (r->e) {
         r->cfg.enabled = false;
@@ -535,7 +535,7 @@ erps_err_t rt_ring_remove(erps_rt_t *rt, struct rt_ring *r, char *err, size_t er
     return ERPS_OK;
 }
 
-erps_err_t rt_rings_close(erps_rt_t *rt)
+erps_err_t erpsi_rt_rings_close(erps_rt_t *rt)
 {
     erps_err_t rc = ERPS_OK;
     while (rt->n_rings) {
@@ -552,7 +552,7 @@ erps_err_t rt_rings_close(erps_rt_t *rt)
 
 /* ---- signal fail ------------------------------------------------------------------------------------- */
 
-void rt_rings_port_event(erps_rt_t *rt, const struct rt_event *ev)
+void erpsi_rt_rings_port_event(erps_rt_t *rt, const struct rt_event *ev)
 {
     for (size_t i = 0; i < rt->n_rings; i++) {
         struct rt_ring *r = rt->rings[i];
@@ -572,9 +572,10 @@ static void cc_event(struct rt_ring *r, erps_port_t p, const struct rt_cc *s)
     set_signal_fail(r, p);
     char text[96];
     (void)erps_cc_state_format(s->state, text, sizeof text);
-    rt_log(r->rt, before == s->signal_fail ? ERPS_LOG_INFO : ERPS_LOG_NOTICE, ERPS_CAT_CC, r->run.cfg.name,
-           "port %d: continuity check: %s%s", (int)p, text, s->signal_fail ? " (signal fail)" : "");
-    erps_event_t ev = erps__event(ERPS_EV_CC);
+    erpsi_rt_log(r->rt, before == s->signal_fail ? ERPS_LOG_INFO : ERPS_LOG_NOTICE, ERPS_CAT_CC,
+                 r->run.cfg.name, "port %d: continuity check: %s%s", (int)p, text,
+                 s->signal_fail ? " (signal fail)" : "");
+    erps_event_t ev = erpsi_event(ERPS_EV_CC);
     ev.time = r->rt->now;
     ev.u.cc.port = p;
     ev.u.cc.state = s->state;
@@ -582,7 +583,7 @@ static void cc_event(struct rt_ring *r, erps_port_t p, const struct rt_cc *s)
     op_notify(r, &ev);
 }
 
-void rt_rings_cc_event(erps_rt_t *rt, const struct rt_cc *s)
+void erpsi_rt_rings_cc_event(erps_rt_t *rt, const struct rt_cc *s)
 {
     for (size_t i = 0; i < rt->n_rings; i++)
         for (int p = 0; rt->rings[i]->e && p < 2; p++)
@@ -590,9 +591,9 @@ void rt_rings_cc_event(erps_rt_t *rt, const struct rt_cc *s)
                 cc_event(rt->rings[i], (erps_port_t)p, s);
 }
 
-/* ---- status ---------------------------------------------------------------------------------------------- */
+/* ---- status -------------------------------------------------------------------------------------------- */
 
-void rt_ring_get_status(const struct rt_ring *r, erps_ring_status_t *out)
+void erpsi_rt_ring_get_status(const struct rt_ring *r, erps_ring_status_t *out)
 {
     ERPS_PORT_MEMSET(out, 0, sizeof *out);
     if (!r->e)
@@ -602,11 +603,11 @@ void rt_ring_get_status(const struct rt_ring *r, erps_ring_status_t *out)
     (void)erps_get_counters(r->e, &out->counters);
     out->sf_reasons[0] = r->reasons[0];
     out->sf_reasons[1] = r->reasons[1];
-    rt_cc_get_status(r->cc[0], &out->cc[0]);
-    rt_cc_get_status(r->cc[1], &out->cc[1]);
+    erpsi_rt_cc_get_status(r->cc[0], &out->cc[0]);
+    erpsi_rt_cc_get_status(r->cc[1], &out->cc[1]);
 }
 
-const char *rt_port_name(const erps_rt_t *rt, uint32_t port)
+const char *erpsi_rt_port_name(const erps_rt_t *rt, uint32_t port)
 {
     for (size_t i = 0; i < rt->n_rings; i++)
         for (int p = 0; rt->rings[i]->e && p < 2; p++)
@@ -615,7 +616,7 @@ const char *rt_port_name(const erps_rt_t *rt, uint32_t port)
     return "?";
 }
 
-/* ---- public functions: each runs in the ERPS thread ------------------------------------------------------- */
+/* ---- public functions: each runs in the ERPS thread ---------------------------------------------------- */
 
 struct ring_call {
     const char *name;
@@ -653,7 +654,7 @@ void erps_ring_config_init(erps_ring_config_t *c)
     }
 }
 
-const char *rt_strerror(erps_err_t rc)
+const char *erpsi_rt_strerror(erps_err_t rc)
 {
     switch (rc) {
     case ERPS_E_STATE:
@@ -668,7 +669,7 @@ const char *rt_strerror(erps_err_t rc)
 static void do_apply(erps_rt_t *rt, void *arg)
 {
     struct ring_call *c = (struct ring_call *)arg;
-    c->rc = rt_ring_apply(rt, c->config, c->flags, c->err, c->errlen);
+    c->rc = erpsi_rt_ring_apply(rt, c->config, c->flags, c->err, c->errlen);
 }
 
 erps_err_t erps_rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *config, unsigned flags, char *err,
@@ -683,15 +684,15 @@ erps_err_t erps_rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *config, u
     c.flags = flags;
     c.err = err;
     c.errlen = errlen;
-    erps_err_t rc = rt_call(rt, do_apply, &c);
-    return rc == ERPS_OK ? c.rc : refuse(err, errlen, rc, "%s", rt_strerror(rc));
+    erps_err_t rc = erpsi_rt_call(rt, do_apply, &c);
+    return rc == ERPS_OK ? c.rc : refuse(err, errlen, rc, "%s", erpsi_rt_strerror(rc));
 }
 
 static void do_delete(erps_rt_t *rt, void *arg)
 {
     struct ring_call *c = (struct ring_call *)arg;
-    struct rt_ring *r = rt_ring_find(rt, c->name);
-    c->rc = r ? rt_ring_remove(rt, r, NULL, 0) : ERPS_E_NOTFOUND;
+    struct rt_ring *r = erpsi_rt_ring_find(rt, c->name);
+    c->rc = r ? erpsi_rt_ring_remove(rt, r, NULL, 0) : ERPS_E_NOTFOUND;
 }
 
 erps_err_t erps_rt_ring_delete(erps_rt_t *rt, const char *name)
@@ -699,19 +700,19 @@ erps_err_t erps_rt_ring_delete(erps_rt_t *rt, const char *name)
     if (!rt || !name)
         return ERPS_E_INVAL;
     struct ring_call c = new_call(name);
-    erps_err_t rc = rt_call(rt, do_delete, &c);
+    erps_err_t rc = erpsi_rt_call(rt, do_delete, &c);
     return rc == ERPS_OK ? c.rc : rc;
 }
 
 static void do_get(erps_rt_t *rt, void *arg)
 {
     struct ring_call *c = (struct ring_call *)arg;
-    const struct rt_ring *r = rt_ring_find(rt, c->name);
+    const struct rt_ring *r = erpsi_rt_ring_find(rt, c->name);
     c->rc = r ? ERPS_OK : ERPS_E_NOTFOUND;
     if (r && c->config_out)
         *c->config_out = r->cfg;
     if (r && c->status_out)
-        rt_ring_get_status(r, c->status_out);
+        erpsi_rt_ring_get_status(r, c->status_out);
 }
 
 erps_err_t erps_rt_ring_get(erps_rt_t *rt, const char *name, erps_ring_config_t *out)
@@ -720,7 +721,7 @@ erps_err_t erps_rt_ring_get(erps_rt_t *rt, const char *name, erps_ring_config_t 
         return ERPS_E_INVAL;
     struct ring_call c = new_call(name);
     c.config_out = out;
-    erps_err_t rc = rt_call_read(rt, do_get, &c);
+    erps_err_t rc = erpsi_rt_call_read(rt, do_get, &c);
     return rc == ERPS_OK ? c.rc : rc;
 }
 
@@ -730,7 +731,7 @@ erps_err_t erps_rt_ring_status(erps_rt_t *rt, const char *name, erps_ring_status
         return ERPS_E_INVAL;
     struct ring_call c = new_call(name);
     c.status_out = out;
-    erps_err_t rc = rt_call_read(rt, do_get, &c);
+    erps_err_t rc = erpsi_rt_call_read(rt, do_get, &c);
     return rc == ERPS_OK ? c.rc : rc;
 }
 
@@ -739,7 +740,7 @@ static void do_list(erps_rt_t *rt, void *arg)
     struct ring_call *c = (struct ring_call *)arg;
     c->count = rt->n_rings;
     for (size_t i = 0; i < rt->n_rings && i < c->max; i++)
-        rt_copy_text(c->names[i], ERPS_NAME_MAX, rt->rings[i]->cfg.cfg.name);
+        erpsi_rt_copy_text(c->names[i], ERPS_NAME_MAX, rt->rings[i]->cfg.cfg.name);
 }
 
 erps_err_t erps_rt_ring_list(erps_rt_t *rt, char (*names)[ERPS_NAME_MAX], size_t max, size_t *count)
@@ -751,7 +752,7 @@ erps_err_t erps_rt_ring_list(erps_rt_t *rt, char (*names)[ERPS_NAME_MAX], size_t
     struct ring_call c = new_call(NULL);
     c.names = names;
     c.max = max;
-    erps_err_t rc = rt_call_read(rt, do_list, &c);
+    erps_err_t rc = erpsi_rt_call_read(rt, do_list, &c);
     if (rc == ERPS_OK && count)
         *count = c.count;
     return rc;
@@ -760,7 +761,7 @@ erps_err_t erps_rt_ring_list(erps_rt_t *rt, char (*names)[ERPS_NAME_MAX], size_t
 static void do_command(erps_rt_t *rt, void *arg)
 {
     struct ring_call *c = (struct ring_call *)arg;
-    const struct rt_ring *r = rt_ring_find(rt, c->name);
+    const struct rt_ring *r = erpsi_rt_ring_find(rt, c->name);
     if (!r) {
         c->rc = ERPS_E_NOTFOUND;
     } else if (!r->e) {
@@ -781,7 +782,7 @@ erps_err_t erps_rt_ring_command(erps_rt_t *rt, const char *name, erps_cmd_t cmd,
     struct ring_call c = new_call(name);
     c.cmd = cmd;
     c.port = ring_port;
-    erps_err_t rc = rt_call(rt, do_command, &c);
+    erps_err_t rc = erpsi_rt_call(rt, do_command, &c);
     if (rc != ERPS_OK)
         return rc;
     if (why)
