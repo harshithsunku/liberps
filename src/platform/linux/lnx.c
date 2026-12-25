@@ -99,13 +99,23 @@ static int set_port_state(void *ctx, const erps_ring_t *ring, uint32_t port, uns
     lnx_t *l = ctx;
     bool blocked = block & ERPS_BLOCK_TRAFFIC;
     const lnx_port_t *p = lnx_port_find(l, (int)port);
-    if (!blocked && p && p->out) /* not in another bridge. lnx_watch_port() does it when the port is back */
-        return 0;
+    lnx_link_info_t link;
+    if (!blocked && p && p->out) {
+        /* It may have left the bridge of the ring. Open nothing in another one: lnx_watch_port() does it when
+         * the port is back. But if it is there, do it now, because this may be the last call for a ring that
+         * ends. */
+        int lrc = lnx_nl_get_link(l, (int)port, &link);
+        if (lrc == -ENODEV || (lrc == 0 && link.master != p->bridge))
+            return 0;
+        if (lrc < 0) {
+            lnx_log(l, ERPS_LOG_ERR, "read state of ifindex %u: %s", port, strerror(-lrc));
+            return lrc;
+        }
+    }
     int rc = lnx_nl_vlan(l, (int)port, &ring->config->vlans, !blocked);
     if (rc < 0 && blocked) {
         /* An interface that is gone or no longer in a bridge forwards nothing: it is blocked.
          * Reporting an error would keep the ring from advertising the failure. */
-        lnx_link_info_t link;
         int lrc = lnx_nl_get_link(l, (int)port, &link);
         if (lrc == -ENODEV || (lrc == 0 && !link.master))
             return 0;

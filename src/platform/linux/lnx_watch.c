@@ -15,6 +15,7 @@
 
 #include <errno.h>
 #include <linux/rtnetlink.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -242,4 +243,8 @@ void lnx_watch_events(void *ctx, int fd, unsigned events)
         }
         free(data);
     }
+    /* Enough for one round. The runtime calls again if there is more, but not if that was all. */
+    struct pollfd more = { .fd = fd, .events = POLLIN };
+    if (poll(&more, 1, 0) == 0)
+        settle(l);
 }
