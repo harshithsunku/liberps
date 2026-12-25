@@ -272,6 +272,24 @@ check "switching off the VLAN filter is an error in the log" \
     eventually log_has ' error .*R1: there may be a loop: vlan_filtering'
 ip link set br0 type bridge vlan_filtering 1
 
+# A bridge that the rings cannot use yet. They must not stay off when it is ready.
+: >"$tmp/log"
+ip link del br0
+ip link add br0 type bridge vlan_filtering 0
+ip link set br0 up
+ip link set ring0 master br0
+ip link set ring1 master br0
+summary_says() { ctl show erps | grep -q "$1"; }
+check "a ring that cannot run says why" eventually summary_says "R1 cannot run: the bridge needs vlan_filtering 1"
+check "it is still enabled" eval 'ctl show running-config | grep -q "^erps ring R1 enable"'
+sleep 1.2
+check "the reason is in the log once" test "$(grep -c "R1: cannot start again now" "$tmp/log")" = 1
+ip link set br0 type bridge vlan_filtering 1
+check "it runs as soon as it can" eventually log_has 'R1: the ring runs again'
+check "both rings do" eventually log_has 'R2: the ring runs again'
+check "and work again" eventually works
+check "with the right VLANs again" eventually matches 0
+
 while_stopped sh -c 'ip link set ring0 nomaster; ip link set ring0 master br0; bridge vlan add dev ring0 vid 10'
 check "a port that was out while events were lost has the right VLANs" eventually matches 0
 check "and works" eventually works

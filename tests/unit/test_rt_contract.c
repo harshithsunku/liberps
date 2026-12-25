@@ -1302,10 +1302,10 @@ TEST(rtc_apply_error_nothing_changed_and_exceptions)
     CHECK_NE(erps_rt_ring_apply(rt, &rchg, ERPS_APPLY_RESTART, err, sizeof err), ERPS_OK);
     REQUIRE(erps_rt_ring_get(rt, "R1", &got) == ERPS_OK);
     CHECK_EQ(got.cfg.ring_id, 5);
-    CHECK(!got.enabled);
+    CHECK(got.enabled);
     erps_ring_status_t st;
     REQUIRE(erps_rt_ring_status(rt, "R1", &st) == ERPS_OK);
-    CHECK(!st.enabled);
+    CHECK(st.enabled && !st.running && st.why[0]);
     CHECK_EQ(p.port_block[10], ERPS_BLOCK_TRAFFIC | ERPS_BLOCK_RAPS);
     CHECK_EQ(p.port_block[11], ERPS_BLOCK_TRAFFIC | ERPS_BLOCK_RAPS);
 

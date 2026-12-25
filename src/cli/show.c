@@ -4,6 +4,17 @@
 
 /* ---- one line per ring --------------------------------------------------------------------------------- */
 
+/* It is enabled, but a restart has failed. */
+static bool waits(const struct rt_ring *r)
+{
+    return r->cfg.enabled && !r->e;
+}
+
+static const char *state_str(const struct rt_ring *r, const erps_status_t *st)
+{
+    return r->e ? erps_state_str(st->state) : r->cfg.enabled ? "Not running" : "Disabled";
+}
+
 static void summary_json(struct cli *c, const erps_mgr_unmatched_t *um)
 {
     const erps_rt_t *rt = c->rt;
@@ -18,10 +29,11 @@ static void summary_json(struct cli *c, const erps_mgr_unmatched_t *um)
         char top[112];
         (void)erps_req_format(&st.top, top, sizeof top);
         erpsi_cli_out(c,
-                      "%s{\"name\":\"%s\",\"enabled\":%s,\"ring_id\":%u,\"raps_vid\":%u,\"role\":\"%s\","
-                      "\"state\":\"%s\",\"ports\":[",
-                      i ? "," : "", cfg->name, r->e ? "true" : "false", cfg->ring_id, cfg->raps_vid,
-                      erps_role_str(cfg->role), r->e ? erps_state_str(st.state) : "Disabled");
+                      "%s{\"name\":\"%s\",\"enabled\":%s,\"running\":%s,\"reason\":\"%s\",\"ring_id\":%u,"
+                      "\"raps_vid\":%u,\"role\":\"%s\",\"state\":\"%s\",\"ports\":[",
+                      i ? "," : "", cfg->name, r->cfg.enabled ? "true" : "false", r->e ? "true" : "false",
+                      waits(r) ? r->why : "", cfg->ring_id, cfg->raps_vid, erps_role_str(cfg->role),
+                      state_str(r, &st));
         for (int p = 0; p < 2; p++)
             erpsi_cli_out(c, "%s{\"name\":\"%s\",\"blocked\":%s,\"hw_pending\":%s,\"signal_fail\":%s}",
                           p ? "," : "", cfg->port[p].name, st.port[p].blocked ? "true" : "false",
@@ -59,9 +71,12 @@ static void summary_text(struct cli *c, const erps_mgr_unmatched_t *um)
                                                           : "F",
                                      st.port[p].hw_pending ? "?" : "", r->reasons[p] ? "!" : "");
         erpsi_cli_out(c, "%-12s %-4u %-5u %-13s %-14s %-18s %-18s %s\n", cfg->name, cfg->ring_id,
-                      cfg->raps_vid, erps_role_str(cfg->role), r->e ? erps_state_str(st.state) : "Disabled",
-                      port[0], port[1], top);
+                      cfg->raps_vid, erps_role_str(cfg->role), state_str(r, &st), port[0], port[1], top);
     }
+    for (size_t i = 0; i < rt->n_rings; i++)
+        if (waits(rt->rings[i]))
+            erpsi_cli_out(c, "%s cannot run: %s; trying again every second\n", rt->rings[i]->cfg.cfg.name,
+                          rt->rings[i]->why);
     if (!rt->n_rings)
         erpsi_cli_out(c, "(no rings configured)\n");
     else
@@ -234,9 +249,14 @@ static erps_err_t show_ring(struct cli *c, const char *name, const char *view, b
         if (!json && (what & ERPS_DUMP_STATUS))
             show_failures(c, r);
     } else if (json) {
-        erpsi_cli_out(c, "{\"name\":\"%s\",\"enabled\":false}\n", r->cfg.cfg.name);
+        erpsi_cli_out(c, "{\"name\":\"%s\",\"enabled\":%s,\"running\":false,\"reason\":\"%s\"}\n",
+                      r->cfg.cfg.name, waits(r) ? "true" : "false", waits(r) ? r->why : "");
     } else {
-        erpsi_cli_out(c, "ERP instance %s: disabled\n", r->cfg.cfg.name);
+        if (waits(r))
+            erpsi_cli_out(c, "ERP instance %s: enabled, but it cannot run: %s; trying again every second\n",
+                          r->cfg.cfg.name, r->why);
+        else
+            erpsi_cli_out(c, "ERP instance %s: disabled\n", r->cfg.cfg.name);
         erpsi_cli_running_config(c, r);
     }
     return ERPS_OK;

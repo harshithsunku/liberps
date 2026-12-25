@@ -34,7 +34,7 @@ struct nos {
         unsigned block;
     } hw[32];
     unsigned n_hw;
-    unsigned txs, flushes, ups, downs, vlan_changes, opens, closes, notifies, link_asks, wakeups;
+    unsigned txs, flushes, ups, downs, vlan_changes, opens, closes, notifies, link_asks, wakeups, logs;
     erps_vlans_t vlans; /* of the last ring_up() or ring_vlans() */
     uint8_t last_frame[128];
     size_t last_len;
@@ -232,7 +232,7 @@ static inline void nos_notify(void *ctx, const erps_ring_t *ring, const erps_eve
 
 static inline void nos_log(void *ctx, const erps_log_record_t *rec)
 {
-    (void)ctx;
+    ((struct nos *)ctx)->logs += rec->level <= ERPS_LOG_NOTICE;
     th_log("      %s %s %s: %s\n", erps_log_level_str(rec->level), erps_cat_str(rec->category), rec->ring,
            rec->text);
 }

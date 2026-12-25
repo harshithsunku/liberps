@@ -152,10 +152,10 @@ TEST(rt_restart_blocks_first)
     n->fail_state = false;
     erps_ring_config_t now;
     CHECK_EQ(erps_rt_ring_get(n->rt, "R1", &now), ERPS_OK);
-    CHECK(!now.enabled);
+    CHECK(now.enabled && !status(n, "R1").running);
     CHECK_EQ(now.cfg.mel, 4);
 
-    /* the new start fails: blocked and disabled, with the new configuration */
+    /* the new start fails: blocked and not running, with the new configuration */
     REQUIRE(apply(n, &c, 0) == ERPS_OK);
     n->fail_up = true;
     c.cfg.mel = 5;
@@ -163,11 +163,77 @@ TEST(rt_restart_blocks_first)
     CHECK_STREQ(why, "no free spanning tree group");
     n->ups--;
     CHECK_EQ(erps_rt_ring_get(n->rt, "R1", &now), ERPS_OK);
-    CHECK(!now.enabled);
+    CHECK(now.enabled);
     CHECK_EQ(now.cfg.mel, 5);
     CHECK_EQ(nos_block(n, "R1", 1), BOTH_BLOCKED);
     CHECK_EQ(nos_block(n, "R1", 2), BOTH_BLOCKED);
-    CHECK_EQ(status(n, "R1").enabled, false);
+    CHECK(status(n, "R1").enabled && !status(n, "R1").running);
+    nos_end(n);
+}
+
+/* A ring whose restart has failed is started as soon as the platform can, whoever has restarted it. */
+TEST(rt_starts_again_when_it_can)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    erps_ring_config_t c = nos_ring("R1", 1, 2);
+    char why[160];
+    REQUIRE(apply(n, &c, 0) == ERPS_OK);
+    n->fail_up = true;
+    CHECK_EQ(erps_rt_ring_apply(n->rt, &c, ERPS_APPLY_RESTART_ALWAYS, why, sizeof why), ERPS_E_PLATFORM);
+    unsigned ups = n->ups;
+    erps_ring_status_t st = status(n, "R1");
+    CHECK_STREQ(st.why, "no free spanning tree group");
+    CHECK_EQ(erps_rt_ring_command(n->rt, "R1", ERPS_CMD_CLEAR, ERPS_PORT0, NULL), ERPS_E_REJECTED);
+
+    /* once a second, and quietly */
+    n->logs = 0;
+    nos_pass(n, ERPS_MSEC(990));
+    CHECK_EQ(n->ups, ups);
+    nos_pass(n, ERPS_MSEC(3100));
+    CHECK_EQ(n->ups, ups + 4);
+    CHECK_EQ(n->logs, 0);
+
+    /* a change of its configuration is one more try, and nothing changes if it fails */
+    c.cfg.mel = 3;
+    CHECK_EQ(apply(n, &c, 0), ERPS_E_PLATFORM);
+    erps_ring_config_t now;
+    CHECK_EQ(erps_rt_ring_get(n->rt, "R1", &now), ERPS_OK);
+    CHECK(now.enabled && now.cfg.mel == 7);
+
+    n->fail_up = false;
+    nos_pass(n, ERPS_SEC(1));
+    CHECK(status(n, "R1").running);
+    CHECK(!status(n, "R1").why[0]);
+    CHECK_EQ(n->logs, 2); /* started, and runs again */
+
+    /* after lost events at once */
+    n->fail_up = true;
+    CHECK_EQ(apply(n, &now, ERPS_APPLY_RESTART_ALWAYS), ERPS_E_PLATFORM);
+    n->fail_up = false;
+    erps_rt_resync(n->rt);
+    nos_pass(n, 0);
+    CHECK(status(n, "R1").running);
+
+    /* not after somebody has disabled it, or while no ring waits */
+    n->fail_up = true;
+    CHECK_EQ(apply(n, &now, ERPS_APPLY_RESTART_ALWAYS), ERPS_E_PLATFORM);
+    now.enabled = false;
+    CHECK_EQ(apply(n, &now, 0), ERPS_OK);
+    n->fail_up = false;
+    ups = n->ups;
+    nos_pass(n, ERPS_SEC(3));
+    CHECK_EQ(n->ups, ups);
+    CHECK(!status(n, "R1").enabled && !status(n, "R1").why[0]);
+    CHECK_EQ(erps_rt_next_deadline(n->rt), ERPS_TIME_NEVER);
+
+    /* deleted while it waits */
+    now.enabled = true;
+    REQUIRE(apply(n, &now, 0) == ERPS_OK);
+    n->fail_up = true;
+    CHECK_EQ(apply(n, &now, ERPS_APPLY_RESTART_ALWAYS), ERPS_E_PLATFORM);
+    CHECK_EQ(erps_rt_ring_delete(n->rt, "R1"), ERPS_OK);
+    nos_pass(n, ERPS_SEC(2));
+    n->ups = n->downs; /* the failed starts have nothing to end */
     nos_end(n);
 }
 

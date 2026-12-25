@@ -660,3 +660,42 @@ TEST(cli_shows_failed_ports)
     CHECK(says(n, "Port 0 (eth1) has failed: link down, reported by the platform"));
     nos_end(n);
 }
+
+/* A ring that could not start again is not a disabled one: the operator sees why, and a saved configuration
+ * still enables it. */
+TEST(cli_ring_that_cannot_run)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    erps_ring_config_t c = nos_ring("R1", 1, 2);
+    REQUIRE(apply(n, &c, 0) == ERPS_OK);
+    n->fail_up = true;
+    CHECK_EQ(run(n, "erps ring R1 restart"), ERPS_E_PLATFORM);
+    CHECK(says(n, "no free spanning tree group"));
+    CHECK_EQ(run(n, "show erps"), ERPS_OK);
+    CHECK(says(n, "Not running") && says(n, "R1 cannot run: no free spanning tree group; trying again"));
+    CHECK_EQ(run(n, "show erps summary json"), ERPS_OK);
+    CHECK(says(n, "\"enabled\":true,\"running\":false,\"reason\":\"no free spanning tree group\""));
+    CHECK_EQ(run(n, "show erps ring R1"), ERPS_OK);
+    CHECK(says(n, "enabled, but it cannot run: no free spanning tree group"));
+    CHECK_EQ(run(n, "show erps ring R1 json"), ERPS_OK);
+    CHECK(says(n, "\"running\":false,\"reason\":\"no free spanning tree group\""));
+    CHECK_EQ(run(n, "show running-config erps"), ERPS_OK);
+    CHECK(says(n, "erps ring R1 enable"));
+    CHECK_EQ(run(n, "erps ring R1 force-switch port 0"), ERPS_E_STATE);
+    CHECK(says(n, "cannot run: no free"));
+
+    n->fail_up = false;
+    CHECK_EQ(run(n, "erps ring R1 restart"), ERPS_OK);
+    CHECK_EQ(run(n, "show erps summary json"), ERPS_OK);
+    CHECK(says(n, "\"enabled\":true,\"running\":true,\"reason\":\"\""));
+
+    n->fail_up = true;
+    CHECK_EQ(run(n, "erps ring R1 restart"), ERPS_E_PLATFORM);
+    CHECK_EQ(run(n, "erps ring R1 disable"), ERPS_OK);
+    CHECK_EQ(run(n, "show erps"), ERPS_OK);
+    CHECK(says(n, "Disabled") && !says(n, "cannot run"));
+    CHECK_EQ(run(n, "erps ring R1 restart"), ERPS_E_STATE);
+    CHECK(says(n, "not enabled"));
+    n->ups = n->downs; /* a start that fails has nothing to end */
+    nos_end(n);
+}

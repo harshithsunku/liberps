@@ -345,11 +345,14 @@ ERPS_API erps_err_t erps_rt_cc_event(erps_rt_t *rt, uint32_t id, unsigned set, u
  * handle, restarts it if @p flags allow, otherwise ERPS_E_STATE is returned. A running ring keeps the MAC
  * addresses that port_lookup() and system_mac() gave when it started.
  *
- * On error nothing has changed and @p err (may be NULL) holds a reason. Two exceptions: if a restart fails
- * after the old ring has ended, the ring has the new configuration, but is disabled with its ports
- * blocked; or, if the switch did not block them, not blocked: then @p err says so. And a ring that is
- * disabled is always disabled; ERPS_E_PLATFORM then means that its ports may not be in the state that
- * the shutdown setting asks for.
+ * On error nothing has changed and @p err (may be NULL) holds a reason. Two exceptions:
+ *
+ *  - A restart fails after the old ring has ended. The ring has the new configuration and stays enabled,
+ *    but it does not run and its ports are blocked; if the switch did not confirm that, @p err says so.
+ *    The runtime tries to start it every second, and after erps_rt_resync(), until it runs or you disable
+ *    it. erps_ring_status_t has the reason.
+ *  - A ring that is disabled is always disabled. ERPS_E_PLATFORM then means that its ports may not be in the
+ *    state that the shutdown setting asks for.
  */
 ERPS_API erps_err_t erps_rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsigned flags,
                                        char *err, size_t errlen);
@@ -372,9 +375,11 @@ ERPS_API erps_err_t erps_rt_ring_command(erps_rt_t *rt, const char *name, erps_c
 #define ERPS_SF_EXTERNAL 0x4u /**< erps_rt_sf() */
 
 typedef struct {
-    bool enabled;
-    erps_status_t status;     /**< all zero while the ring is disabled */
-    erps_counters_t counters; /**< since the ring was enabled */
+    bool enabled;             /**< as configured */
+    bool running;             /**< false: disabled, or it could not start again after a change */
+    char why[160];            /**< why a ring that is enabled does not run, otherwise empty */
+    erps_status_t status;     /**< all zero while the ring does not run, like everything below */
+    erps_counters_t counters; /**< since the ring was started */
     unsigned sf_reasons[2];   /**< ERPS_SF_* per ring port, before the hold-off time */
     erps_cc_status_t cc[2];
 } erps_ring_status_t;

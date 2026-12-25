@@ -133,7 +133,7 @@ static void restart(lnx_t *l, const char *ring)
     if (rc == ERPS_OK)
         rc = erps_rt_ring_apply(l->rt, &l->config, ERPS_APPLY_RESTART_ALWAYS, why, sizeof why);
     if (rc != ERPS_OK)
-        lnx_log(l, ERPS_LOG_ERR, "%s: cannot start again: %s", name, why[0] ? why : erps_strerror(rc));
+        lnx_log(l, ERPS_LOG_WARN, "%s: cannot start again now: %s", name, why[0] ? why : erps_strerror(rc));
 }
 
 static void check_rings(lnx_t *l)
@@ -141,7 +141,7 @@ static void check_rings(lnx_t *l)
     l->checks++;
     for (lnx_ring_t *r = l->rings; r;) {
         bool seen = r->checked == l->checks;
-        r->checked = l->checks; /* a ring that starts gets this number too: each has one try */
+        r->checked = l->checks; /* a ring that starts gets it too: one try each, unless a port has moved */
         if (!seen && moved(l, r)) {
             restart(l, r->ring->config->cfg.name);
             r = l->rings; /* the list has changed */

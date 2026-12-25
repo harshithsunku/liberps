@@ -343,6 +343,8 @@ static erps_err_t operate(struct cli *c, const struct rt_ring *r, char **t, int 
     }
     if (!r)
         return erpsi_cli_fail(c, ERPS_E_NOTFOUND, "no ring %s", name);
+    if (!r->e && r->cfg.enabled)
+        return erpsi_cli_fail(c, ERPS_E_STATE, "ring %s cannot run: %s", name, r->why);
     if (!r->e)
         return erpsi_cli_fail(c, ERPS_E_STATE, "ring %s is not enabled", name);
     if (erpsi_cli_is(k, "flush-event")) {
@@ -386,7 +388,7 @@ erps_err_t erpsi_cli_cmd_ring(struct cli *c, char **t, int n)
             return erpsi_cli_fail(c, ERPS_E_INVAL, "usage: erps ring %s %s", name, k);
         if (!r)
             return erpsi_cli_fail(c, ERPS_E_NOTFOUND, "no ring %s", name);
-        if (restart && !r->e)
+        if (restart && !r->cfg.enabled)
             return erpsi_cli_fail(c, ERPS_E_STATE, "ring %s is not enabled", name);
         cfg.enabled = !erpsi_cli_is(k, "disable");
         return apply(c, &cfg, restart ? ERPS_APPLY_RESTART_ALWAYS : 0u);

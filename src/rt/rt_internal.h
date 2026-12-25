@@ -115,11 +115,12 @@ struct rt_request {
 
 struct rt_ring {
     erps_rt_t *rt;
-    erps_ring_config_t cfg; /* as configured; cfg.enabled == (e != NULL) */
+    erps_ring_config_t cfg; /* as configured. Enabled without running: see why */
     erps_ring_config_t run; /* as running: node ID, port handles and MAC addresses filled in. Stays
                                as it was when the ring has ended */
     erps_ring_t pub;        /* the view of the platform; pub.config == &run */
-    erps_t *e;              /* NULL while disabled */
+    erps_t *e;              /* NULL while it does not run */
+    char why[160];          /* a restart has failed for this reason: the ring waits for a new try */
     unsigned reasons[2];    /* ERPS_SF_* per ring port */
     struct rt_cc *cc[2];    /* NULL: no continuity check */
 };
@@ -191,6 +192,7 @@ struct erps_rt {
     erps_time_t cc_at;     /* a timer of a session */
     erps_time_t cc_get_at; /* ask the hardware for the state of its sessions */
 
+    erps_time_t retry_at;  /* start the rings that wait for it */
     erps_time_t resync_at; /* ask again for link states that were unknown */
     unsigned resync_tries;
     uint64_t resyncs, runs, late_max_us, call_max_us;
@@ -262,6 +264,8 @@ erps_err_t erpsi_rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsig
                                size_t errlen);
 erps_err_t erpsi_rt_ring_remove(erps_rt_t *rt, struct rt_ring *r, char *err, size_t errlen);
 erps_err_t erpsi_rt_rings_close(erps_rt_t *rt);
+/* Try again to start the rings that are enabled, but do not run. */
+void erpsi_rt_rings_retry(erps_rt_t *rt);
 void erpsi_rt_rings_port_event(erps_rt_t *rt, const struct rt_event *ev);
 /* The state of session @s has changed. */
 void erpsi_rt_rings_cc_event(erps_rt_t *rt, const struct rt_cc *s);

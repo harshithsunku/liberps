@@ -8,6 +8,7 @@
 #include "rt_internal.h"
 
 #define FIRST_RINGS 4u
+#define START_AGAIN ERPS_SEC(1) /* after a restart has failed */
 
 /* ---- the platform as the core sees it ----------------------------------------------------------- */
 
@@ -458,14 +459,30 @@ struct rt_ring *erpsi_rt_ring_find(const erps_rt_t *rt, const char *name)
     return NULL;
 }
 
+/* Ring @r is enabled, but cannot start. Returns true if the reason is a new one. The text may come from the
+ * platform and is shown in JSON strings, so characters that would need an escape there are replaced. */
+static bool waits_because(struct rt_ring *r, const char *why)
+{
+    char text[sizeof r->why];
+    erpsi_rt_copy_text(text, sizeof text, why);
+    for (char *p = text; *p; p++)
+        *p = *p == '"' ? '\'' : *p == '\\' ? '/' : (unsigned char)*p < 0x20u || *p == 0x7F ? ' ' : *p;
+    if (strcmp(text, r->why) == 0)
+        return false;
+    ERPS_PORT_MEMCPY(r->why, text, sizeof text);
+    return true;
+}
+
 /* @r exists and shall run with @c; @n is the resolved form of it. */
 static erps_err_t apply_enabled(struct rt_ring *r, const erps_ring_config_t *c, const erps_ring_config_t *n,
                                 unsigned flags, char *err, size_t errlen)
 {
     if (!r->e) {
         erps_err_t rc = ring_start(r, n, err, errlen);
-        if (rc == ERPS_OK)
+        if (rc == ERPS_OK) {
             r->cfg = *c;
+            r->why[0] = '\0';
+        }
         return rc;
     }
     const char *what = needs_restart(r, c, n);
@@ -483,12 +500,39 @@ static erps_err_t apply_enabled(struct rt_ring *r, const erps_ring_config_t *c, 
         return refuse(err, errlen, ERPS_E_STATE,
                       "%s cannot change while the ring is enabled: disable it first", what);
     erpsi_rt_log(r->rt, ERPS_LOG_NOTICE, ERPS_CAT_CLI, r->cfg.cfg.name, "restart: %s changes", what);
-    erps_err_t rc = ring_stop(r, ERPS_SHUTDOWN_BLOCK, err, errlen);
+    char why[sizeof r->why] = "";
+    erps_err_t rc = ring_stop(r, ERPS_SHUTDOWN_BLOCK, why, sizeof why);
     r->cfg = *c;
     if (rc == ERPS_OK)
-        rc = ring_start(r, n, err, errlen);
-    r->cfg.enabled = r->e != NULL;
-    return rc;
+        rc = ring_start(r, n, why, sizeof why);
+    if (rc == ERPS_OK)
+        return rc;
+    (void)waits_because(r, why);
+    r->rt->retry_at = erpsi_rt_now(r->rt) + START_AGAIN;
+    return refuse(err, errlen, rc, "%s", why);
+}
+
+void erpsi_rt_rings_retry(erps_rt_t *rt)
+{
+    rt->retry_at = ERPS_TIME_NEVER;
+    for (size_t i = 0; i < rt->n_rings; i++) {
+        struct rt_ring *r = rt->rings[i];
+        if (r->e || !r->cfg.enabled)
+            continue;
+        char why[sizeof r->why] = "";
+        erps_err_t rc = resolve(rt, r, &r->cfg, &rt->next, why, sizeof why);
+        if (rc == ERPS_OK)
+            rc = ring_start(r, &rt->next, why, sizeof why);
+        if (rc == ERPS_OK) {
+            r->why[0] = '\0';
+            erpsi_rt_log(rt, ERPS_LOG_NOTICE, ERPS_CAT_PLATFORM, r->cfg.cfg.name, "the ring runs again");
+            continue;
+        }
+        rt->retry_at = erpsi_rt_now(rt) + START_AGAIN;
+        if (waits_because(r, why)) /* log each reason once */
+            erpsi_rt_log(rt, ERPS_LOG_WARN, ERPS_CAT_PLATFORM, r->cfg.cfg.name, "the ring cannot run: %s",
+                         why);
+    }
 }
 
 erps_err_t erpsi_rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsigned flags, char *err,
@@ -526,7 +570,7 @@ erps_err_t erpsi_rt_ring_apply(erps_rt_t *rt, const erps_ring_config_t *c, unsig
 erps_err_t erpsi_rt_ring_remove(erps_rt_t *rt, struct rt_ring *r, char *err, size_t errlen)
 {
     if (r->e) {
-        r->cfg.enabled = false;
+        r->cfg.enabled = false; /* if it cannot be deleted it is only disabled, and does not start again */
         erps_err_t rc = ring_stop(r, r->cfg.shutdown, err, errlen);
         if (rc != ERPS_OK)
             return rc;
@@ -596,9 +640,12 @@ void erpsi_rt_rings_cc_event(erps_rt_t *rt, const struct rt_cc *s)
 void erpsi_rt_ring_get_status(const struct rt_ring *r, erps_ring_status_t *out)
 {
     ERPS_PORT_MEMSET(out, 0, sizeof *out);
+    out->enabled = r->cfg.enabled;
+    if (r->cfg.enabled && !r->e)
+        erpsi_rt_copy_text(out->why, sizeof out->why, r->why);
     if (!r->e)
         return;
-    out->enabled = true;
+    out->running = true;
     (void)erps_get_status(r->e, &out->status);
     (void)erps_get_counters(r->e, &out->counters);
     out->sf_reasons[0] = r->reasons[0];

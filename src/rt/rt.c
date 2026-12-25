@@ -215,7 +215,8 @@ static void wait_for_others(erps_rt_t *rt)
 
 static erps_time_t next_deadline(erps_rt_t *rt)
 {
-    const erps_time_t all[] = { erps_mgr_next_deadline(rt->mgr), rt->resync_at, rt->cc_at, rt->cc_get_at };
+    const erps_time_t all[] = { erps_mgr_next_deadline(rt->mgr), rt->resync_at, rt->retry_at, rt->cc_at,
+                                rt->cc_get_at };
     erps_time_t t = all[0];
     for (size_t i = 1; i < sizeof all / sizeof all[0]; i++)
         t = all[i] < t ? all[i] : t;
@@ -323,6 +324,8 @@ static bool step(erps_rt_t *rt)
     if (due < now && now - due > rt->late_max_us)
         rt->late_max_us = now - due;
     advance(rt, now);
+    if (rt->retry_at <= looked || (lost_events && rt->retry_at != ERPS_TIME_NEVER))
+        erpsi_rt_rings_retry(rt);
     erpsi_rt_cc_run(rt, looked);
     report_drops(rt, drops);
     rt->busy = false;
@@ -587,7 +590,7 @@ erps_err_t erps_rt_create(const erps_platform_t *platform, void *ctx, const erps
     rt->keep_ports = o.keep_ports;
     rt->log_level = ERPS_LOG_NOTICE;
     rt->call_max_name = "";
-    rt->resync_at = rt->cc_at = rt->cc_get_at = ERPS_TIME_NEVER;
+    rt->retry_at = rt->resync_at = rt->cc_at = rt->cc_get_at = ERPS_TIME_NEVER;
     erps_err_t rc = erpsi_rt_inbox_open(rt, size_or(o.rx_frames, DEFAULT_FRAMES, MAX_FRAMES),
                                         size_or(o.max_ports, DEFAULT_PORTS, MAX_PORTS));
     if (rc != ERPS_OK) {
