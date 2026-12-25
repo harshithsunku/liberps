@@ -97,6 +97,9 @@ ERPS_API void erps_ring_config_init(erps_ring_config_t *c);
 /* Platform                                                                                   */
 /* ------------------------------------------------------------------------------------------ */
 
+/** Receives the output of a command, in one or more parts. */
+typedef void (*erps_rt_out_fn)(void *ctx, const char *text);
+
 /** A running ring, as the platform sees it. Valid, at the same address, from ring_up() until ring_down()
  *  returns. Change nothing but user. */
 typedef struct {
@@ -224,6 +227,11 @@ typedef struct {
     /** State changes, alarms, port changes. For SNMP traps, telemetry, a state database. The reading
      *  calls work here, e.g. erps_rt_ring_status(rt, ring->config->cfg.name, &status). */
     void (*notify)(void *ctx, const erps_ring_t *ring, const erps_event_t *ev);
+    /** Commands of your own, for example "show sdk ports", next to those of the library: in erpsctl and
+     *  wherever else erps_rt_exec() is used. Called with a line that is not a command of the library, split
+     *  into @p n >= 1 words. Write the output with @p out. ERPS_E_NOTFOUND: not yours either. "help" comes
+     *  here too, after the library has listed its commands: add yours. */
+    erps_err_t (*command)(void *ctx, int n, char **words, erps_rt_out_fn out, void *out_ctx);
     /** One message. NULL: ERPS_PORT_LOG in erps_port.h, by default stderr. */
     void (*log)(void *ctx, const erps_log_record_t *rec);
     /** Monotonic time in microseconds, any origin. Called from any thread, also inside the event
@@ -388,12 +396,8 @@ ERPS_API erps_err_t erps_rt_ring_status(erps_rt_t *rt, const char *name, erps_ri
 
 /* ---- commands ---------------------------------------------------------------------------------- */
 
-/** Receives the output of a command, in one or more parts. Called in your thread, after the command is
- *  done; for a script, after each line of it. */
-typedef void (*erps_rt_out_fn)(void *ctx, const char *text);
-
 /** Run one command, for example "show erps". Errors also appear in the output as "% reason". @p out may be
- *  NULL. */
+ *  NULL. It is called in your thread, after the command is done; for a script, after each line of it. */
 ERPS_API erps_err_t erps_rt_exec(erps_rt_t *rt, const char *line, erps_rt_out_fn out, void *out_ctx);
 /** Run a script, one command per line, for example a configuration file. Stops at the first error;
  *  *@p err_line (may be NULL) is its line number. */
@@ -404,7 +408,7 @@ typedef struct {
     const char *syntax; /**< e.g. "erps ring <name> force-switch port <0|1>" */
     const char *help;
 } erps_rt_cmd_t;
-/** All commands, to register them in the CLI of a NOS. */
+/** All commands of the library, to register them in the CLI of a NOS. */
 ERPS_API const erps_rt_cmd_t *erps_rt_commands(size_t *count);
 
 /* ---- log --------------------------------------------------------------------------------------- */

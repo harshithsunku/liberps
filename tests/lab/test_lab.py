@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Rings of real processes (tools/erps-lab): what breaks, how long is traffic interrupted, is there ever a loop?
+
+  test_lab.py <erps-node> [name]...      all scenarios, or those with these names, side by side
+"""
+import concurrent.futures
+import importlib.machinery
+import importlib.util
+import pathlib
+import shutil
+import sys
+import tempfile
+import time
+import traceback
+
+sys.dont_write_bytecode = True
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+loader = importlib.machinery.SourceFileLoader("erps_lab", str(ROOT / "tools" / "erps-lab"))
+erps_lab = importlib.util.module_from_spec(importlib.util.spec_from_loader("erps_lab", loader))
+loader.exec_module(erps_lab)
+
+# Longest interruption that we accept, in ms. The standard asks for 50 ms, on hardware. Here all nodes and other tests
+# share a few CPUs, so this only finds what is really wrong; the report has the measured values.
+LIMIT_MS = 400
+# Frames that were on their way while the blocked port moved may come twice. In a loop it would be thousands.
+FEW = 20
+
+
+class Scenario:
+    def __init__(self, name, lab):
+        self.name, self.lab, self.notes = name, lab, []
+
+    def interruption(self, what, senders, fault, dead=()):
+        """Send traffic, break something, and measure at all nodes."""
+        lab = self.lab
+        lab.traffic_start(senders)
+        time.sleep(0.2)
+        fault()
+        time.sleep(0.8)
+        lab.traffic_stop(senders)
+        traffic, worst = lab.traffic(), 0
+        for a in senders:
+            for b in range(1, lab.size + 1):
+                if a == b or b in dead:
+                    continue
+                t = traffic.get((a, b))
+                assert t, f"{what}: nothing from node {a} has arrived at node {b}"
+                assert t["received"] > 500, f"{what}: node {a} to {b}: only {t['received']} frames"
+                assert t["last_us"] < 300_000, f"{what}: node {a} to {b}: no traffic at the end"
+                assert t["longest_lost"] <= LIMIT_MS, f"{what}: node {a} to {b}: {t['longest_lost']} frames lost"
+                assert t["duplicates"] <= FEW, f"{what}: node {a} to {b}: {t['duplicates']} frames came twice"
+                worst = max(worst, t["longest_lost"])
+        self.notes.append(f"{what} {worst} ms")
+
+    def idle(self, what):
+        self.lab.wait(self.lab.idle, 15, what)
+
+    def switched(self, what):
+        self.lab.wait(lambda: all(r is None or r["state"] == "Protection" for r in self.lab.rings()), 5, what)
+
+
+def cables(s):
+    """Pull out each cable, and put it in again."""
+    s.idle("start")
+    for link in range(1, s.lab.size + 1):
+        s.interruption(f"cut {link}", [1, 3], lambda link=link: s.lab.cut(link))
+        s.switched(f"cut {link}")
+        s.interruption(f"heal {link}", [1, 3], lambda link=link: s.lab.heal(link))
+        s.idle(f"heal {link}")
+
+
+def silent(s):
+    """The link stays up, only the continuity check can notice: in both directions and in one."""
+    s.idle("start")
+    for what, sender in (("both ways", None), ("one way", 2), ("other way", 3)):
+        s.interruption(what, [1, 3], lambda sender=sender: s.lab.cut(2, silent=True, sender=sender))
+        s.switched(what)
+        s.lab.heal()
+        s.idle(f"healed after {what}")
+
+
+def power(s):
+    """A node loses its power and comes back; also the owner."""
+    s.idle("start")
+    for i in (2, s.lab.size):
+        senders = [1, 3]
+        s.interruption(f"node {i} off", senders, lambda i=i: s.lab.kill(i), dead=(i,))
+        s.switched(f"node {i} off")
+        s.lab.boot(i)
+        s.idle(f"node {i} on")
+
+
+def operator(s):
+    """Forced and manual switch."""
+    s.idle("start")
+    node = s.lab.node(2)
+    s.interruption("forced switch", [1, 3], lambda: node.ctl("erps ring R1 force-switch port 1"))
+    s.lab.wait(lambda: s.lab.rings()[1]["ports"][1]["blocked"], 2, "forced switch")
+    node.ctl("erps ring R1 clear")
+    s.idle("cleared")
+    s.interruption("manual switch", [1, 3], lambda: node.ctl("erps ring R1 manual-switch port 0"))
+    s.lab.wait(lambda: s.lab.rings()[1]["ports"][0]["blocked"], 2, "manual switch")
+    node.ctl("erps ring R1 clear")
+    s.idle("cleared again")
+
+
+def bad_asic(s):
+    """The ASIC loses events, delivers them twice, or late, or does not answer."""
+    s.idle("start")
+    for i in range(1, s.lab.size + 1):
+        s.lab.node(i).ctl("node asic twice on")
+        s.lab.node(i).ctl("node asic delay 30")
+    s.interruption("late and double events", [1, 3], lambda: s.lab.cut(2, silent=True))
+    s.lab.heal()
+    s.idle("healed")
+    for i in range(1, s.lab.size + 1):
+        s.lab.node(i).ctl("node asic delay 0")
+        s.lab.node(i).ctl("node asic lose 1000")
+    s.lab.cut(2, silent=True)
+    s.switched("the runtime asks when events are lost")
+    s.lab.heal()
+    s.idle("healed without events")
+    for i in range(1, s.lab.size + 1):
+        s.lab.node(i).ctl("node asic lose 0")
+        s.lab.node(i).ctl("node asic mute on")
+    s.interruption("no answers", [1, 3], lambda: s.lab.cut(2, silent=True))
+    s.lab.heal()
+    s.idle("healed without answers")
+
+
+def big(s):
+    """16 nodes."""
+    s.idle("start")
+    s.interruption("cut 8", [1, 9], lambda: s.lab.cut(8))
+    s.switched("cut 8")
+    s.lab.heal()
+    s.idle("heal 8")
+    s.interruption("silent cut 5", [1, 9], lambda: s.lab.cut(5, silent=True))
+    s.switched("silent cut 5")
+    s.lab.heal()
+    s.idle("heal 5")
+
+
+SCENARIOS = {
+    "cables": (cables, {}),
+    "cables-hw-raps": (cables, {"hw_raps": True}),
+    "silent-software": (silent, {"cc": "software"}),
+    "silent-hardware": (silent, {"cc": "hardware"}),
+    "silent-mixed": (silent, {"cc": "mixed"}),
+    "power": (power, {}),
+    "power-mixed": (power, {"cc": "mixed"}),
+    "operator": (operator, {"cc": "mixed"}),
+    "bad-asic": (bad_asic, {"cc": "hardware"}),
+    "big": (big, {"nodes": 16, "cc": "mixed"}),
+}
+
+
+def histories(lab):
+    """What has happened at up to four nodes that are not in Idle."""
+    running = [node for node in lab.nodes if lab.pid(node.number)]
+    odd = [node for node in running if node.ring()["state"] != "Idle"][:4]
+    return "".join(f"\n--- node {n.number}: show erps ring R1 detail ---\n{n.ctl('show erps ring R1 detail')}" for n in odd)
+
+
+def run(name, program):
+    function, options = SCENARIOS[name]
+    directory = pathlib.Path(tempfile.mkdtemp(prefix="erps-lab-"))
+    lab = erps_lab.Lab(directory)
+    s, error = Scenario(name, lab), None
+    try:
+        lab.start(program=program, **options)
+        function(s)
+    except (AssertionError, erps_lab.LabError) as e:
+        error = str(e)
+    except Exception:  # pylint: disable=broad-except  # a mistake in the test: the others go on
+        error = traceback.format_exc()
+    try:
+        if error and lab.info:
+            error += histories(lab)
+        if lab.info:
+            lab.stop()
+    except erps_lab.LabError as e:
+        error = f"{error or ''}\n{e}"
+    logs = {p.name: p.read_text(errors="replace") for p in sorted(directory.glob("*.log"))}
+    for log, text in logs.items():
+        if any(word in text for word in ("Sanitizer", "runtime error:", "there may be a loop", "is there a loop?")):
+            error = f"{error or ''}\n{log}:\n{text}"
+    if error:
+        error += "".join(f"\n--- {log} (end) ---\n" + "\n".join(text.splitlines()[-8:]) for log, text in logs.items())
+    shutil.rmtree(directory)
+    return name, s.notes, error
+
+
+def main():
+    program, names = sys.argv[1], sys.argv[2:] or list(SCENARIOS)
+    failed = 0
+    with concurrent.futures.ThreadPoolExecutor(len(names)) as pool:
+        jobs = [pool.submit(run, name, program) for name in names]
+        for job in concurrent.futures.as_completed(jobs):
+            name, notes, error = job.result()
+            print(f"{'FAIL' if error else 'PASS'}: {name}: {'; '.join(notes)}", flush=True)
+            if error:
+                print(error)
+                failed += 1
+    print(f"lab: {len(names) - failed} of {len(names)} scenarios passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

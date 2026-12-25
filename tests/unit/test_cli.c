@@ -661,6 +661,57 @@ TEST(cli_shows_failed_ports)
     nos_end(n);
 }
 
+/* ---- commands of the platform ---- */
+
+static erps_err_t own_command(void *ctx, int n, char **words, erps_rt_out_fn out, void *out_ctx)
+{
+    struct nos *nos = ctx;
+    char text[128];
+    if (strcmp(words[0], "help") == 0) {
+        out(out_ctx, "  show sdk    the driver\n");
+        return ERPS_OK;
+    }
+    if (n == 3 && strcmp(words[0], "show") == 0 && strcmp(words[1], "sdk") == 0) {
+        snprintf(text, sizeof text, "sdk %s%%s: ", words[2]);
+        out(out_ctx, text);
+        for (int i = 0; i < 100; i++)
+            out(out_ctx, "0123456789");
+        out(out_ctx, "\n");
+        /* events are allowed, changes are not */
+        CHECK_EQ(erps_rt_link(nos->rt, 1, false), ERPS_OK);
+        CHECK_EQ(erps_rt_exec(nos->rt, "erps ring R1 disable", NULL, NULL), ERPS_E_BUSY);
+        return ERPS_OK;
+    }
+    return strcmp(words[0], "debug") == 0 ? ERPS_E_UNSUPPORTED : ERPS_E_NOTFOUND;
+}
+
+TEST(cli_commands_of_the_platform)
+{
+    erps_platform_t p = nos_platform();
+    p.command = own_command;
+    struct nos *n = nos_new(&p, NULL);
+    REQUIRE(run(n, ring_r1) == ERPS_OK);
+    REQUIRE(run(n, "erps ring R1 enable") == ERPS_OK);
+    CHECK_EQ(run(n, "show sdk ports"), ERPS_OK);
+    CHECK(says(n, "sdk ports%s: 0123456789012"));
+    CHECK(says(n, "456789\n"));
+    CHECK_EQ(erps_rt_process(n->rt), ERPS_OK);
+    CHECK_EQ(status(n, "R1").sf_reasons[0], ERPS_SF_LINK);
+    CHECK_EQ(run(n, "debug sdk on"), ERPS_E_UNSUPPORTED); /* its own error, and its own text */
+    CHECK(!says(n, "%"));
+    CHECK_EQ(run(n, "clear sdk"), ERPS_E_INVAL);
+    CHECK(says(n, "% unknown command 'clear sdk' (try 'help')\n"));
+    CHECK_EQ(run(n, "help"), ERPS_OK);
+    CHECK(says(n, "show erps ring <name>") && says(n, "  show sdk    the driver\n"));
+    /* what the library knows never gets there */
+    CHECK_EQ(run(n, "show version"), ERPS_OK);
+    CHECK(says(n, "liberps "));
+    CHECK_EQ(run(n, "debug erps nonsense"), ERPS_E_INVAL);
+    CHECK_EQ(run(n, "show"), ERPS_E_INVAL);
+    CHECK(says(n, "usage: show erps"));
+    nos_end(n);
+}
+
 /* A ring that could not start again is not a disabled one: the operator sees why, and a saved configuration
  * still enables it. */
 TEST(cli_ring_that_cannot_run)

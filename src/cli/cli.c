@@ -185,6 +185,28 @@ static int split(char *line, char **word, int max)
     return n;
 }
 
+static void write_text(void *ctx, const char *text)
+{
+    erpsi_cli_out((struct cli *)ctx, "%s", text);
+}
+
+static erps_err_t ask_platform(struct cli *c, char **t, int n)
+{
+    if (!c->rt->p.command)
+        return ERPS_E_NOTFOUND;
+    erps_time_t begin = erpsi_rt_now(c->rt);
+    erps_err_t rc = c->rt->p.command(c->rt->ctx, n, t, write_text, c);
+    erpsi_rt_call_end(c->rt, "command", begin);
+    return rc;
+}
+
+static bool is_our_show(char **t, int n)
+{
+    return erpsi_cli_is(t[0], "show") &&
+           (n == 1 || erpsi_cli_is(t[1], "erps") || erpsi_cli_is(t[1], "version") ||
+            erpsi_cli_is(t[1], "running-config") || erpsi_cli_is(t[1], "debugging"));
+}
+
 static erps_err_t dispatch(struct cli *c, char **t, int n)
 {
     /* Messages repeat parts of the command: keep control characters out of them. */
@@ -197,9 +219,10 @@ static erps_err_t dispatch(struct cli *c, char **t, int n)
     bool erps2 = n >= 3 && erpsi_cli_is(t[2], "erps");
     if (n == 1 && (erpsi_cli_is(t[0], "help") || erpsi_cli_is(t[0], "?"))) {
         erpsi_cli_help(c);
+        (void)ask_platform(c, t, n);
         return ERPS_OK;
     }
-    if (erpsi_cli_is(t[0], "show"))
+    if (is_our_show(t, n))
         return erpsi_cli_cmd_show(c, t, n);
     if (erpsi_cli_is(t[0], "erps") && n >= 2 && erpsi_cli_is(t[1], "ring"))
         return erpsi_cli_cmd_ring(c, t, n);
@@ -211,7 +234,10 @@ static erps_err_t dispatch(struct cli *c, char **t, int n)
         return erpsi_cli_cmd_debug(c, t + 1, n - 1, false);
     if (erpsi_cli_is(t[0], "no") && erps1)
         return erpsi_cli_cmd_no_ring(c, t, n);
-    return erpsi_cli_fail(c, ERPS_E_INVAL, "unknown command '%s' (try 'help')", t[0]);
+    erps_err_t rc = ask_platform(c, t, n);
+    return rc != ERPS_E_NOTFOUND ? rc
+                                 : erpsi_cli_fail(c, ERPS_E_INVAL, "unknown command '%s%s%s' (try 'help')",
+                                                  t[0], n > 1 ? " " : "", n > 1 ? t[1] : "");
 }
 
 /* @line is split in place. */

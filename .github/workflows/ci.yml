@@ -28,6 +28,19 @@ jobs:
       - name: library compiled as C++17, same tests
         run: make -Otarget -j$(nproc) check-cxx
 
+  processes:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: let user namespaces have capabilities
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: build
+        run: make -j$(nproc) SAN=address,undefined
+      - name: rings of erps-node processes
+        run: make SAN=address,undefined lab-check
+      - name: erpsd and erps-node on kernel bridges and interfaces
+        run: make -j2 -Otarget SAN=address,undefined e2e
+
   other-cpus:
     runs-on: ubuntu-24.04
     steps:

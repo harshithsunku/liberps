@@ -1,0 +1,555 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Test a real switch, of any make, as a node of a G.8032 ring. Needs Linux, Python 3 and CAP_NET_RAW.
+
+This computer is the rest of the ring: two of its network ports, "west" and "east", are connected to the two ring
+ports of the switch. It sends the R-APS of the other nodes, among them the owner of the ring protection link, and
+the CCM of both neighbours, and looks at what the switch sends and forwards.
+
+  erps-hwtest listen --west eth1 --east eth2          show R-APS and CCM; sends nothing
+  erps-hwtest list                                    what is tested
+  erps-hwtest run --west eth1 --east eth2 --allow-inject [option]... [test]...
+
+Configure the switch as a ring node without a role, with the same ring ID, R-APS VLAN and protected VLAN as here.
+With a continuity check give --ccm-west and --ccm-east: the test then stops or changes its CCM to break a link,
+otherwise it switches its network port off (which needs CAP_NET_ADMIN).
+
+NEVER in a network in use: the frames say that links have failed, and ports of other nodes of the ring would open.
+For this reason nothing is sent without --allow-inject.
+"""
+import argparse
+import contextlib
+import fcntl
+import select
+import socket
+import struct
+import sys
+import threading
+import time
+
+CFM = 0x8902
+DATA = 0x88B5  # EtherType for local experiments
+RAPS_MAC = b"\x01\x19\xa7\x00\x00"
+CCM_MAC = b"\x01\x80\xc2\x00\x00"
+REQUESTS = {0xD: "FS", 0xE: "EVENT", 0xB: "SF", 0x7: "MS", 0x0: "NR"}
+NR, MS, SF, FS = 0x0, 0x7, 0xB, 0xD
+RB, DNF, BPR = 0x80, 0x40, 0x20
+INTERVALS = {"3.33ms": (1, 1 / 300), "10ms": (2, 0.01), "100ms": (3, 0.1), "1s": (4, 1.0)}
+
+
+class Failed(Exception):
+    pass
+
+
+def mac_text(mac):
+    return ":".join(f"{x:02x}" for x in mac)
+
+
+class Frame:
+    """A received frame."""
+
+    def __init__(self, side, when, data):
+        self.side, self.when, self.data = side, when, data
+        self.dst, self.src, at = data[0:6], data[6:12], 12
+        self.vlan = self.priority = None
+        if data[12:14] in (b"\x81\x00", b"\x88\xa8"):
+            tci = int.from_bytes(data[14:16], "big")
+            self.vlan, self.priority, at = tci & 0xFFF, tci >> 13, 16
+        self.type = int.from_bytes(data[at:at + 2], "big")
+        self.pdu = data[at + 2:]
+        self.is_raps = self.type == CFM and self.dst[:5] == RAPS_MAC and len(self.pdu) >= 12
+        self.is_ccm = self.type == CFM and not self.is_raps and len(self.pdu) >= 74 and self.pdu[1] == 1
+        if self.is_raps:
+            self.request, self.status, self.node = self.pdu[4] >> 4, self.pdu[5], self.pdu[6:12]
+
+    def __str__(self):
+        vlan = "no VLAN" if self.vlan is None else f"VLAN {self.vlan} priority {self.priority}"
+        level = self.pdu[0] >> 5
+        if self.is_raps:
+            flags = "".join(f",{name}" for bit, name in ((RB, "RB"), (DNF, "DNF"), (BPR, "BPR")) if self.status & bit)
+            return (f"R-APS({REQUESTS.get(self.request, hex(self.request))}{flags}) ring {self.dst[5]} "
+                    f"node {mac_text(self.node)} level {level} version {self.pdu[0] & 31} {vlan}")
+        interval = next((n for n, (code, _) in INTERVALS.items() if code == self.pdu[2] & 7), self.pdu[2] & 7)
+        return (f"CCM MEP {int.from_bytes(self.pdu[8:10], 'big') & 0x1FFF} MEG {self.pdu[10:58].rstrip(bytes(1))!r} "
+                f"interval {interval} level {level}{' RDI' if self.pdu[2] & 0x80 else ''} {vlan}")
+
+
+class Port:
+    """One network port of this computer: whole frames, with the VLAN tag that the kernel takes out."""
+    AUXDATA, PROMISCUOUS, OUTGOING = 8, 1, 4
+
+    def __init__(self, side, name):
+        self.side, self.name = side, name
+        self.socket = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, 0)
+        self.socket.setsockopt(socket.SOL_PACKET if hasattr(socket, "SOL_PACKET") else 263, self.AUXDATA, 1)
+        self.socket.bind((name, 0x0003))  # all protocols
+        membership = struct.pack("iHH8s", socket.if_nametoindex(name), self.PROMISCUOUS, 0, b"")
+        self.socket.setsockopt(263, 1, membership)
+        self.mac = self.socket.getsockname()[4]
+
+    def receive(self):
+        """The next frame, or None if it was none for us."""
+        try:
+            data, control, _, address = self.socket.recvmsg(2048, 256)
+        except OSError:  # the port was switched off
+            return None
+        if address[2] == self.OUTGOING or len(data) < 14:
+            return None
+        for level, kind, value in control:
+            if (level, kind) == (263, self.AUXDATA) and len(value) >= 20:
+                status, _, _, _, _, tci, tpid = struct.unpack("=IIIHHHH", value[:20])
+                if status & 0x10:
+                    data = data[:12] + struct.pack("!HH", tpid if status & 0x40 else 0x8100, tci) + data[12:]
+        return Frame(self.side, time.monotonic(), data)
+
+    def send(self, data):
+        with contextlib.suppress(OSError):  # the port is switched off: the frame is lost
+            self.socket.send(data)
+
+    def switch(self, on):
+        request = struct.pack("16sH14x", self.name.encode(), 0)
+        flags = struct.unpack("16sH14x", fcntl.ioctl(self.socket, 0x8913, request))[1]
+        flags = flags | 1 if on else flags & ~1
+        fcntl.ioctl(self.socket, 0x8914, struct.pack("16sH14x", self.name.encode(), flags))
+
+
+def ccm_option(text):
+    """<MEG ID>:<MEP ID here>:<MEP ID of the switch>"""
+    try:
+        meg, here, there = text.rsplit(":", 2)
+        here, there = int(here), int(there)
+    except ValueError:
+        raise argparse.ArgumentTypeError("give <MEG ID>:<MEP ID here>:<MEP ID of the switch>") from None
+    if not (1 <= len(meg) <= 13 and meg.isascii() and meg.isalnum()):
+        raise argparse.ArgumentTypeError("the MEG ID is an ICC-based one: 1 to 13 letters and digits")
+    if not (1 <= here <= 8191 and 1 <= there <= 8191):
+        raise argparse.ArgumentTypeError("a MEP ID is a number from 1 to 8191")
+    return meg, here, there
+
+
+class Neighbour:
+    """What the node on this side of the switch sends by itself: CCM."""
+
+    def __init__(self, port, ccm, options):
+        self.port, self.options, self.interval = port, options, INTERVALS[options.interval][1]
+        self.ccm = ccm
+        self.silent, self.rdi, self.also = False, False, {}
+
+    def frame(self, meg=None, mep=None, level=None):
+        code = INTERVALS[self.options.interval][0]
+        meg = self.ccm[0] if meg is None else meg
+        level = self.options.ccm_level if level is None else level
+        tag = struct.pack("!HH", 0x8100, 7 << 13 | self.options.ccm_vlan) if self.options.ccm_vlan else b""
+        meg_id = (bytes((1, 32, 13)) + meg.encode()).ljust(48, b"\0")
+        pdu = struct.pack("!BBBBIH", level << 5, 1, 0x80 * self.rdi | code, 70, 0, mep or self.ccm[1])
+        return CCM_MAC + bytes((0x30 | level,)) + self.port.mac + tag + struct.pack("!H", CFM) + pdu + meg_id + bytes(17)
+
+    def tick(self):
+        if self.ccm and not self.silent:
+            self.port.send(self.frame())
+            if self.also:
+                self.port.send(self.frame(**self.also))
+
+
+class Ring:
+    """The rest of the ring."""
+
+    def __init__(self, options):
+        self.options = options
+        self.ports = {"west": Port("west", options.west), "east": Port("east", options.east)}
+        self.frames, self.news, self.stopping = [], threading.Condition(), False
+        self.neighbour = {side: Neighbour(p, getattr(options, f"ccm_{side}", None), options)
+                          for side, p in self.ports.items()}
+        self.owner = bytes((2, 0, 0, 0, 0xEE, 1))
+        self.number = 0
+        self.threads = [threading.Thread(target=self.receive_all, daemon=True)]
+        if any(n.ccm for n in self.neighbour.values()):
+            self.threads.append(threading.Thread(target=self.send_ccm, daemon=True))
+        for t in self.threads:
+            t.start()
+
+    def close(self):
+        self.stopping = True
+        for t in self.threads:
+            t.join()
+
+    # ---- threads ----
+
+    def receive_all(self):
+        by_socket = {p.socket: p for p in self.ports.values()}
+        while not self.stopping:
+            for s in select.select(list(by_socket), [], [], 0.1)[0]:
+                frame = by_socket[s].receive()
+                if frame:
+                    with self.news:
+                        self.frames.append(frame)
+                        self.news.notify_all()
+
+    def send_ccm(self):
+        interval = INTERVALS[self.options.interval][1]
+        due = time.monotonic()
+        while not self.stopping:
+            for n in self.neighbour.values():
+                n.tick()
+            due = max(due + interval, time.monotonic() - interval)
+            time.sleep(max(0.0, due - time.monotonic()))
+
+    # ---- what the switch does ----
+
+    def mark(self):
+        with self.news:
+            return len(self.frames)
+
+    def find(self, wanted, since, within):
+        """The first frame from number @since on for which wanted() is true, or None."""
+        end, at = time.monotonic() + within, since
+        with self.news:
+            while True:
+                while at < len(self.frames):
+                    if wanted(self.frames[at]):
+                        return self.frames[at]
+                    at += 1
+                left = end - time.monotonic()
+                if left <= 0:
+                    return None
+                self.news.wait(left)
+
+    def from_switch(self, side=None, request=None, clear=0):
+        """R-APS that the switch itself has sent: not those of ours that it forwards."""
+        o = self.options
+        return lambda f: (f.is_raps and f.dst[5] == o.ring_id and f.node != self.owner and (side in (None, f.side)) and
+                          request in (None, f.request) and not f.status & clear)
+
+    def raps(self, side, request, status=0, node=None, ring_id=None, vlan=None):
+        """Three times, as the standard asks."""
+        o = self.options
+        ring_id = o.ring_id if ring_id is None else ring_id
+        pdu = struct.pack("!BBBBBB", o.level << 5 | 1, 40, 0, 32, request << 4, status) + (node or self.owner)
+        port = self.ports[side]
+        frame = (RAPS_MAC + bytes((ring_id,)) + port.mac + struct.pack("!HHH", 0x8100, 7 << 13 | (vlan or o.raps_vid), CFM) +
+                 pdu + bytes(25))
+        for _ in range(3):
+            port.send(frame)
+            time.sleep(0.0033)
+
+    def passes(self, side, wait=0.25):
+        """Does the switch forward the protected VLAN from this side to the other?"""
+        self.number += 1
+        mark = b"erps-hwtest" + struct.pack("!I", self.number)
+        port, since = self.ports[side], self.mark()
+        frame = (b"\xff" * 6 + port.mac + struct.pack("!HHH", 0x8100, self.options.vlan, DATA) + mark).ljust(64, b"\0")
+        for _ in range(3):
+            port.send(frame)
+        return self.find(lambda f: f.side != side and f.type == DATA and f.pdu.startswith(mark), since, wait) is not None
+
+    def is_open(self):
+        return self.passes("west") and self.passes("east")
+
+    def is_blocked(self):
+        return not self.passes("west", 0.1) and not self.passes("east", 0.1)
+
+    # ---- faults ----
+
+    def limit(self, side):
+        """The time until the switch must have noticed, and told the ring: seconds."""
+        slow = self.options.limit / 1000
+        return 3.5 * self.neighbour[side].interval + slow if self.neighbour[side].ccm else slow
+
+    def breaks(self, side):
+        n = self.neighbour[side]
+        if n.ccm:
+            n.silent = True
+        else:
+            n.port.switch(False)
+
+    def heals(self, side):
+        n = self.neighbour[side]
+        n.silent, n.rdi, n.also = False, False, {}
+        if not n.ccm:
+            n.port.switch(True)
+
+    def idle(self):
+        """All links work, and the owner blocks the ring protection link."""
+        for side in self.ports:
+            self.heals(side)
+        end = time.monotonic() + 8 + self.options.guard / 1000
+        while time.monotonic() < end:
+            for side in self.ports:
+                self.raps(side, NR, RB)
+            if self.is_open():
+                return
+        raise Failed("the ring does not reach Idle: after R-APS(NR,RB) the switch must forward the protected VLAN "
+                     "between its ring ports")
+
+    def fails(self, side):
+        """Break this side, and wait until the switch says so on the other one. Returns the R-APS and the time in ms."""
+        other = "east" if side == "west" else "west"
+        since, start = self.mark(), time.monotonic()
+        self.breaks(side)
+        f = self.find(self.from_switch(other, SF), since, self.limit(side) + 1.0)
+        if not f:
+            raise Failed(f"no R-APS(SF) on the {other} side after a failure on the {side} side")
+        took = f.when - start
+        if took > self.limit(side):
+            raise Failed(f"R-APS(SF) came after {took * 1000:.0f} ms, allowed are {self.limit(side) * 1000:.0f} ms")
+        return f, took * 1000
+
+    def recovers(self, side):
+        """Heal it; the switch must announce that. The port must stay blocked. Returns the R-APS(NR)."""
+        since = self.mark()
+        self.heals(side)
+        f = self.find(self.from_switch("east" if side == "west" else "west", NR), since, self.limit(side) + 3.0)
+        if not f:
+            raise Failed(f"no R-APS(NR) after the failure on the {side} side is over")
+        return f
+
+
+# ---- tests: each begins in Idle and returns a remark --------------------------------------------------------
+
+def check(ok, text):
+    if not ok:
+        raise Failed(text)
+
+
+def test_idle(ring):
+    """Idle: traffic passes, and a node without a role sends no R-APS."""
+    since = ring.mark()
+    time.sleep(1.0)
+    f = ring.find(ring.from_switch(), since, 0)
+    check(not f, f"the switch sends {f}")
+    check(ring.is_open(), "traffic does not pass")
+
+
+def test_forward(ring):
+    """R-APS of other nodes are forwarded from ring port to ring port."""
+    for side, other in (("west", "east"), ("east", "west")):
+        since, node = ring.mark(), bytes((2, 0, 0, 0, 0xEE, 0x77))
+        ring.raps(side, NR, RB, node=node)
+        check(ring.find(lambda f, o=other: f.side == o and f.is_raps and f.node == node, since, 0.5),
+              f"an R-APS from the {side} side does not come out on the {other} side")
+
+
+def test_switch(ring):
+    """A link fails: R-APS(SF) in time, and the port is blocked; the same for the other link."""
+    times = []
+    for side in ring.ports:
+        _, ms = ring.fails(side)
+        times.append(f"{side} {ms:.0f} ms")
+        if ring.neighbour[side].ccm:
+            check(ring.is_blocked(), f"traffic still passes after a failure on the {side} side")
+        ring.idle()
+    return "SF after: " + ", ".join(times)
+
+
+def test_format(ring):
+    """R-APS have the right addresses, VLAN, version and lengths; three at once, then every 5 seconds."""
+    since = ring.mark()
+    f, _ = ring.fails("west")
+    o, p = ring.options, f.pdu
+    check(f.vlan == o.raps_vid, f"VLAN {f.vlan} instead of {o.raps_vid}")
+    check(p[1] == 40 and p[2] == 0 and p[3] == 32, f"opcode {p[1]}, flags {p[2]}, TLV offset {p[3]} instead of 40, 0, 32")
+    check(len(p) >= 37 and p[36] == 0, "no End TLV behind the 32 octets")
+    check(p[0] >> 5 == o.level, f"MEG level {p[0] >> 5} instead of {o.level}")
+    check(p[0] & 31 in (0, 1), f"version {p[0] & 31}")
+    check(p[4] & 15 == 0 and p[12:36] == bytes(24), "reserved octets are not 0")
+    check(not f.src[0] & 1 and f.node not in (bytes(6), b"\xff" * 6), "source address or node ID")
+    first = ring.find(ring.from_switch("east", SF), since, 0)
+    time.sleep(0.2)
+    with ring.news:
+        burst = [x for x in ring.frames[since:] if ring.from_switch("east", SF)(x) and x.when < first.when + 0.1]
+    check(len(burst) >= 3, f"{len(burst)} R-APS(SF) at once instead of 3")
+    since = ring.mark()
+    again = ring.find(ring.from_switch("east", SF), since, 6.0)
+    check(again, "R-APS(SF) is not repeated within 6 seconds")
+    gap = again.when - burst[-1].when
+    check(4.0 < gap < 6.0, f"R-APS(SF) is repeated after {gap:.1f} s instead of 5 s")
+    return f"version {p[0] & 31}, priority {f.priority}, burst in {(burst[2].when - burst[0].when) * 1000:.1f} ms"
+
+
+def test_recover(ring):
+    """The link works again: the port stays blocked until the owner says so, but not during the guard time."""
+    ring.fails("west")
+    ring.recovers("west")
+    start = time.monotonic()
+    guard = ring.options.guard / 1000
+    if guard >= 0.2:
+        ring.raps("east", NR, RB)
+        check(ring.is_blocked(), "an R-APS during the guard time has opened the port")
+    time.sleep(max(0.0, start + guard + 0.1 - time.monotonic()))
+    check(ring.is_blocked(), "the port is open before R-APS(NR,RB) has come")
+    ring.raps("east", NR, RB)
+    check(ring.is_open(), "R-APS(NR,RB) does not open the port")
+
+
+def test_foreign(ring):
+    """R-APS of another ring or in another VLAN change nothing."""
+    ring.fails("west")
+    ring.recovers("west")
+    time.sleep(ring.options.guard / 1000 + 0.1)
+    other_ring, other_vlan = ring.options.ring_id % 239 + 1, ring.options.raps_vid % 4094 + 1
+    ring.raps("east", NR, RB, ring_id=other_ring)
+    check(ring.is_blocked(), f"an R-APS of ring {other_ring} has opened the port")
+    ring.raps("east", NR, RB, vlan=other_vlan)
+    check(ring.is_blocked(), f"an R-APS in VLAN {other_vlan} has opened the port")
+
+
+def test_forced(ring):
+    """A forced switch at another node opens the ports here, and its end closes none."""
+    ring.fails("west")
+    ring.recovers("west")
+    time.sleep(ring.options.guard / 1000 + 0.1)
+    check(ring.is_blocked(), "the port is open before the forced switch")
+    ring.raps("east", FS)
+    check(ring.is_open(), "R-APS(FS) does not open the port")
+
+
+def needs_ccm(ring):
+    check(all(n.ccm for n in ring.neighbour.values()), "needs --ccm-west and --ccm-east")
+
+
+def test_ccm(ring):
+    """The switch sends CCM at the right interval, with its MEP ID and without RDI."""
+    needs_ccm(ring)
+    notes = []
+    for side, n in ring.neighbour.items():
+        since = ring.mark()
+        time.sleep(max(0.5, 5 * n.interval))
+        with ring.news:
+            seen = [f for f in ring.frames[since:] if f.is_ccm and f.side == side]
+        check(len(seen) >= 3, f"{len(seen)} CCM on the {side} side")
+        gap = (seen[-1].when - seen[0].when) / (len(seen) - 1)
+        check(0.8 * n.interval < gap < 1.2 * n.interval, f"{side}: a CCM every {gap * 1000:.1f} ms")
+        f = seen[-1]
+        check(int.from_bytes(f.pdu[8:10], "big") & 0x1FFF == n.ccm[2], f"{side}: {f}")
+        check(f.pdu[10:58] == n.frame()[-65:-17], f"{side}: another MEG ID: {f}")
+        check(not f.pdu[2] & 0x80, f"{side}: RDI although all is well: {f}")
+        notes.append(f"{gap * 1000:.1f} ms")
+    return "one every " + ", ".join(notes)
+
+
+def test_rdi(ring):
+    """RDI from the neighbour is no reason to switch; the switch sends RDI when it gets no CCM."""
+    needs_ccm(ring)
+    n, since = ring.neighbour["west"], ring.mark()
+    n.rdi = True
+    time.sleep(max(0.5, 5 * n.interval))
+    f = ring.find(ring.from_switch(request=SF), since, 0)
+    check(not f, f"the switch sends {f}")
+    check(ring.is_open(), "traffic does not pass")
+    n.rdi, since = False, ring.mark()
+    ring.fails("west")
+    check(ring.find(lambda f: f.is_ccm and f.side == "west" and f.pdu[2] & 0x80, since, ring.limit("west") + 1.0),
+          "no RDI in the CCM of the switch, although it gets none")
+
+
+def wrong_ccm(ring, what, **changes):
+    needs_ccm(ring)
+    n, since = ring.neighbour["west"], ring.mark()
+    n.also = changes  # besides the right ones
+    check(ring.find(ring.from_switch("east", SF), since, ring.limit("west") + 1.0),
+          f"CCM with a wrong {what} are no failure for the switch")
+    since, n.also = ring.mark(), {}
+    check(ring.find(ring.from_switch("east", NR), since, ring.limit("west") + 5.0),
+          f"the failure does not end when there are no more CCM with a wrong {what}")
+
+
+def test_wrong_meg(ring):
+    """CCM with another MEG ID: the link leads to the wrong place."""
+    wrong_ccm(ring, "MEG ID", meg="ELSEWHERE")
+
+
+def test_wrong_mep(ring):
+    """CCM from an unknown MEP."""
+    wrong_ccm(ring, "MEP ID", mep=ring.neighbour["west"].ccm[1] % 8191 + 77 if ring.neighbour["west"].ccm else 1)
+
+
+TESTS = {name[5:].replace("_", "-"): function for name, function in list(globals().items()) if name.startswith("test_")}
+
+
+# ---- commands -------------------------------------------------------------------------------------------------
+
+def listen(options):
+    ring = Ring(options)
+    at, start = 0, time.monotonic()
+    try:
+        while options.seconds is None or time.monotonic() < start + options.seconds:
+            f = ring.find(lambda f: True, at, 0.5)
+            if f:
+                at += 1
+                if f.is_raps or f.is_ccm:
+                    print(f"{f.when - start:10.4f} {f.side}  {f}", flush=True)
+    except KeyboardInterrupt:
+        pass
+    ring.close()
+    return 0
+
+
+def run(options):
+    if not options.allow_inject:
+        sys.exit("erps-hwtest: this sends R-APS and CCM as if it were other nodes. If the switch is not part of a network "
+                 "in use, add --allow-inject.")
+    names = options.tests or [n for n in TESTS if options.ccm_west or n not in ("ccm", "rdi", "wrong-meg", "wrong-mep")]
+    unknown = [n for n in names if n not in TESTS]
+    if unknown:
+        sys.exit(f"erps-hwtest: there is no test {unknown[0]}; see erps-hwtest list")
+    if (options.ccm_west is None) != (options.ccm_east is None):
+        sys.exit("erps-hwtest: give both --ccm-west and --ccm-east, or none")
+    ring, bad = Ring(options), 0
+    try:
+        for name in names:
+            try:
+                ring.idle()
+                remark = TESTS[name](ring)
+                print(f"ok    {name:<10} {remark or ''}", flush=True)
+            except Failed as e:
+                bad += 1
+                print(f"FAIL  {name:<10} {e}", flush=True)
+    finally:
+        for side in ring.ports:
+            ring.heals(side)
+        ring.close()
+    print(f"erps-hwtest: {len(names) - bad} of {len(names)} tests passed")
+    return 1 if bad else 0
+
+
+def main():
+    p = argparse.ArgumentParser(prog="erps-hwtest", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="command", required=True)
+    sub.add_parser("list", help="what is tested")
+    for name, text in (("listen", "show R-APS and CCM"), ("run", "test the switch")):
+        c = sub.add_parser(name, help=text)
+        c.add_argument("--west", required=True, metavar="PORT", help="network port that leads to one ring port of the switch")
+        c.add_argument("--east", required=True, metavar="PORT", help="network port that leads to the other one")
+        if name == "listen":
+            c.add_argument("--seconds", type=float, help="stop after this time")
+            c.set_defaults(interval="100ms")
+            continue
+        c.add_argument("--allow-inject", action="store_true", help="the switch is not in use, this may send")
+        c.add_argument("--ring-id", type=int, default=1, help="(default %(default)s)")
+        c.add_argument("--raps-vid", type=int, default=100, help="VLAN of the R-APS (default %(default)s)")
+        c.add_argument("--level", type=int, default=7, choices=range(8), help="MEG level of the R-APS (default %(default)s)")
+        c.add_argument("--vlan", type=int, default=10, help="a protected VLAN (default %(default)s)")
+        c.add_argument("--guard", type=int, default=500, metavar="MS", help="guard time of the switch (default %(default)s)")
+        c.add_argument("--limit", type=int, default=50, metavar="MS",
+                       help="longest time from noticing a failure to R-APS(SF) (default %(default)s)")
+        c.add_argument("--ccm-west", type=ccm_option, metavar="MEG:HERE:THERE",
+                       help="ICC-based MEG ID, MEP ID of this computer, MEP ID of the switch")
+        c.add_argument("--ccm-east", type=ccm_option, metavar="MEG:HERE:THERE")
+        c.add_argument("--interval", default="100ms", choices=INTERVALS, help="of the CCM (default %(default)s)")
+        c.add_argument("--ccm-level", type=int, default=0, choices=range(8), help="(default %(default)s)")
+        c.add_argument("--ccm-vlan", type=int, default=0, help="0: no tag (default)")
+        c.add_argument("tests", nargs="*", metavar="test", help="only these; see erps-hwtest list")
+    options = p.parse_args()
+    if options.command == "list":
+        for name, function in TESTS.items():
+            print(f"{name:<11}{function.__doc__}")
+        return 0
+    try:
+        return (listen if options.command == "listen" else run)(options)
+    except OSError as e:
+        sys.exit(f"erps-hwtest: {e}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

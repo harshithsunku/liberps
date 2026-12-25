@@ -11,6 +11,7 @@
 #   make cov                  gcc --coverage, run tests, per-file line coverage of the core
 #   make bench                cost of the receive, poll and switching paths
 #   make e2e                  Linux: erpsd on real bridges, in a netns (no root)
+#   make lab-check            rings of erps-node processes: cut links, kill nodes, lose CCM (no root)
 #   make fuzz                 clang libFuzzer targets (FUZZ_SECONDS=60 per target)
 #   make install PREFIX=/usr/local
 #
@@ -23,6 +24,7 @@ CXXLIB    ?=
 OPT       ?= -O2 -g
 PREFIX    ?= /usr/local
 WERROR    ?= 1
+NM        ?= nm
 # Prefix for running the tests, for example qemu-ppc for a cross build
 RUN       ?=
 V         ?= 0
@@ -75,11 +77,13 @@ CC_SRC    := $(wildcard src/cc/*.c)
 RT_SRC    := $(wildcard src/rt/*.c src/rt/linux/*.c src/cli/*.c)
 SIM_SRC   := $(wildcard src/platform/sim/*.c)
 LINUX_SRC := $(wildcard src/platform/linux/*.c)
+NODE_SRC  := $(wildcard src/platform/node/*.c)
 
 LIB_SRC   := $(CORE_SRC) $(CC_SRC) $(RT_SRC)
 LIB_OBJ   := $(LIB_SRC:%.c=$(BUILD)/obj/%.o)
 SIM_OBJ   := $(SIM_SRC:%.c=$(BUILD)/obj/%.o)
 LINUX_OBJ := $(LINUX_SRC:%.c=$(BUILD)/obj/%.o)
+NODE_OBJ  := $(NODE_SRC:%.c=$(BUILD)/obj/%.o)
 
 UNIT_SRC  := $(wildcard tests/unit/*.c)
 SCEN_SRC  := $(wildcard tests/scenario/*.c)
@@ -92,7 +96,7 @@ SIMLIB    := $(BUILD)/liberps-sim.a
 
 APPS      := $(if $(wildcard apps/erps-sim.c),$(BUILD)/erps-sim)
 ifeq ($(UNAME_S),Linux)
-APPS      += $(if $(wildcard apps/erpsd.c),$(BUILD)/erpsd) $(if $(wildcard apps/erpsctl.c),$(BUILD)/erpsctl)
+APPS      += $(BUILD)/erpsd $(BUILD)/erpsctl $(BUILD)/erps-node
 endif
 
 TESTS     := $(if $(UNIT_SRC),$(BUILD)/test-unit) $(if $(SCEN_SRC),$(BUILD)/test-scenario) \
@@ -145,6 +149,9 @@ $(BUILD)/erpsd: $(BUILD)/obj/apps/erpsd.o $(LINUX_OBJ) $(STATIC)
 $(BUILD)/erpsctl: $(BUILD)/obj/apps/erpsctl.o $(STATIC)
 	$(Q)$(LINK) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
+$(BUILD)/erps-node: $(BUILD)/obj/apps/erps-node.o $(NODE_OBJ) $(BUILD)/obj/src/platform/linux/lnx_packet.o $(STATIC)
+	$(Q)$(LINK) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
 # ---- tests ------------------------------------------------------------------------------------
 # Tests link the objects directly (not the .so) so internal symbols are reachable.
 TEST_CPPFLAGS := -Itests -DERPS_TESTING
@@ -170,7 +177,8 @@ $(PORT_OBJ): $(BUILD)/obj/port/%.o: src/%.c
 	@mkdir -p $(dir $@)
 	$(Q)$(COMPILE_LIB) -MMD -MP -c $< -o $@
 $(BUILD)/test-port: $(BUILD)/obj/tests/port/test_port.o $(HARN_SRC:%.c=$(BUILD)/obj/%.o) $(PORT_OBJ)
-	@! nm -u $(PORT_OBJ) | grep -E '^ *U ($(PORT_BAN))(@.*)?$$' || { echo "not through erps_port.h"; false; }
+	@$(NM) -u $(PORT_OBJ) > $@.names
+	@! grep -E '^ *U ($(PORT_BAN))(@.*)?$$' $@.names || { echo "not through erps_port.h"; false; }
 	$(Q)$(subst --coverage,,$(COMPILE_LIB)) -DERPS_BUILDING -DERPS_PORT_HEADER='"nos_threads.h"' -Itests/port \
 	  -fsyntax-only \
 	  $(wildcard src/rt/*.c)
@@ -180,8 +188,11 @@ $(BUILD)/test-port: $(BUILD)/obj/tests/port/test_port.o $(HARN_SRC:%.c=$(BUILD)/
 # function of the NOS it is linked into. (Sanitizers and gcov add symbols of their own.)
 .PHONY: check-names
 check-names: $(STATIC)
-	$(if $(SAN)$(filter 1,$(COV)),,@! nm -g --defined-only $< | grep -E '^[0-9a-f]+ [A-Z] ' | \
-	  grep -vE ' erpsi?_[a-z0-9_]+$$' || { echo "names without the prefix"; false; })
+ifeq ($(SAN)$(filter 1,$(COV)),)
+	@$(NM) -g --defined-only $< > $(BUILD)/lib.names
+	@! grep -E '^[0-9a-f]+ [A-Z] ' $(BUILD)/lib.names | grep -vE ' erpsi?_[a-z0-9_]+$$' || \
+	  { echo "names without the prefix"; false; }
+endif
 
 test: all tests check-names
 	@set -e; for t in $(TESTS); do echo "== $$t"; $(RUN) $$t $(TEST_ARGS); done
@@ -193,6 +204,11 @@ E2E_JOBS := $(patsubst tests/linux/%.sh,e2e-%,$(wildcard tests/linux/*.sh))
 e2e: $(E2E_JOBS)
 $(E2E_JOBS): e2e-%: all
 	ERPSD=$(CURDIR)/$(BUILD)/erpsd ERPSCTL=$(CURDIR)/$(BUILD)/erpsctl bash tests/linux/$*.sh
+
+# Rings of real processes (erps-node) with a simulated switch chip: tools/erps-lab
+.PHONY: lab-check
+lab-check: $(BUILD)/erps-node
+	python3 tests/lab/test_lab.py $< $(LAB)
 
 # ---- CI gate ----------------------------------------------------------------------------------
 CHECK_CCS  ?= gcc clang
@@ -241,7 +257,7 @@ cross-tests: $(CROSS_JOBS)
 .PHONY: $(CROSS_JOBS)
 $(CROSS_JOBS): cross-%:
 	@echo "######## $*"
-	$(Q)$(MAKE) --no-print-directory CC=$*-gcc AR=$*-ar \
+	$(Q)$(MAKE) --no-print-directory CC=$*-gcc AR=$*-ar NM=$*-nm \
 	  RUN="$(patsubst $*:%,%,$(filter $*:%,$(CROSS))) -L /usr/$*" test
 
 # ---- coverage ---------------------------------------------------------------------------------
@@ -309,4 +325,4 @@ distclean:
 	rm -rf build fuzz-corpus
 
 help:
-	@sed -n '3,16p' Makefile
+	@sed -n '3,17p' Makefile
