@@ -259,6 +259,33 @@ TEST(selftest_that_leaves_a_port_open_says_so)
     nos_end(n);
 }
 
+/* As above, but only as often as the test tries it. */
+static unsigned refusals;
+static void refuses_a_few_times(struct nos *n, const char *where, const erps_ring_t *ring)
+{
+    if (strcmp(where, "down") == 0)
+        CHECK(nos_block(n, "SELFTEST", 1) == BOTH_BLOCKED && nos_block(n, "SELFTEST", 2) == BOTH_BLOCKED);
+    if (strcmp(where, "state") != 0)
+        return;
+    n->fail_state = refusals > 0u && nos_block(n, "SELFTEST", 1) == 0 && ring->block[0] == BOTH_BLOCKED;
+    refusals -= n->fail_state;
+}
+
+/* The core takes the port that is open now for blocked, so the test has to block it itself. */
+TEST(selftest_closes_the_port_that_it_has_opened)
+{
+    struct nos *n = begin(false);
+    refusals = 5;
+    n->hook = refuses_a_few_times;
+    CHECK_EQ(self_test(n), 1);
+    CHECK_EQ(refusals, 0);
+    CHECK(says(n, "FAIL  blocking     set_port_state() reports an error"));
+    CHECK(says(n, "ok    end"));
+    CHECK_EQ(nos_block(n, "SELFTEST", 1), BOTH_BLOCKED);
+    CHECK_EQ(nos_block(n, "SELFTEST", 2), BOTH_BLOCKED);
+    nos_end(n);
+}
+
 /* The switch refuses to block the open port when the ring restarts for the test of the CCM. */
 static void refuses_at_the_restart(struct nos *n, const char *where, const erps_ring_t *ring)
 {

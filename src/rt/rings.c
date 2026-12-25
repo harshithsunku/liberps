@@ -557,15 +557,19 @@ static bool waits_because(struct rt_ring *r, const char *why)
 static erps_err_t apply_enabled(struct rt_ring *r, const erps_ring_config_t *c, const erps_ring_config_t *n,
                                 unsigned flags, char *err, size_t errlen)
 {
+    char why[sizeof r->why] = "";
     if (!r->e) {
-        erps_err_t rc = ring_finish(r, ERPS_SHUTDOWN_BLOCK, LAST_TRIES, err, errlen);
+        erps_err_t rc = ring_finish(r, ERPS_SHUTDOWN_BLOCK, LAST_TRIES, why, sizeof why);
         if (rc == ERPS_OK)
-            rc = ring_start(r, n, err, errlen);
+            rc = ring_start(r, n, why, sizeof why);
         if (rc == ERPS_OK) {
             r->cfg = *c;
             r->why[0] = '\0';
+            return rc;
         }
-        return rc;
+        if (r->cfg.enabled && !r->why[0]) /* its end is over now. The next try comes soon */
+            (void)waits_because(r, why);
+        return refuse(err, errlen, rc, "%s", why);
     }
     const char *what = needs_restart(r, c, n);
     if (!what && !same_vlans(&n->vlans, &r->run.vlans) && !r->rt->p.ring_vlans)
@@ -582,7 +586,6 @@ static erps_err_t apply_enabled(struct rt_ring *r, const erps_ring_config_t *c, 
         return refuse(err, errlen, ERPS_E_STATE,
                       "%s cannot change while the ring is enabled: disable it first", what);
     erpsi_rt_log(r->rt, ERPS_LOG_NOTICE, ERPS_CAT_CLI, r->cfg.cfg.name, "restart: %s changes", what);
-    char why[sizeof r->why] = "";
     erps_err_t rc = ring_stop(r, ERPS_SHUTDOWN_BLOCK, why, sizeof why);
     r->cfg = *c;
     if (rc == ERPS_OK)

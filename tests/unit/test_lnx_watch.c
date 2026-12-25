@@ -209,9 +209,11 @@ TEST(lnx_watch_acts_when_the_last_event_is_read)
         memset(&kernel, 0, sizeof kernel);
         for (unsigned sent = 0; sent < events[i]; sent++)
             REQUIRE(send(s[1], &m, sizeof m, 0) == (ssize_t)sizeof m);
-        while (poll(&p, 1, 0) > 0) /* as the runtime does it */
+        while (poll(&p, 1, 0) > 0) {  /* as the runtime does it */
+            CHECK_EQ(kernel.news, 0); /* not while there are more: what is read then is newer than they are */
             lnx_watch_events(l, s[0], ERPS_FD_READ);
-        CHECK(kernel.news >= 1);
+        }
+        CHECK_EQ(kernel.news, 1);
         CHECK(!l->ccm_news);
     }
     close(s[0]);

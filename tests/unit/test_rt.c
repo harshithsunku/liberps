@@ -300,6 +300,95 @@ TEST(rt_end_of_a_ring_on_a_switch_that_refuses)
     free(n);
 }
 
+/* The setting for the end is about the last end: a restart blocks the ports, however long that takes. */
+TEST(rt_restart_blocks_whatever_the_setting_for_the_end_is)
+{
+    for (int how = ERPS_SHUTDOWN_KEEP; how <= ERPS_SHUTDOWN_FORWARD; how++) {
+        struct nos *n = nos_new(NULL, NULL);
+        erps_ring_config_t c = nos_ring("R1", 1, 2);
+        c.shutdown = (erps_shutdown_t)how;
+        REQUIRE(apply(n, &c, 0) == ERPS_OK);
+        n->fail_state = true;
+        c.cfg.port[1].handle = 3;
+        (void)snprintf(c.cfg.port[1].name, sizeof c.cfg.port[1].name, "eth3");
+        CHECK_EQ(apply(n, &c, ERPS_APPLY_RESTART), ERPS_E_PLATFORM);
+        nos_pass(n, ERPS_SEC(2));
+        CHECK_EQ(n->ups, 1);
+        CHECK_EQ(n->downs, 0);
+        n->fail_state = false;
+        nos_pass(n, ERPS_MSEC(100));
+        CHECK_EQ(nos_block(n, "R1", 2), BOTH_BLOCKED);
+        CHECK(status(n, "R1").running);
+        nos_end(n);
+    }
+}
+
+/* A port that shall be open but is not makes no loop: nobody has to wait for it. */
+TEST(rt_end_does_not_wait_for_a_port_that_stays_blocked)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    erps_ring_config_t c = nos_ring("R1", 1, 2);
+    c.shutdown = ERPS_SHUTDOWN_FORWARD;
+    REQUIRE(apply(n, &c, 0) == ERPS_OK);
+    n->fail_state = true;
+    c.enabled = false;
+    CHECK_EQ(apply(n, &c, 0), ERPS_E_PLATFORM);
+    CHECK_EQ(n->downs, 1);
+    CHECK(!status(n, "R1").why[0]);
+    CHECK_EQ(erps_rt_next_deadline(n->rt), ERPS_TIME_NEVER);
+    nos_end(n);
+}
+
+/* One ring waits a second to start again. Another one, which has to block a port, does not wait so long. */
+TEST(rt_a_missing_block_is_urgent)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    erps_ring_config_t c = nos_ring("R1", 1, 2), d = nos_ring("R2", 3, 4);
+    d.cfg.ring_id = 2;
+    REQUIRE(apply(n, &c, 0) == ERPS_OK && apply(n, &d, 0) == ERPS_OK);
+    n->fail_state = true;
+    CHECK_EQ(apply(n, &c, ERPS_APPLY_RESTART_ALWAYS), ERPS_E_PLATFORM);
+    n->fail_state = false;
+    n->fail_up = true;
+    CHECK_EQ(apply(n, &d, ERPS_APPLY_RESTART_ALWAYS), ERPS_E_PLATFORM);
+    n->fail_up = false;
+    n->ups--; /* it has failed: no ring_down() for it */
+    CHECK_EQ(nos_block(n, "R1", 2), 0);
+    n->calls[0] = '\0';
+    nos_pass(n, ERPS_MSEC(100));
+    CHECK(strncmp(n->calls, "state(2,3) down(R1) up(R1) ", 27) == 0);
+    CHECK(status(n, "R1").running);
+    nos_end(n);
+}
+
+/* The old ports are blocked at last, but now the ring cannot start for another reason. Whoever looks before
+ * the next try finds that reason. */
+TEST(rt_says_why_after_the_ports_are_blocked)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    erps_ring_config_t c = nos_ring("R1", 1, 2);
+    char err[160];
+    REQUIRE(apply(n, &c, 0) == ERPS_OK);
+    for (int down = 0; down < 2; down++) {
+        n->fail_state = true;
+        CHECK_EQ(apply(n, &c, ERPS_APPLY_RESTART_ALWAYS), ERPS_E_PLATFORM);
+        n->fail_state = false;
+        n->fail_up = !down;
+        n->fail_down = down;
+        CHECK_EQ(erps_rt_ring_apply(n->rt, &c, 0, err, sizeof err), ERPS_E_PLATFORM);
+        n->ups -= n->fail_up;
+        n->fail_up = n->fail_down = false;
+        erps_ring_status_t s = status(n, "R1");
+        CHECK(s.enabled && !s.running);
+        CHECK(strstr(s.why, down ? "released" : "spanning tree group") != NULL);
+        CHECK_STREQ(err, s.why);
+        nos_pass(n, ERPS_MSEC(100));
+        s = status(n, "R1");
+        CHECK(s.running && !s.why[0]);
+    }
+    nos_end(n);
+}
+
 static void refuses_port_1(struct nos *n, const char *where, const erps_ring_t *ring)
 {
     static int calls;
