@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Helpers shared by the scenario tests. */
 #ifndef ERPS_TEST_SIMUTIL_H

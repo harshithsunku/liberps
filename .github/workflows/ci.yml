@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 name: ci
 
@@ -64,7 +65,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/lint"
           "$RUNNER_TEMP/lint/bin/pip" install -r tests/lint/requirements.txt
           echo "$RUNNER_TEMP/lint/bin" >> "$GITHUB_PATH"
-      - name: gcc -fanalyzer, clang-tidy, cppcheck, shellcheck
+      - name: gcc -fanalyzer, clang-tidy, cppcheck, shellcheck, reuse
         run: LINT_ALL=1 LINT_GCC=gcc-14 make lint
 
   other-cpus:

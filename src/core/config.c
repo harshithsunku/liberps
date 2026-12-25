@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Configuration defaults and validation. Ranges are those of G.8032 §10.1.4/5/8 and §10.1.13. */
 #include "erps_internal.h"

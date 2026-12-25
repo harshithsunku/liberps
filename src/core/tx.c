@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * R-APS message transmission (§10.1.3).

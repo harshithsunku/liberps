@@ -14,7 +14,7 @@ Every check is one `make` target and needs no root. The CI of the project runs a
 | `make check-cxx` | The library compiled as C++17 with g++ and clang++, same tests | pass |
 | `make check-cross` | The same tests on PowerPC (32-bit) and s390x (64-bit), both **big endian**, and on 32-bit and 64-bit ARM, under QEMU in Docker | pass |
 | `make cov` | Line coverage: core 96 %, continuity check 99 %, runtime 97 %, commands 98 %. Below 95 % (core, continuity check) or 90 % (the others) it fails | pass |
-| `make lint` | gcc `-fanalyzer`, clang-tidy (cert, bugprone and others), cppcheck, shellcheck. Any finding fails | no findings |
+| `make lint` | gcc `-fanalyzer`, clang-tidy (cert, bugprone and others), cppcheck, shellcheck, and `reuse`: every file says who owns it and which license it has. Any finding fails | no findings |
 | `make fuzz` | Six libFuzzer targets with sanitizers: both frame decoders, the receive path with failing hardware, the runtime, the commands, the simulator. Each step is checked for loops and broken invariants | no crash |
 | `make e2e` | `erpsd` on real Linux bridges in network namespaces: a ring of four; continuity check against the Linux kernel; lost link events; ports that move to another bridge; a mixed ring of `erpsd` and `erps-node` with IP traffic; `erps-hwtest`; `--self-test` | pass |
 | `make lab-check` | Rings of up to 16 processes on one computer: cut links, kill nodes, lose CCM in one direction, forced switch. Numbered frames measure how long traffic is interrupted, and find any loop | pass |

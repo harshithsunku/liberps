@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * CCM PDU (ITU-T G.8013/Y.1731 §9.2) and MEG IDs (Annex A). Octet by octet, so it does not depend on byte

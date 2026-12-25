@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 # One erpsd on one bridge: what the kernel tells the daemon, and what the operator can see.
 # The test plays the neighbour on both ring links. No root: runs in a user + network namespace.

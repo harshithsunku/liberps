@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * liberps in the event loop of a process that has one: no extra thread. The runtime has one file descriptor.

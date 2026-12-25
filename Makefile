@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 #
 # liberps build.  Usage:
@@ -15,7 +16,7 @@
 #   make check-examples       the programs in examples/
 #   make amalgamation         the library as liberps.c and liberps.h, in build/amalgamation
 #   make check-use            the library in other projects: single file, CMake, pkg-config
-#   make lint                 static analysis: gcc -fanalyzer, clang-tidy, cppcheck, shellcheck
+#   make lint                 static analysis: gcc -fanalyzer, clang-tidy, cppcheck, shellcheck, reuse
 #   make fuzz                 clang libFuzzer targets (FUZZ_SECONDS=60 per target)
 #   make install PREFIX=/usr/local
 #
@@ -354,7 +355,7 @@ fuzz: $(addprefix run-,$(FUZZ_NAMES))
 install: lib $(SIMLIB) $(if $(filter Linux,$(UNAME_S)),install-daemon)
 	install -d "$(DESTDIR)$(PREFIX)/include/erps" "$(DESTDIR)$(PREFIX)/lib" "$(DESTDIR)$(PREFIX)/lib/pkgconfig" \
 	  "$(DESTDIR)$(PREFIX)/share/doc/liberps"
-	install -m 644 docs/*.md "$(DESTDIR)$(PREFIX)/share/doc/liberps/"
+	install -m 644 LICENSE docs/*.md "$(DESTDIR)$(PREFIX)/share/doc/liberps/"
 	install -m 644 include/erps/*.h "$(DESTDIR)$(PREFIX)/include/erps/"
 	install -m 644 $(STATIC) $(SIMLIB) "$(DESTDIR)$(PREFIX)/lib/"
 	install -m 755 $(SHARED) "$(DESTDIR)$(PREFIX)/lib/liberps.so.$(SOVERSION)"

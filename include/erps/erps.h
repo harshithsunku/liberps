@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * liberps — ITU-T G.8032/Y.1344 (03/2020) Ethernet Ring Protection Switching, single ring.

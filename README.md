@@ -159,4 +159,8 @@ tests/               see TESTING.md
 
 ## License
 
-Apache-2.0. G.8032 is © ITU. This repository contains only original notes about it, never the text of the Recommendation.
+Copyright 2026 harshithsunku and liberps contributors. [Apache-2.0](LICENSE): use it in open and in closed products, change it,
+ship it; keep the license and the copyright lines with it. It includes a patent license from everyone who contributes.
+Each file says who owns it and which license it has ([REUSE](https://reuse.software)).
+
+ITU-T G.8032 is © ITU. This repository contains original notes about it, never the text of the Recommendation.

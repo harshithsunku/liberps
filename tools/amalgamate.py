@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 """Write the library as liberps.c and liberps.h, for a NOS that prefers to add files to its own build.
 
@@ -16,7 +17,10 @@ PUBLIC = ["erps.h", "erps_pdu.h", "erps_cc.h", "erps_mgr.h", "erps_rt.h"]
 SOURCES = ["src/core/*.c", "src/cc/*.c", "src/rt/*.c", "src/cli/*.c", "src/rt/linux/*.c"]
 LOCAL = re.compile(r'^[ \t]*#[ \t]*include[ \t]+"([^"]+)".*\n', re.M)
 MACRO = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(\w+)", re.M)
-LICENCE = "/* SPDX-License-Identifier: Apache-2.0 */\n"
+# REUSE-IgnoreStart
+LICENCE = ("/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */\n"
+           "/* SPDX-License-Identifier: Apache-2.0 */\n")
+# REUSE-IgnoreEnd
 
 
 def find(name: str, user: pathlib.Path) -> pathlib.Path:

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 """Build the liberps documentation site (docs/*.html).
 

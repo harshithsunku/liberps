@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* R-APS PDU codec (§10.3, Figure 10-2). Octet by octet, so it does not depend on byte order. */

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 # Static analysis; every finding is a failure. Tools that are not installed are skipped, unless LINT_ALL=1.
 # shellcheck disable=SC2329 # start() calls the functions
@@ -28,6 +29,9 @@ cpp_check() {
         -Iinclude -Isrc -D__linux__ -DERPS_BUILDING "${library[@]}" "${programs[@]}"
 }
 shell() { shellcheck tests/*/*.sh; }
+license() { # who owns each file, and under which license it is
+    cmp LICENSE LICENSES/Apache-2.0.txt && reuse lint
+}
 
 start() { # <name> <program> <function>
     if command -v "$2" >/dev/null; then
@@ -45,6 +49,8 @@ start "gcc -fanalyzer" "$gcc" analyzer
 start clang-tidy clang-tidy tidy
 start cppcheck cppcheck cpp_check
 start shellcheck shellcheck shell
+# The tool asks git which files belong to the project.
+if [[ -e .git ]]; then start "reuse (licenses)" reuse license; else echo "SKIP: reuse (licenses): not a git repository"; fi
 for name in "${!pid[@]}"; do
     wait "${pid[$name]}" && rc=0 || rc=$?
     if [[ $name == gcc* ]] && grep -E 'warning:|error:' "$tmp/$name" | grep -Ev "$known" >/dev/null; then rc=1; fi

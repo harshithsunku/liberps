@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* The runtime with real threads and the real clock. "make tsan" runs this under ThreadSanitizer. */
 #include "cc/cc_internal.h"

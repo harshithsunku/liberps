@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * erps-node: one ring node as a Linux process, for tests and demonstrations. No bridge, no root, unless a

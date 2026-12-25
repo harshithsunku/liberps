@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* erps_rt_self_test(): passes on a good platform, and finds what is wrong with a bad one. */
 #include "nos.h"

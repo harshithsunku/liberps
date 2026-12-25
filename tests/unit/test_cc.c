@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Continuity check without the runtime: CCM frames, MEG IDs, and the defects of a MEP (ITU-T G.8021). */
 #include "cc/cc_internal.h"

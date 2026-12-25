@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Continuity check in the runtime: sessions in software and in hardware, modes, configuration, commands. */
 #include "cc/cc_internal.h"

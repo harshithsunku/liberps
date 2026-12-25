@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* The Linux platform and changes that others make to its interfaces. The kernel here is one interface and a
  * socket with link events. */

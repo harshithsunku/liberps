@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 # Run the examples in <directory of the programs>: each breaks cables in a ring and says whether all went well.
 set -euo pipefail

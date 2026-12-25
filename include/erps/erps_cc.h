@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Continuity check of the ring links (CCM of ITU-T G.8013/Y.1731, also IEEE 802.1ag).

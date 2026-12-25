@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* What a netlink request makes of each answer. The kernel here is the other end of a socket pair, and its
  * answer is there before the question. */

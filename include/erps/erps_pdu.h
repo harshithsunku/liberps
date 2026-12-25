@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * R-APS PDU codec (G.8032 §10.3, G.8013 common OAM header). Pure functions, no state.

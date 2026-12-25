@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* See mock_sdk.h. One lock for all switches keeps this short; a real SDK is different inside. */
 #include "mock_sdk.h"

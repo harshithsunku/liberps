@@ -1,0 +1,13 @@
+version = 1
+SPDX-PackageName = "liberps"
+SPDX-PackageDownloadLocation = "https://github.com/harshithsunku/liberps"
+
+# Who owns the files without a header of their own, and under which license they are. A source file must have
+# the two SPDX lines: "make lint" refuses one without.
+[[annotations]]
+path = ["**.md", "docs/**.html", "docs/**.svg", "docs/**.png", "docs/**.xml", "tools/docsite/pages/**",
+        "examples/**.erps", "examples/**.conf", "packaging/**", "erps.pc.in", "tests/fuzz/dict/**",
+        "tests/lint/requirements.txt", "tools/cross/Dockerfile", ".clang-format", ".gitignore"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 harshithsunku and liberps contributors"
+SPDX-License-Identifier = "Apache-2.0"

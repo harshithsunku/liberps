@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Defaults for erps_port.h that need code. Empty when a NOS replaces them. */
 #include "erps_internal.h"

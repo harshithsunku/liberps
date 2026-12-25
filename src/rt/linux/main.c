@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* erps_main(): a complete daemon around a platform table. */
 #ifndef _GNU_SOURCE

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 # tests/hw/erps-hwtest, which tests switches, tests our own nodes here: erpsd with a kernel bridge, and
 # erps-node. A bridge without ERPS must fail.

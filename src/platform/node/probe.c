@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Test traffic: a node sends numbered broadcast frames in a VLAN, all nodes count what arrives. What is

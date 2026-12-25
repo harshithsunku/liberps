@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 """Test a real switch, of any make, as a node of a G.8032 ring. Needs Linux, Python 3 and CAP_NET_RAW.
 

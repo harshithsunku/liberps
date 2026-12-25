@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 # Continuity check on Linux: a ring of two nodes. A sends its CCM with the kernel (mode hardware), B with the
 # library (mode software), so each checks the other. In the middle of each link is a bridge, like another

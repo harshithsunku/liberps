@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Words of a command to values, and values to words. All functions return false for anything unclear. */
 #include "cli.h"

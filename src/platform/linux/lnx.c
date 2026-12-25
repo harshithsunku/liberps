@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* The platform table for Linux bridges. See lnx.h for the dataplane model. */
 #ifndef _GNU_SOURCE

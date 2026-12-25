@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 // SPDX-License-Identifier: Apache-2.0
 // liberps docs: theme toggle and the Appendix III ring replay on the home page.
 (function () {

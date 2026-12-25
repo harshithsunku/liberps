@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 #ifndef ERPS_LINUX_PRIVATE_H
 #define ERPS_LINUX_PRIVATE_H

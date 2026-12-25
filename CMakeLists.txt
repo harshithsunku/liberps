@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 #
 # liberps for projects that use CMake. Either copy or link this directory into yours,
@@ -89,7 +90,7 @@ if(ERPS_INSTALL)
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   install(DIRECTORY include/erps DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
   file(GLOB guides docs/*.md)
-  install(FILES ${guides} DESTINATION ${CMAKE_INSTALL_DOCDIR})
+  install(FILES LICENSE ${guides} DESTINATION ${CMAKE_INSTALL_DOCDIR})
   if(ERPS_PORT_HEADER)
     install(FILES ${port_header} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
   endif()

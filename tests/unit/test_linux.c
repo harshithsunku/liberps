@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* The Linux part of the runtime: file descriptors, the control socket, erps_main(). */
 #ifndef _GNU_SOURCE

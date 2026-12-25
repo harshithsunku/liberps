@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * The runtime: lifecycle, the loop of the ERPS thread, and synchronous calls from other threads.

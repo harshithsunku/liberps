@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 # A ring of three different nodes on network interfaces: erps-node with CCM in software, erpsd with a kernel
 # bridge, erps-node with its ASIC. Behind each is a host with an IP address, and the hosts talk to each other.

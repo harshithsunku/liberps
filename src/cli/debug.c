@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* "debug erps ...", "no debug erps ...", "show debugging erps" and "clear erps ...". */
 #include "cli.h"

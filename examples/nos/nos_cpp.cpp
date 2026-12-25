@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 // SPDX-License-Identifier: Apache-2.0
 //
 // liberps in a C++ process. The headers are C and C++. This class owns a runtime with its thread.

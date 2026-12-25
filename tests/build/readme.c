@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* The program and the commands that README.md shows. run.sh takes them out of it and makes three files: the
  * part of the program before the runtime is created, the rest, and the commands as strings. */

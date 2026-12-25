@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 # The ways to get the library into another project, each with a small program outside of this directory:
 # the single file, CMake as a subdirectory and as an installed package, and pkg-config.
@@ -51,6 +52,14 @@ single_file_own_header() {
     grep -q "memory from mine.h" own
 }
 part "single file with a porting header of the user" single_file_own_header
+
+licensed() { # a copy of the library must have its license with it
+    cmp "$repo/LICENSE" "$installed/usr/local/share/doc/liberps/LICENSE"
+    cmp "$repo/LICENSE" one/LICENSE
+    grep -q "SPDX-FileCopyrightText: " one/liberps.c
+    grep -q "SPDX-FileCopyrightText: " "$installed/usr/local/include/erps/erps_rt.h"
+}
+part "the license is installed" licensed
 
 package() { # pkg-config with the installed files
     export PKG_CONFIG_PATH=$installed/usr/local/lib/pkgconfig PKG_CONFIG_SYSROOT_DIR=$installed
@@ -120,6 +129,7 @@ find_package() { # <ON or OFF: shared>
     cmake_build "find-$1" "find-$1/build" -DCMAKE_PREFIX_PATH="$tmp/prefix-$1"
     "./find-$1/build/user"
     "$tmp/prefix-$1/sbin/erpsd" --help
+    cmp "$repo/LICENSE" "$tmp/prefix-$1/share/doc/erps/LICENSE"
     if [[ $1 == ON ]]; then test -e "$tmp/prefix-ON/lib/liberps.so"; fi
 }
 own_header() {

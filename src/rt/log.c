@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Messages of the rings and of the runtime: to the platform, to monitors, and into the kept log. */
 #include "rt_internal.h"

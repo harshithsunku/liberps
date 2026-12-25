@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* A packet socket on one interface: whole Ethernet frames without FCS, with the VLAN tag in its place. Used
  * by erpsd and erps-node. */

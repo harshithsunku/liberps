@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * A switch chip with a CCM engine, as seen through its SDK: it takes sessions, sends and checks CCM by

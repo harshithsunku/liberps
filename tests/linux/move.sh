@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 # Two rings share their ports, and the ports move to a new bridge again and again. The second port may join it
 # between the check of the one ring and that of the other. Then the ring that was checked too early must be

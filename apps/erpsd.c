@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* ERPS daemon for Linux bridges. All of it is erps_main(); a NOS does the same with its own table. */
 #include "platform/linux/lnx.h"

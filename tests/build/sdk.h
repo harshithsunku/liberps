@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* The imaginary switch SDK of the guides in docs/, so that run.sh can compile the code they show. */
 #ifndef SDK_H

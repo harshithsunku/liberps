@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors
 # SPDX-License-Identifier: Apache-2.0
 # erpsd --self-test on a bridge with a cable between two of its ports. No root: runs in a user + network
 # namespace.

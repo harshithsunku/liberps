@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Continuity check: one session for each pair of MEPs, in software (../cc/) or in hardware (cc_create() of

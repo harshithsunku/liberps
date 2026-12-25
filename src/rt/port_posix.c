@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* POSIX defaults of the operating system macros in erps_port.h. Empty when a NOS replaces them. */
 #ifndef _GNU_SOURCE

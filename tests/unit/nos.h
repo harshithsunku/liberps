@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * A small switch for tests of the runtime and of the commands: an erps_platform_t on arrays, with a clock

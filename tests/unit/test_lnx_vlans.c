@@ -1,6 +1,7 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
-/* Change of the protected VLANs of a running ring in a Linux bridge. The kernel here is an array, and each of its
- * functions can fail. */
+/* Change of the protected VLANs of a running ring in a Linux bridge. The kernel here is an array, and each of
+ * its functions can fail. */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif

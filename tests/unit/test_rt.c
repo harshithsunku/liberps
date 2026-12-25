@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* The runtime in one thread, with a clock that the test moves. Threads: test_rt_thread.c. */
 #include "nos.h"

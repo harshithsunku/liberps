@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* A program of somebody who uses the library: does it compile, link and start? C and C++. */
 #ifdef ONEFILE

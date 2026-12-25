@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Continuity check in the kernel: since Linux 5.11 a bridge can send CCM and watch those of the peer

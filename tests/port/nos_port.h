@@ -1,3 +1,4 @@
+/* SPDX-FileCopyrightText: 2026 harshithsunku and liberps contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 /* A NOS that replaces every macro of erps_port.h (see test_port.c). */
 #ifndef NOS_PORT_H

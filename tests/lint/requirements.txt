@@ -3,3 +3,4 @@
 clang-tidy==23.1.8
 cppcheck==1.5.3
 shellcheck-py==0.12.0.1
+reuse==6.3.0
