@@ -152,6 +152,63 @@ static void show_ring(struct shell *sh)
 
 /* ---- sim create ---------------------------------------------------------------------------- */
 
+/* The last octet of the node IDs that the user has chosen. */
+struct node_ids {
+    uint8_t octet[256];
+    bool given[256];
+};
+
+/* The option that begins at t[0], of @n words that are left. Returns the number of its words, 0 if it is
+ * none. */
+static int create_option(erps_sim_cfg_t *c, struct node_ids *ids, char **t, int n)
+{
+    const char *k = t[0];
+    if (!strcmp(k, "no-neighbour")) {
+        c->neighbour = false;
+        return 1;
+    }
+    if (!strcmp(k, "non-revertive")) {
+        c->node_template.revertive = false;
+        return 1;
+    }
+    if (n < 2)
+        return 0;
+    const char *v = t[1];
+    if (!strcmp(k, "id")) {
+        if (n < 3)
+            return 0;
+        const unsigned long node = strtoul(v, NULL, 10);
+        if (node < 256) {
+            ids->octet[node] = (uint8_t)strtoul(t[2], NULL, 0);
+            ids->given[node] = true;
+        }
+        return 3;
+    }
+    erps_time_t d;
+    if ((!strcmp(k, "wtr") || !strcmp(k, "guard") || !strcmp(k, "holdoff")) && parse_dur(v, &d)) {
+        erps_config_t *node = &c->node_template;
+        *(k[0] == 'w'   ? &node->wtr_ms
+          : k[0] == 'g' ? &node->guard_ms
+                        : &node->holdoff_ms) = (uint32_t)(d / 1000u);
+        node->relaxed_timers = true;
+    } else if (!strcmp(k, "owner")) {
+        c->owner = (unsigned)strtoul(v, NULL, 10);
+    } else if (!strcmp(k, "compat")) {
+        c->node_template.compat_version = (uint8_t)strtoul(v, NULL, 10);
+    } else if (!strcmp(k, "delay")) {
+        c->link_delay = strtoull(v, NULL, 10);
+    } else if (!strcmp(k, "jitter")) {
+        c->link_jitter = strtoull(v, NULL, 10);
+    } else if (!strcmp(k, "loss")) {
+        c->loss = strtod(v, NULL);
+    } else if (!strcmp(k, "seed")) {
+        c->seed = strtoull(v, NULL, 10);
+    } else {
+        return 0;
+    }
+    return 2;
+}
+
 static void sim_create(struct shell *sh, char **t, int n)
 {
     unsigned long nodes;
@@ -163,54 +220,12 @@ static void sim_create(struct shell *sh, char **t, int n)
     erps_sim_cfg_init(&c);
     c.nodes = (unsigned)nodes;
     c.owner = c.nodes - 1;
-    uint8_t ids[256];
-    bool has_id[256] = { false };
-    for (int i = 3; i < n; i++) {
-        const char *k = t[i], *v = i + 1 < n ? t[i + 1] : NULL;
-        erps_time_t d;
-        if (!strcmp(k, "no-neighbour")) {
-            c.neighbour = false;
-        } else if (!strcmp(k, "non-revertive")) {
-            c.node_template.revertive = false;
-        } else if (!strcmp(k, "owner") && v) {
-            c.owner = (unsigned)strtoul(v, NULL, 10);
-            i++;
-        } else if (!strcmp(k, "compat") && v) {
-            c.node_template.compat_version = (uint8_t)strtoul(v, NULL, 10);
-            i++;
-        } else if ((!strcmp(k, "wtr") || !strcmp(k, "guard") || !strcmp(k, "holdoff")) && v &&
-                   parse_dur(v, &d)) {
-            uint32_t ms = (uint32_t)(d / 1000u);
-            if (k[0] == 'w')
-                c.node_template.wtr_ms = ms;
-            else if (k[0] == 'g')
-                c.node_template.guard_ms = ms;
-            else
-                c.node_template.holdoff_ms = ms;
-            c.node_template.relaxed_timers = true;
-            i++;
-        } else if (!strcmp(k, "delay") && v) {
-            c.link_delay = strtoull(v, NULL, 10);
-            i++;
-        } else if (!strcmp(k, "jitter") && v) {
-            c.link_jitter = strtoull(v, NULL, 10);
-            i++;
-        } else if (!strcmp(k, "loss") && v) {
-            c.loss = strtod(v, NULL);
-            i++;
-        } else if (!strcmp(k, "seed") && v) {
-            c.seed = strtoull(v, NULL, 10);
-            i++;
-        } else if (!strcmp(k, "id") && i + 2 < n) {
-            // NOLINTNEXTLINE(clang-analyzer-core.NonNullParamChecker): t[0] to t[n - 1] are words
-            unsigned long nd = strtoul(t[i + 1], NULL, 10);
-            if (nd < 256) {
-                ids[nd] = (uint8_t)strtoul(t[i + 2], NULL, 0);
-                has_id[nd] = true;
-            }
-            i += 2;
-        } else {
-            err(sh, "sim create: bad option '%s'", k);
+    struct node_ids ids;
+    memset(&ids, 0, sizeof ids);
+    for (int i = 3, words; i < n; i += words) {
+        words = create_option(&c, &ids, t + i, n - i);
+        if (!words) {
+            err(sh, "sim create: bad option '%s'", t[i]);
             return;
         }
     }
@@ -226,8 +241,8 @@ static void sim_create(struct shell *sh, char **t, int n)
         return;
     }
     for (unsigned i = 0; i < c.nodes; i++)
-        if (has_id[i])
-            erps_sim_node_config(sh->sim, i)->node_id[5] = ids[i];
+        if (ids.given[i])
+            erps_sim_node_config(sh->sim, i)->node_id[5] = ids.octet[i];
     erps_sim_set_event_hook(sh->sim, on_event, sh);
     if (sh->log_on)
         erps_sim_set_log(sh->sim, stdout, sh->log_level);
@@ -309,6 +324,7 @@ static bool ring_command(struct shell *sh, char **t, int n)
         return true;
     }
     if (show) {
+        // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound): split() fills t with n words
         bool json = !strcmp(w[n - 1], "json");
         n -= json;
         if (n > 4)
@@ -331,137 +347,133 @@ static bool ring_command(struct shell *sh, char **t, int n)
 
 /* ---- dispatcher ------------------------------------------------------------------------- */
 
-static int exec_line(struct shell *sh, const char *raw)
+static void set_log(struct shell *sh, const char *word)
 {
-    char line[2048];
-    snprintf(line, sizeof line, "%s", raw);
-    char *hash = strchr(line, '#');
-    if (hash)
-        *hash = '\0';
-    char copy[2048];
-    snprintf(copy, sizeof copy, "%s", line);
-    char *t[64];
-    int n = split(line, t, 64);
-    if (n == 0)
-        return 0;
+    static const char *const levels[] = { "error", "warning", "notice", "info", "debug", "trace" };
+    sh->log_on = strcmp(word, "off") != 0;
+    for (int i = 0; i < 6; i++)
+        if (!strcmp(word, levels[i]))
+            sh->log_level = (erps_log_level_t)i;
+    if (sh->sim)
+        erps_sim_set_log(sh->sim, sh->log_on ? stdout : NULL, sh->log_level);
+}
 
-    if (!strcmp(t[0], "quit") || !strcmp(t[0], "exit"))
-        return 1;
-    if (!strcmp(t[0], "help") || !strcmp(t[0], "?")) {
-        fputs(help_text, stdout);
-        return 0;
+/* link <number> up|down [cw|ccw] */
+static void link_command(struct shell *sh, char **t, int n)
+{
+    const unsigned link = (unsigned)strtoul(t[1], NULL, 10);
+    erps_sim_dir_t dir = ERPS_SIM_BOTH;
+    if (n >= 4)
+        dir = !strcmp(t[3], "cw") ? ERPS_SIM_CW : !strcmp(t[3], "ccw") ? ERPS_SIM_CCW : ERPS_SIM_BOTH;
+    if (link >= erps_sim_nodes(sh->sim))
+        err(sh, "link: no link %s", t[1]);
+    else
+        erps_sim_link_set(sh->sim, link, dir, !strcmp(t[2], "up"));
+}
+
+/* node <number> up|down|clear, node <number> fs|ms 0|1 */
+static void node_command(struct shell *sh, char **t, int n)
+{
+    const unsigned node = (unsigned)strtoul(t[1], NULL, 10);
+    if (node >= erps_sim_nodes(sh->sim))
+        err(sh, "node: no node %s", t[1]);
+    else if (!strcmp(t[2], "down") || !strcmp(t[2], "up"))
+        erps_sim_node_set_up(sh->sim, node, t[2][0] == 'u');
+    else if ((!strcmp(t[2], "fs") || !strcmp(t[2], "ms")) && n == 4)
+        operate(sh, node, t[2][0] == 'f' ? ERPS_CMD_FORCED_SWITCH : ERPS_CMD_MANUAL_SWITCH,
+                t[3][0] == '1' ? ERPS_PORT1 : ERPS_PORT0);
+    else if (!strcmp(t[2], "clear"))
+        operate(sh, node, ERPS_CMD_CLEAR, ERPS_PORT_NONE);
+    else
+        err(sh, "node: unknown action '%s'", t[2]);
+}
+
+/* expect no-loops, expect state <node> <letter>, expect blocked <node> <port> yes|no: for scripts */
+static void expect_command(struct shell *sh, char **t, int n)
+{
+    if (!strcmp(t[1], "no-loops") && n == 2) {
+        if (erps_sim_loop_violations(sh->sim))
+            err(sh, "expect no-loops FAILED: %s", erps_sim_first_violation(sh->sim));
+        return;
     }
-    if (!strcmp(t[0], "echo")) {
-        const char *p = strstr(copy, "echo") + 4;
-        while (*p == ' ')
-            p++;
-        printf("%s\n", p);
-        return 0;
+    bool as_expected;
+    if (!strcmp(t[1], "state") && n == 4) {
+        const unsigned node = (unsigned)strtoul(t[2], NULL, 10);
+        as_expected = erps_state_letter(erps_sim_node_state(sh->sim, node)) ==
+                      (char)toupper((unsigned char)t[3][0]);
+    } else if (!strcmp(t[1], "blocked") && n == 5) {
+        const unsigned node = (unsigned)strtoul(t[2], NULL, 10);
+        const erps_port_t port = t[3][0] == '1' ? ERPS_PORT1 : ERPS_PORT0;
+        as_expected = erps_sim_port_blocked(sh->sim, node, port) == !strcmp(t[4], "yes");
+    } else {
+        err(sh, "expect: bad arguments");
+        return;
     }
-    if (!strcmp(t[0], "sim") && n >= 2 && !strcmp(t[1], "create")) {
-        sim_create(sh, t, n);
-        return 0;
+    if (!as_expected) {
+        char ring[1024];
+        erps_sim_describe(sh->sim, ring, sizeof ring);
+        err(sh, "expect %s FAILED: %s", t[1], ring);
     }
-    if (!strcmp(t[0], "events") && n == 2) {
-        sh->events = !strcmp(t[1], "on");
-        return 0;
-    }
-    if (!strcmp(t[0], "log") && n == 2) {
-        sh->log_on = strcmp(t[1], "off") != 0;
-        static const char *lv[] = { "error", "warning", "notice", "info", "debug", "trace" };
-        for (int i = 0; i < 6; i++)
-            if (!strcmp(t[1], lv[i]))
-                sh->log_level = (erps_log_level_t)i;
-        if (sh->sim)
-            erps_sim_set_log(sh->sim, sh->log_on ? stdout : NULL, sh->log_level);
-        return 0;
-    }
-    if (!sh->sim) {
-        err(sh, "no ring yet: use 'sim create <nodes>'");
-        return 0;
-    }
+}
+
+/* Commands that need a ring. @line is the whole one. */
+static void sim_command(struct shell *sh, const char *line, char **t, int n)
+{
+    erps_time_t d;
     if (!strcmp(t[0], "run") && n == 2) {
-        erps_time_t d;
-        if (!parse_dur(t[1], &d)) {
-            err(sh, "run: bad duration '%s'", t[1]);
-            return 0;
-        }
-        erps_sim_run_for(sh->sim, d);
-        return 0;
-    }
-    if (!strcmp(t[0], "status") ||
-        (!strcmp(t[0], "show") && (n == 1 || (n == 2 && !strcmp(t[1], "erps"))))) {
-        show_ring(sh);
-        return 0;
-    }
-    if (!strcmp(t[0], "link") && n >= 3) {
-        unsigned l = (unsigned)strtoul(t[1], NULL, 10);
-        erps_sim_dir_t dir = ERPS_SIM_BOTH;
-        if (n >= 4)
-            dir = !strcmp(t[3], "cw") ? ERPS_SIM_CW : !strcmp(t[3], "ccw") ? ERPS_SIM_CCW : ERPS_SIM_BOTH;
-        if (l >= erps_sim_nodes(sh->sim)) {
-            err(sh, "link: no link %s", t[1]);
-            return 0;
-        }
-        erps_sim_link_set(sh->sim, l, dir, !strcmp(t[2], "up"));
-        return 0;
-    }
-    if (!strcmp(t[0], "node") && n >= 3) {
-        unsigned nd = (unsigned)strtoul(t[1], NULL, 10);
-        if (nd >= erps_sim_nodes(sh->sim)) {
-            err(sh, "node: no node %s", t[1]);
-            return 0;
-        }
-        if (!strcmp(t[2], "down") || !strcmp(t[2], "up")) {
-            erps_sim_node_set_up(sh->sim, nd, t[2][0] == 'u');
-            return 0;
-        }
-        if ((!strcmp(t[2], "fs") || !strcmp(t[2], "ms")) && n == 4)
-            operate(sh, nd, t[2][0] == 'f' ? ERPS_CMD_FORCED_SWITCH : ERPS_CMD_MANUAL_SWITCH,
-                    t[3][0] == '1' ? ERPS_PORT1 : ERPS_PORT0);
-        else if (!strcmp(t[2], "clear"))
-            operate(sh, nd, ERPS_CMD_CLEAR, ERPS_PORT_NONE);
+        if (parse_dur(t[1], &d))
+            erps_sim_run_for(sh->sim, d);
         else
-            err(sh, "node: unknown action '%s'", t[2]);
-        return 0;
-    }
-    if (!strcmp(t[0], "pcap") && n == 2) {
+            err(sh, "run: bad duration '%s'", t[1]);
+    } else if (!strcmp(t[0], "status") ||
+               (!strcmp(t[0], "show") && (n == 1 || (n == 2 && !strcmp(t[1], "erps"))))) {
+        show_ring(sh);
+    } else if (!strcmp(t[0], "link") && n >= 3) {
+        link_command(sh, t, n);
+    } else if (!strcmp(t[0], "node") && n >= 3) {
+        node_command(sh, t, n);
+    } else if (!strcmp(t[0], "pcap") && n == 2) {
         if (!strcmp(t[1], "off"))
             erps_sim_pcap_close(sh->sim);
         else if (erps_sim_pcap_open(sh->sim, t[1]) != 0)
             err(sh, "pcap: cannot open %s", t[1]);
-        return 0;
+    } else if (!strcmp(t[0], "expect") && n >= 2) {
+        expect_command(sh, t, n);
+    } else if (!ring_command(sh, t, n)) {
+        err(sh, "unknown command '%s' (try 'help')", line);
     }
-    if (!strcmp(t[0], "expect") && n >= 2) {
-        char b[1024];
-        if (!strcmp(t[1], "no-loops") && n == 2) {
-            if (erps_sim_loop_violations(sh->sim))
-                err(sh, "expect no-loops FAILED: %s", erps_sim_first_violation(sh->sim));
-            return 0;
-        }
-        if (!strcmp(t[1], "state") && n == 4) {
-            unsigned nd = (unsigned)strtoul(t[2], NULL, 10);
-            char want = (char)toupper((unsigned char)t[3][0]);
-            if (erps_state_letter(erps_sim_node_state(sh->sim, nd)) != want) {
-                erps_sim_describe(sh->sim, b, sizeof b);
-                err(sh, "expect state FAILED: %s", b);
-            }
-            return 0;
-        }
-        if (!strcmp(t[1], "blocked") && n == 5) {
-            unsigned nd = (unsigned)strtoul(t[2], NULL, 10);
-            bool want = !strcmp(t[4], "yes");
-            if (erps_sim_port_blocked(sh->sim, nd, t[3][0] == '1' ? ERPS_PORT1 : ERPS_PORT0) != want) {
-                erps_sim_describe(sh->sim, b, sizeof b);
-                err(sh, "expect blocked FAILED: %s", b);
-            }
-            return 0;
-        }
-        err(sh, "expect: bad arguments");
+}
+
+/* Carry out one line. 1: the user wants to leave. */
+static int exec_line(struct shell *sh, const char *raw)
+{
+    char line[2048], copy[2048], *t[64];
+    snprintf(line, sizeof line, "%s", raw);
+    char *comment = strchr(line, '#');
+    if (comment)
+        *comment = '\0';
+    snprintf(copy, sizeof copy, "%s", line);
+    const int n = split(line, t, 64); /* writes into the line */
+    if (n == 0)
         return 0;
+    if (!strcmp(t[0], "quit") || !strcmp(t[0], "exit"))
+        return 1;
+    if (!strcmp(t[0], "help") || !strcmp(t[0], "?")) {
+        fputs(help_text, stdout);
+    } else if (!strcmp(t[0], "echo")) {
+        const char *text = strstr(copy, "echo") + 4;
+        printf("%s\n", text + strspn(text, " "));
+    } else if (!strcmp(t[0], "sim") && n >= 2 && !strcmp(t[1], "create")) {
+        sim_create(sh, t, n);
+    } else if (!strcmp(t[0], "events") && n == 2) {
+        sh->events = !strcmp(t[1], "on");
+    } else if (!strcmp(t[0], "log") && n == 2) {
+        set_log(sh, t[1]);
+    } else if (!sh->sim) {
+        err(sh, "no ring yet: use 'sim create <nodes>'");
+    } else {
+        sim_command(sh, copy, t, n);
     }
-    if (!ring_command(sh, t, n))
-        err(sh, "unknown command '%s' (try 'help')", copy);
     return 0;
 }
 

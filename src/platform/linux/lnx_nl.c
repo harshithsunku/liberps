@@ -459,15 +459,15 @@ static int vlan_run(lnx_t *l, int ifindex, unsigned first, unsigned last, bool a
 /* One request per run of consecutive VLANs. */
 static int vlan_runs(lnx_t *l, int ifindex, const erps_vlans_t *vlans, bool add)
 {
-    for (unsigned vid = 1; vid <= 4094; vid++) {
-        if (!erps_vlans_has(vlans, vid))
-            continue;
-        unsigned first = vid;
-        while (vid < 4094 && erps_vlans_has(vlans, vid + 1))
+    unsigned vid = 1;
+    while (vid <= 4094) {
+        const unsigned first = vid;
+        while (vid <= 4094 && erps_vlans_has(vlans, vid))
             vid++;
-        int rc = vlan_run(l, ifindex, first, vid, add);
+        const int rc = vid > first ? vlan_run(l, ifindex, first, vid - 1, add) : 0;
         if (rc < 0)
             return rc;
+        vid++; /* the one that has ended the run is not in the set */
     }
     return 0;
 }

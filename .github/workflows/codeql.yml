@@ -3,8 +3,9 @@
 name: codeql
 
 on:
+  # On every branch: the scan of a pull request shows only what it finds in changed lines.
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
   schedule:
     - cron: "17 4 * * 1"
