@@ -122,6 +122,7 @@ struct rt_ring {
     erps_ring_t pub;        /* the view of the platform; pub.config == &run */
     erps_t *e;              /* NULL while it does not run */
     char why[160];          /* a restart, or the end, has failed for this reason: the runtime tries again */
+    bool why_logged;        /* @why is in the log */
     unsigned refused;       /* bit = ring port: the last set_port_state() has failed */
     bool ending;            /* does not run any more, but a port is not blocked: the platform still has it */
     unsigned reasons[2];    /* ERPS_SF_* per ring port */

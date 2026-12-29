@@ -6,6 +6,12 @@ What a user notices, newest first. Before 1.0 a new minor version may change the
 
 **Fixed**
 
+- Linux: when the kernel could not list all bridge ports, a port that was missing in the list counted as gone. A change of the
+  protected VLANs could then be reported as done although the port had kept its old ones. In the same way, a flush could be
+  reported as done although some learned addresses were still there.
+- Linux: after a moment without free memory, the answer to one request to the kernel could be in the way of the next one.
+- A ring that cannot start again: the log has the reason too, not only `show erps`. The reason why a change was refused is no
+  longer shown as the reason of the ring.
 - `erps-sim`: with a umask of 0, every user of the computer could write to a capture file.
 
 ## 0.2.0

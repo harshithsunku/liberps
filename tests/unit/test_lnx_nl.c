@@ -8,6 +8,11 @@
 #include "harness.h"
 
 #ifdef __linux__
+#include <stdbool.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+
 /* test_lnx_watch.c has functions with these names too */
 #define lnx_log n_log
 #define lnx_now_us n_now_us
@@ -22,9 +27,24 @@
 #define lnx_nl_receive n_receive
 #define lnx_nl_step n_step
 #define lnx_nl_parse_link n_parse_link
-#include "../../src/platform/linux/lnx_nl.c"
 
-#include <sys/un.h>
+static bool no_memory;
+
+static void *get_memory(size_t size)
+{
+    return no_memory ? NULL : malloc(size);
+}
+
+/* A socket that is opened again leads to our kernel too. */
+static int new_socket(void);
+
+#define malloc(size) get_memory(size)
+#define socket(domain, type, protocol) ((void)(type), new_socket())
+#define bind(fd, address, length) ((void)(address), 0)
+#include "../../src/platform/linux/lnx_nl.c"
+#undef malloc
+#undef socket
+#undef bind
 
 void lnx_log(lnx_t *l, erps_log_level_t level, const char *fmt, ...)
 {
@@ -35,21 +55,29 @@ enum { SEQ = 42, DATA = RTM_NEWLINK };
 
 static struct {
     lnx_t l;
-    int kernel;
+    int kernel, again; /* the other end; the same after the socket was opened again, or -1 */
     uint8_t answer[512];
     size_t length;
     int calls, fail_at, error; /* of the callback */
 } t;
 
-static void begin(void)
+static int new_socket(void)
 {
     int s[2];
+    REQUIRE(t.again < 0 && socketpair(AF_UNIX, SOCK_SEQPACKET, 0, s) == 0);
+    t.again = s[1];
+    return s[0];
+}
+
+static void begin(void)
+{
     memset(&t, 0, sizeof t);
-    REQUIRE(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, s) == 0);
-    t.l.nl_fd = s[0];
+    t.again = -1;
+    t.l.nl_fd = new_socket();
+    t.kernel = t.again;
+    t.again = -1;
     t.l.link_fd = -1;
     t.l.nl_seq = SEQ - 1;
-    t.kernel = s[1];
 }
 
 /* Append a message to the datagram. @length 0: the right one. */
@@ -73,6 +101,12 @@ static void add_result(int error, unsigned flags)
     e->msg.nlmsg_flags = (uint16_t)flags;
 }
 
+/* The last message of a list. @error is the result of all of it. */
+static void add_done(int error, unsigned flags)
+{
+    memcpy(NLMSG_DATA(add(NLMSG_DONE, NLM_F_MULTI | flags, sizeof error, 0)), &error, sizeof error);
+}
+
 static void send_answer(void)
 {
     CHECK_EQ(send(t.kernel, t.answer, t.length, 0), t.length);
@@ -86,8 +120,16 @@ static int on_message(const struct nlmsghdr *m, void *ctx)
     return ++t.calls == t.fail_at ? t.error : 0;
 }
 
-/* Ask, and forget the socket pair. */
-static int ask(enum lnx_nl_mode mode)
+/* Nothing is left that would be in the way of the next answer. Forget the socket pair. */
+static void end(void)
+{
+    uint8_t rest[64];
+    CHECK(recv(t.l.nl_fd, rest, sizeof rest, MSG_DONTWAIT) < 0 && errno == EAGAIN);
+    lnx_nl_close(&t.l);
+    close(t.kernel);
+}
+
+static int request_it(enum lnx_nl_mode mode)
 {
     struct {
         struct nlmsghdr h;
@@ -98,11 +140,24 @@ static int ask(enum lnx_nl_mode mode)
     if (t.length)
         send_answer();
     const int rc = lnx_nl_request(&t.l, &q.h, sizeof q, mode, on_message, &t);
-    CHECK_EQ(q.h.nlmsg_seq, SEQ);
+    CHECK_EQ(q.h.nlmsg_seq, t.l.nl_seq);
     uint8_t got[64];
-    CHECK_EQ(recv(t.kernel, got, sizeof got, MSG_DONTWAIT), sizeof q);
-    lnx_nl_close(&t.l);
-    close(t.kernel);
+    ssize_t n = recv(t.kernel, got, sizeof got, MSG_DONTWAIT);
+    if (n < 0 && errno == ECONNRESET) /* first of all: the other end was closed before it had read all */
+        n = recv(t.kernel, got, sizeof got, MSG_DONTWAIT);
+    CHECK_EQ(n, sizeof q);
+    if (t.again >= 0) {
+        close(t.kernel);
+        t.kernel = t.again;
+        t.again = -1;
+    }
+    return rc;
+}
+
+static int ask(enum lnx_nl_mode mode)
+{
+    const int rc = request_it(mode);
+    end();
     return rc;
 }
 
@@ -164,24 +219,72 @@ TEST(lnx_nl_dump)
     add(DATA, NLM_F_MULTI, 16, 0);
     send_answer();
     add(DATA, NLM_F_MULTI, 0, 0);
-    add(NLMSG_DONE, NLM_F_MULTI, 4, 0);
+    add_done(0, 0);
     CHECK_EQ(ask(NL_DUMP), 0);
     CHECK_EQ(t.calls, 3);
     /* The rest of the answer is read all the same: it would be in the way of the next one. */
     begin();
     add(DATA, NLM_F_MULTI, 16, 0);
+    send_answer();
     add(DATA, NLM_F_MULTI, 16, 0);
-    add(NLMSG_DONE, NLM_F_MULTI, 4, 0);
+    send_answer();
+    add(DATA, NLM_F_MULTI, 16, 0);
+    add_done(-ENOBUFS, 0);
     t.fail_at = 1;
-    t.error = -ENOMEM;
-    CHECK_EQ(ask(NL_DUMP), -ENOMEM);
+    t.error = -EBADMSG;
+    CHECK_EQ(ask(NL_DUMP), -EBADMSG); /* the first error */
     CHECK_EQ(t.calls, 1);
-    begin(); /* something has changed meanwhile: not complete */
-    add(NLMSG_DONE, NLM_F_MULTI | NLM_F_DUMP_INTR, 4, 0);
-    CHECK_EQ(ask(NL_DUMP), -EINTR);
     begin();
     add_result(-EOPNOTSUPP, 0);
     CHECK_EQ(ask(NL_DUMP), -EOPNOTSUPP);
+}
+
+/* A port that is missing in a list which is not complete is not gone. */
+TEST(lnx_nl_incomplete_list)
+{
+    static const struct {
+        int error;
+        unsigned flags[2]; /* of a message with a port, and of the last one */
+        int result;
+    } list[] = {
+        { 0, { 0, 0 }, 0 },
+        { -ENOBUFS, { 0, 0 }, -ENOBUFS },
+        { 0, { 0, NLM_F_DUMP_INTR }, -EINTR }, /* something has changed meanwhile */
+        { 0, { NLM_F_DUMP_INTR, 0 }, -EINTR },
+    };
+    for (size_t i = 0; i < sizeof list / sizeof list[0]; i++) {
+        for (int ifindex = 7; ifindex <= 8; ifindex++) {
+            lnx_link_info_t info;
+            begin();
+            struct nlmsghdr *m = add(DATA, NLM_F_MULTI | list[i].flags[0], sizeof(struct ifinfomsg), 0);
+            ((struct ifinfomsg *)NLMSG_DATA(m))->ifi_index = 7;
+            send_answer();
+            add_done(list[i].error, list[i].flags[1]);
+            send_answer();
+            CHECK_EQ(lnx_nl_port_vlans(&t.l, ifindex, &info),
+                     list[i].result ? list[i].result : ifindex == 7 ? 0 : -ENODEV);
+            end();
+        }
+    }
+    begin(); /* no result at all */
+    add(NLMSG_DONE, NLM_F_MULTI, 2, 0);
+    CHECK_EQ(ask(NL_DUMP), -EPROTO);
+}
+
+/* An answer that cannot be read must not be taken for that to the next request. */
+TEST(lnx_nl_out_of_memory)
+{
+    begin();
+    add(DATA, NLM_F_MULTI, 16, 0);
+    send_answer();
+    add_done(0, 0);
+    no_memory = true;
+    CHECK_EQ(request_it(NL_DUMP), -ENOMEM);
+    no_memory = false;
+    CHECK_EQ(t.calls, 0);
+    add_result(-EPERM, NLM_F_ACK);
+    ((struct nlmsghdr *)t.answer)->nlmsg_seq = SEQ + 1;
+    CHECK_EQ(ask(NL_ACK), -EPERM);
 }
 
 TEST(lnx_nl_malformed_answers)
@@ -221,6 +324,7 @@ TEST(lnx_nl_no_answer)
     add_result(0, NLM_F_ACK);
     CHECK_EQ(ask(NL_ACK), -EPROTO);
 }
+
 /* Each run of VLANs without a gap is one request with its first and last one. */
 TEST(lnx_nl_vlan_runs)
 {
@@ -248,21 +352,24 @@ TEST(lnx_nl_vlan_runs)
         CHECK_EQ(got.h.nlmsg_type, RTM_SETLINK);
         const struct rtattr *nest = (const struct rtattr *)(got.octets +
                                                             NLMSG_SPACE(sizeof(struct ifinfomsg)));
-        uint16_t seen[2] = { 0, 0 };
-        for (size_t at = RTA_LENGTH(0); at < nest->rta_len;
-             at += RTA_SPACE(sizeof(struct bridge_vlan_info))) {
-            struct bridge_vlan_info v;
-            memcpy(&v, (const uint8_t *)nest + at + RTA_LENGTH(0), sizeof v);
-            if (!seen[0])
-                seen[0] = v.vid;
-            seen[1] = v.vid;
+        const bool many = wanted[i][0] != wanted[i][1];
+        CHECK_EQ(nest->rta_type, IFLA_AF_SPEC);
+        REQUIRE(nest->rta_len == RTA_LENGTH((many ? 2 : 1) * RTA_SPACE(sizeof(struct bridge_vlan_info))));
+        REQUIRE(n == (ssize_t)(NLMSG_SPACE(sizeof(struct ifinfomsg)) + nest->rta_len));
+        for (int k = 0; k <= many; k++) {
+            struct {
+                struct rtattr a;
+                struct bridge_vlan_info v;
+            } got_vlan;
+            memcpy(&got_vlan, (const uint8_t *)nest + RTA_LENGTH(0) + (size_t)k * sizeof got_vlan, sizeof got_vlan);
+            CHECK_EQ(got_vlan.a.rta_type, IFLA_BRIDGE_VLAN_INFO);
+            CHECK_EQ(got_vlan.a.rta_len, sizeof got_vlan);
+            CHECK_EQ(got_vlan.v.vid, wanted[i][k]);
+            CHECK_EQ(got_vlan.v.flags, !many ? 0 : k ? BRIDGE_VLAN_INFO_RANGE_END : BRIDGE_VLAN_INFO_RANGE_BEGIN);
         }
-        CHECK_EQ(seen[0], wanted[i][0]);
-        CHECK_EQ(seen[1], wanted[i][1]);
     }
     CHECK(recv(t.kernel, t.answer, sizeof t.answer, MSG_DONTWAIT) < 0);
-    lnx_nl_close(&t.l);
-    close(t.kernel);
+    end();
 }
 
 #endif

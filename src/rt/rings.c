@@ -293,9 +293,10 @@ static erps_err_t ring_start(struct rt_ring *r, const erps_ring_config_t *n, cha
     return ERPS_OK;
 }
 
-/* Try again at @when, or earlier if a ring waits for that. */
-static void retry_at(erps_rt_t *rt, erps_time_t when)
+/* Try again after @us, or earlier if a ring waits for that. */
+static void retry_after(erps_rt_t *rt, erps_time_t us)
 {
+    const erps_time_t when = erpsi_tadd(erpsi_rt_now(rt), us);
     rt->retry_at = when < rt->retry_at ? when : rt->retry_at;
 }
 
@@ -341,7 +342,7 @@ static erps_err_t let_go(struct rt_ring *r, erps_shutdown_t action, erps_err_t p
         if (!before)
             erpsi_rt_log(r->rt, ERPS_LOG_ERR, ERPS_CAT_PORT, name, "stopped, but %s", why);
         erpsi_rt_copy_text(r->why, sizeof r->why, why);
-        retry_at(r->rt, erpsi_rt_now(r->rt) + ERPS_PLATFORM_RETRY_US);
+        retry_after(r->rt, ERPS_PLATFORM_RETRY_US);
         return refuse(err, errlen, ERPS_E_PLATFORM, "%s", why);
     }
     if (before && action == ERPS_SHUTDOWN_BLOCK)
@@ -535,9 +536,9 @@ struct rt_ring *erpsi_rt_ring_find(const erps_rt_t *rt, const char *name)
     return NULL;
 }
 
-/* Ring @r is enabled, but cannot start. Returns true if the reason is a new one. The text may come from the
- * platform and is shown in JSON strings, so characters that would need an escape there are replaced. */
-static bool waits_because(struct rt_ring *r, const char *why)
+/* Ring @r is enabled, but does not run: @why. The text may come from the platform and is shown in JSON
+ * strings, so characters that would need an escape there are replaced. */
+static void waits_because(struct rt_ring *r, const char *why)
 {
     char text[sizeof r->why];
     erpsi_rt_copy_text(text, sizeof text, why);
@@ -549,9 +550,9 @@ static bool waits_because(struct rt_ring *r, const char *why)
         else if ((unsigned char)*p < 0x20u || *p == 0x7F)
             *p = ' ';
     if (strcmp(text, r->why) == 0)
-        return false;
+        return;
     ERPS_PORT_MEMCPY(r->why, text, sizeof text);
-    return true;
+    r->why_logged = false;
 }
 
 /* @r exists and shall run with @c; @n is the resolved form of it. */
@@ -568,8 +569,12 @@ static erps_err_t apply_enabled(struct rt_ring *r, const erps_ring_config_t *c, 
             r->why[0] = '\0';
             return rc;
         }
-        if (r->cfg.enabled && !r->why[0]) /* its end is over now. The next try comes soon */
-            (void)waits_because(r, why);
+        if (r->cfg.enabled && !r->ending) {
+            /* @c may be another configuration, so @why is only for the caller. Soon try the one that the ring has */
+            if (!r->why[0])
+                waits_because(r, "it has not been started again yet");
+            retry_after(r->rt, ERPS_PLATFORM_RETRY_US);
+        }
         return refuse(err, errlen, rc, "%s", why);
     }
     const char *what = needs_restart(r, c, n);
@@ -593,9 +598,9 @@ static erps_err_t apply_enabled(struct rt_ring *r, const erps_ring_config_t *c, 
         rc = ring_start(r, n, why, sizeof why);
     if (rc == ERPS_OK)
         return rc;
-    (void)waits_because(r, why);
+    waits_because(r, why);
     if (!r->ending)
-        retry_at(r->rt, erpsi_rt_now(r->rt) + START_AGAIN);
+        retry_after(r->rt, START_AGAIN);
     return refuse(err, errlen, rc, "%s", why);
 }
 
@@ -620,10 +625,12 @@ void erpsi_rt_rings_retry(erps_rt_t *rt)
             erpsi_rt_log(rt, ERPS_LOG_NOTICE, ERPS_CAT_PLATFORM, r->cfg.cfg.name, "the ring runs again");
             continue;
         }
-        retry_at(rt, erpsi_rt_now(rt) + START_AGAIN);
-        if (waits_because(r, why)) /* log each reason once */
+        retry_after(rt, START_AGAIN);
+        waits_because(r, why);
+        if (!r->why_logged) /* each reason once */
             erpsi_rt_log(rt, ERPS_LOG_WARN, ERPS_CAT_PLATFORM, r->cfg.cfg.name, "the ring cannot run: %s",
                          why);
+        r->why_logged = true;
     }
 }
 

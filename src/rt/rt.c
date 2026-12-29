@@ -552,8 +552,10 @@ static erps_err_t open_events(erps_rt_t *rt)
         ready++;
     if (ready == count)
         return ERPS_OK;
-    while (ready > 0)
-        ERPS_PORT_EVENT_DESTROY(all[--ready]);
+    while (ready > 0) {
+        ready--; /* not in the argument: a macro may use it twice */
+        ERPS_PORT_EVENT_DESTROY(all[ready]);
+    }
     return ERPS_E_PLATFORM;
 }
 

@@ -52,6 +52,7 @@ struct nos {
     uint32_t cc_refuse_port;             /* + 1: cc_create() fails for this port; 99: for all */
     bool cc_check_says_no, fail_cc_get, fail_cc_rdi;
 
+    const char *up_says; /* another reason for fail_up */
     /* called for every frame that the switch sends */
     void (*sent)(struct nos *n, uint32_t port, const uint8_t *frame, size_t len);
     /* called inside every function that has a ring */
@@ -139,7 +140,7 @@ static inline int nos_ring_up(void *ctx, erps_ring_t *ring, char *err, size_t er
     n->vlans = ring->config->vlans;
     ring->user = n;
     if (n->fail_up)
-        (void)snprintf(err, errlen, "no free spanning tree group");
+        (void)snprintf(err, errlen, "%s", n->up_says ? n->up_says : "no free spanning tree group");
     return n->fail_up ? -1 : 0;
 }
 

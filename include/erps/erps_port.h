@@ -14,6 +14,8 @@
  * The library sources compile as C11 and as C++17, so a macro body may contain C++ code, for example
  *      #define ERPS_PORT_LOG(level, cat, ring, text) MY_LOG(INFO) << (ring) << ": " << (text)
  *
+ * No argument has a side effect, so a macro may use it more than once (a va_list only after va_copy()).
+ *
  * Only the library sources include this file. Your own code needs erps.h and friends only.
  */
 #ifdef ERPS_PORT_READS_YOURS

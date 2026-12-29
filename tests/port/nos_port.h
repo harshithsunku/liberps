@@ -47,44 +47,50 @@ int nos_thread_create(nos_thread_t *t, void (*fn)(void *), void *arg);
 void nos_thread_join(nos_thread_t *t);
 unsigned long nos_thread_self(void);
 uint64_t nos_now(void);
+/* A macro may use its arguments more than once: the library must not give it one that does something. */
+#define TWICE(x) ((void)(x))
+
 #ifdef __cplusplus
 }
 #define ERPS_PORT_LOG(level, cat, ring, text)                                                \
     do {                                                                                     \
+        TWICE(level), TWICE(cat), TWICE(ring), TWICE(text);                                  \
         std::ostringstream line;                                                             \
         line << (text);                                                                      \
         nos_log((level), (cat), (ring), line.str().c_str());                                 \
     } while (0)
 #else
-#define ERPS_PORT_LOG(level, cat, ring, text) nos_log((level), (cat), (ring), (text))
+#define ERPS_PORT_LOG(level, cat, ring, text)                                                \
+    (TWICE(level), TWICE(cat), TWICE(ring), TWICE(text), nos_log((level), (cat), (ring), (text)))
 #endif
 
 #define ERPS_PORT_LOG_MAX 3 /* debug and trace are not compiled in */
 #define ERPS_PORT_LOG_LEN 40
-#define ERPS_PORT_PANIC(text) nos_panic(text)
-#define ERPS_PORT_MALLOC(size) nos_malloc(size)
-#define ERPS_PORT_FREE(ptr) nos_free(ptr)
-#define ERPS_PORT_MEMCPY(dst, src, n) nos_memcpy((dst), (src), (n))
-#define ERPS_PORT_MEMSET(dst, value, n) nos_memset((dst), (value), (n))
+#define ERPS_PORT_PANIC(text) (TWICE(text), nos_panic(text))
+#define ERPS_PORT_MALLOC(size) (TWICE(size), nos_malloc(size))
+#define ERPS_PORT_FREE(ptr) (TWICE(ptr), nos_free(ptr))
+#define ERPS_PORT_MEMCPY(dst, src, n) (TWICE(dst), TWICE(src), TWICE(n), nos_memcpy((dst), (src), (n)))
+#define ERPS_PORT_MEMSET(dst, value, n) (TWICE(dst), TWICE(value), TWICE(n), nos_memset((dst), (value), (n)))
 #define ERPS_PORT_SNPRINTF(...) nos_snprintf(__VA_ARGS__)
-#define ERPS_PORT_VSNPRINTF(buf, size, fmt, ap) nos_vsnprintf((buf), (size), (fmt), (ap))
+#define ERPS_PORT_VSNPRINTF(buf, size, fmt, ap)                                              \
+    (TWICE(buf), TWICE(size), TWICE(fmt), nos_vsnprintf((buf), (size), (fmt), (ap)))
 #define ERPS_HISTORY_MAX 8
 #define ERPS_PORT_LOG_KEEP 30
 #define ERPS_PORT_FRAME_MAX 100
 
 #define ERPS_PORT_MUTEX_T nos_mutex_t
-#define ERPS_PORT_MUTEX_INIT(m) nos_mutex_init(m)
-#define ERPS_PORT_MUTEX_LOCK(m) nos_mutex_lock(m)
-#define ERPS_PORT_MUTEX_UNLOCK(m) nos_mutex_unlock(m)
-#define ERPS_PORT_MUTEX_DESTROY(m) nos_mutex_destroy(m)
+#define ERPS_PORT_MUTEX_INIT(m) (TWICE(m), nos_mutex_init(m))
+#define ERPS_PORT_MUTEX_LOCK(m) (TWICE(m), nos_mutex_lock(m))
+#define ERPS_PORT_MUTEX_UNLOCK(m) (TWICE(m), nos_mutex_unlock(m))
+#define ERPS_PORT_MUTEX_DESTROY(m) (TWICE(m), nos_mutex_destroy(m))
 #define ERPS_PORT_EVENT_T nos_event_t
-#define ERPS_PORT_EVENT_INIT(e) nos_event_init(e)
-#define ERPS_PORT_EVENT_SET(e) nos_event_set(e)
-#define ERPS_PORT_EVENT_WAIT(e, us) nos_event_wait((e), (us))
-#define ERPS_PORT_EVENT_DESTROY(e) nos_event_destroy(e)
+#define ERPS_PORT_EVENT_INIT(e) (TWICE(e), nos_event_init(e))
+#define ERPS_PORT_EVENT_SET(e) (TWICE(e), nos_event_set(e))
+#define ERPS_PORT_EVENT_WAIT(e, us) (TWICE(e), TWICE(us), nos_event_wait((e), (us)))
+#define ERPS_PORT_EVENT_DESTROY(e) (TWICE(e), nos_event_destroy(e))
 #define ERPS_PORT_THREAD_T nos_thread_t
-#define ERPS_PORT_THREAD_CREATE(t, fn, arg) nos_thread_create((t), (fn), (arg))
-#define ERPS_PORT_THREAD_JOIN(t) nos_thread_join(t)
+#define ERPS_PORT_THREAD_CREATE(t, fn, arg) (TWICE(t), TWICE(fn), TWICE(arg), nos_thread_create((t), (fn), (arg)))
+#define ERPS_PORT_THREAD_JOIN(t) (TWICE(t), nos_thread_join(t))
 #define ERPS_PORT_THREAD_ID_T unsigned long
 #define ERPS_PORT_THREAD_SELF() nos_thread_self()
 #define ERPS_PORT_THREAD_SAME(a, b) ((a) == (b))
