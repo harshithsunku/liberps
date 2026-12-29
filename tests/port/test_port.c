@@ -160,17 +160,22 @@ TEST(port_macros_are_used)
 /* A print function may report an error. Nobody may take that for a length. */
 TEST(port_print_fails)
 {
-    static const char all[] = "loc,wrong-level,wrong-meg,wrong-mep,wrong-interval,wrong-priority,rdi,pending";
-    for (unsigned at = 1; at <= 10; at++) {
+    static const char *const before[] = { /* what came before the error */
+        "", "loc", "loc,wrong-level", "loc,wrong-level,wrong-meg", "loc,wrong-level,wrong-meg,wrong-mep",
+        "loc,wrong-level,wrong-meg,wrong-mep,wrong-interval",
+        "loc,wrong-level,wrong-meg,wrong-mep,wrong-interval,wrong-priority",
+        "loc,wrong-level,wrong-meg,wrong-mep,wrong-interval,wrong-priority,rdi",
+        "", /* the last one, into the buffer of the caller */
+        "loc,wrong-level,wrong-meg,wrong-mep,wrong-interval,wrong-priority,rdi,pending", /* no error */
+    };
+    for (unsigned at = 1; at <= sizeof before / sizeof before[0]; at++) {
         char text[96] = "?";
         nos.prints = 0;
         nos.print_fails = at;
         const int n = erps_cc_state_format(0xFF, text, sizeof text);
         nos.print_fails = 0;
-        const size_t len = strlen(text);
-        CHECK_EQ(n, at == 9 ? -1 : (int)len);
-        CHECK(strncmp(text, all, len) == 0); /* what came before the error */
-        CHECK(at < 10 || len == sizeof all - 1u);
+        CHECK_STREQ(text, before[at - 1]);
+        CHECK_EQ(n, at == 9 ? -1 : (int)strlen(text));
     }
 }
 

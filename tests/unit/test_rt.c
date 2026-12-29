@@ -343,50 +343,125 @@ TEST(rt_end_does_not_wait_for_a_port_that_stays_blocked)
 /* One ring waits a second to start again. Another one, which has to block a port, does not wait so long. */
 TEST(rt_a_missing_block_is_urgent)
 {
-    struct nos *n = nos_new(NULL, NULL);
     erps_ring_config_t c = nos_ring("R1", 1, 2), d = nos_ring("R2", 3, 4);
     d.cfg.ring_id = 2;
-    REQUIRE(apply(n, &c, 0) == ERPS_OK && apply(n, &d, 0) == ERPS_OK);
-    n->fail_state = true;
-    CHECK_EQ(apply(n, &c, ERPS_APPLY_RESTART_ALWAYS), ERPS_E_PLATFORM);
-    n->fail_state = false;
-    n->fail_up = true;
-    CHECK_EQ(apply(n, &d, ERPS_APPLY_RESTART_ALWAYS), ERPS_E_PLATFORM);
-    n->fail_up = false;
-    n->ups--; /* it has failed: no ring_down() for it */
-    CHECK_EQ(nos_block(n, "R1", 2), 0);
-    n->calls[0] = '\0';
-    nos_pass(n, ERPS_MSEC(100));
-    CHECK(strncmp(n->calls, "state(2,3) down(R1) up(R1) ", 27) == 0);
-    CHECK(status(n, "R1").running);
-    nos_end(n);
+    for (int first = 0; first < 2; first++) { /* whichever of them is looked at first */
+        struct nos *n = nos_new(NULL, NULL);
+        REQUIRE(apply(n, first ? &d : &c, 0) == ERPS_OK && apply(n, first ? &c : &d, 0) == ERPS_OK);
+        n->fail_state = true;
+        CHECK_EQ(apply(n, &c, ERPS_APPLY_RESTART_ALWAYS), ERPS_E_PLATFORM);
+        n->fail_state = false;
+        n->fail_up = true;
+        CHECK_EQ(apply(n, &d, ERPS_APPLY_RESTART_ALWAYS), ERPS_E_PLATFORM);
+        n->fail_state = true; /* both have to be tried again, one soon and one later */
+        nos_pass(n, ERPS_MSEC(100));
+        n->fail_state = false;
+        CHECK(erps_rt_next_deadline(n->rt) <= n->now + ERPS_MSEC(100));
+        n->ups -= 2; /* it has failed twice: no ring_down() for it */
+        n->fail_up = false;
+        CHECK_EQ(nos_block(n, "R1", 2), 0);
+        n->calls[0] = '\0';
+        nos_pass(n, ERPS_MSEC(100));
+        CHECK(strstr(n->calls, "state(2,3) down(R1) up(R1) ") != NULL);
+        CHECK(status(n, "R1").running);
+        nos_end(n);
+    }
 }
 
 /* The old ports are blocked at last, but now the ring cannot start for another reason. Whoever looks before
- * the next try finds that reason. */
+ * the next try does not find the old one, and after it finds the new one. */
 TEST(rt_says_why_after_the_ports_are_blocked)
 {
     struct nos *n = nos_new(NULL, NULL);
     erps_ring_config_t c = nos_ring("R1", 1, 2);
     char err[160];
     REQUIRE(apply(n, &c, 0) == ERPS_OK);
-    for (int down = 0; down < 2; down++) {
+    for (int how = 0; how < 3; how++) { /* it starts at the next try; the same after ring_down() has failed; it does not */
+        const bool down = how == 1;
         n->fail_state = true;
         CHECK_EQ(apply(n, &c, ERPS_APPLY_RESTART_ALWAYS), ERPS_E_PLATFORM);
         n->fail_state = false;
         n->fail_up = !down;
         n->fail_down = down;
         CHECK_EQ(erps_rt_ring_apply(n->rt, &c, 0, err, sizeof err), ERPS_E_PLATFORM);
-        n->ups -= n->fail_up;
-        n->fail_up = n->fail_down = false;
+        CHECK(strstr(err, down ? "released" : "spanning tree group") != NULL);
         erps_ring_status_t s = status(n, "R1");
         CHECK(s.enabled && !s.running);
-        CHECK(strstr(s.why, down ? "released" : "spanning tree group") != NULL);
-        CHECK_STREQ(err, s.why);
-        nos_pass(n, ERPS_MSEC(100));
+        CHECK_STREQ(s.why, "it has not been started again yet");
+        n->logs = 0;
+        if (how == 2) {
+            nos_pass(n, ERPS_MSEC(100));
+            s = status(n, "R1");
+            CHECK(!s.running && strstr(s.why, "spanning tree group"));
+            CHECK_EQ(n->logs, 1);
+        }
+        n->fail_up = n->fail_down = false;
+        nos_pass(n, how == 2 ? ERPS_SEC(1) : ERPS_MSEC(100));
         s = status(n, "R1");
         CHECK(s.running && !s.why[0]);
+        n->ups = n->downs + 1; /* each other start has failed: no ring_down() for it */
     }
+    nos_end(n);
+}
+
+static void has_no_port_3(struct nos *n, const char *where, const erps_ring_t *ring)
+{
+    if (strcmp(where, "up") == 0 && n->fail_up)
+        n->up_says = ring->config->cfg.port[1].handle == 3 ? "no such port" : "table full";
+}
+
+/* A ring waits for its next start. Whoever tries to start it gets an answer. The status has the reason of the last
+ * try with the configuration that the ring has, never of one that was refused, and the log has it once. */
+TEST(rt_says_why_a_waiting_ring_does_not_run)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    erps_ring_config_t c = nos_ring("R1", 1, 2), other = nos_ring("R1", 1, 3);
+    char err[160];
+    REQUIRE(apply(n, &c, 0) == ERPS_OK);
+    n->fail_up = true;
+    CHECK_EQ(apply(n, &c, ERPS_APPLY_RESTART_ALWAYS), ERPS_E_PLATFORM);
+    n->logs = 0;
+    nos_pass(n, ERPS_SEC(5));
+    CHECK_EQ(n->logs, 1);
+
+    n->up_says = "table full"; /* another reason meanwhile */
+    CHECK_EQ(erps_rt_ring_apply(n->rt, &c, 0, err, sizeof err), ERPS_E_PLATFORM);
+    CHECK_STREQ(err, "table full");
+    nos_pass(n, ERPS_MSEC(100));
+    erps_ring_status_t s = status(n, "R1");
+    CHECK_STREQ(s.why, "table full");
+    nos_pass(n, ERPS_SEC(5));
+    CHECK_EQ(n->logs, 2);
+
+    n->hook = has_no_port_3;
+    CHECK_EQ(erps_rt_ring_apply(n->rt, &other, 0, err, sizeof err), ERPS_E_PLATFORM);
+    CHECK_STREQ(err, "no such port");
+    s = status(n, "R1");
+    CHECK_STREQ(s.why, "table full");
+    nos_pass(n, ERPS_SEC(5));
+    s = status(n, "R1");
+    CHECK_STREQ(s.why, "table full");
+    CHECK_EQ(n->logs, 2);
+
+    n->fail_up = false;
+    nos_pass(n, ERPS_SEC(1));
+    CHECK(status(n, "R1").running && !status(n, "R1").why[0]);
+    n->ups = n->downs + 1; /* each other start has failed: no ring_down() for it */
+    nos_end(n);
+}
+
+/* At the end of time nothing is due in the past. */
+TEST(rt_waits_at_the_end_of_time)
+{
+    struct nos *n = nos_new(NULL, NULL);
+    erps_ring_config_t c = nos_ring("R1", 1, 2);
+    n->now = ERPS_TIME_NEVER - ERPS_MSEC(50);
+    REQUIRE(apply(n, &c, 0) == ERPS_OK);
+    n->fail_up = true;
+    CHECK_EQ(apply(n, &c, ERPS_APPLY_RESTART_ALWAYS), ERPS_E_PLATFORM);
+    CHECK(erps_rt_next_deadline(n->rt) > n->now);
+    n->fail_up = false;
+    n->ups--;
     nos_end(n);
 }
 
@@ -433,13 +508,13 @@ TEST(rt_starts_again_when_it_can)
     CHECK_STREQ(st.why, "no free spanning tree group");
     CHECK_EQ(erps_rt_ring_command(n->rt, "R1", ERPS_CMD_CLEAR, ERPS_PORT0, NULL), ERPS_E_REJECTED);
 
-    /* once a second, and quietly */
+    /* once a second, and the log has the reason once */
     n->logs = 0;
     nos_pass(n, ERPS_MSEC(990));
     CHECK_EQ(n->ups, ups);
     nos_pass(n, ERPS_MSEC(3100));
     CHECK_EQ(n->ups, ups + 4);
-    CHECK_EQ(n->logs, 0);
+    CHECK_EQ(n->logs, 1);
 
     /* a change of its configuration is one more try, and nothing changes if it fails */
     c.cfg.mel = 3;
@@ -452,7 +527,7 @@ TEST(rt_starts_again_when_it_can)
     nos_pass(n, ERPS_SEC(1));
     CHECK(status(n, "R1").running);
     CHECK(!status(n, "R1").why[0]);
-    CHECK_EQ(n->logs, 2); /* started, and runs again */
+    CHECK_EQ(n->logs, 3); /* started, and runs again */
 
     /* after lost events at once */
     n->fail_up = true;

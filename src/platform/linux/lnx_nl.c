@@ -150,8 +150,9 @@ struct answer {
     lnx_nl_reply_fn callback;
     void *ctx;
     uint32_t seq;
-    int error;  /* the first one, of a callback or of one request of a batch: the answer goes on after it */
-    int result; /* of the request, when the answer is complete */
+    bool changed; /* what is listed has changed while the kernel was writing the list */
+    int error;    /* the first one, of a callback or of one request of a batch: the answer goes on after it */
+    int result;   /* of the request, when the answer is complete */
 };
 
 /* The answer ends here. */
@@ -161,9 +162,24 @@ static bool complete(struct answer *a, int result)
     return true;
 }
 
+/* @m is the last message of a list. It says whether the kernel could write all of it. */
+static int list_result(const struct answer *a, const struct nlmsghdr *m)
+{
+    int error;
+    if (m->nlmsg_len < NLMSG_LENGTH(sizeof error))
+        return -EPROTO;
+    memcpy(&error, (const uint8_t *)m + NLMSG_HDRLEN, sizeof error);
+    if (a->changed)
+        return -EINTR;
+    if (a->error)
+        return a->error;
+    return error < 0 ? error : 0;
+}
+
 /* One message of the answer. True: it was the last one. */
 static bool read_message(struct answer *a, const struct nlmsghdr *m)
 {
+    a->changed = a->changed || (m->nlmsg_flags & NLM_F_DUMP_INTR);
     if (m->nlmsg_type == NLMSG_ERROR) { /* also says "no error" */
         /* NLMSG_DATA() would cast away the const */
         const struct nlmsgerr *e = (const struct nlmsgerr *)(const void *)((const uint8_t *)m + NLMSG_HDRLEN);
@@ -177,7 +193,7 @@ static bool read_message(struct answer *a, const struct nlmsghdr *m)
         return false;
     }
     if (m->nlmsg_type == NLMSG_DONE)
-        return complete(a, m->nlmsg_flags & NLM_F_DUMP_INTR ? -EINTR : a->error);
+        return complete(a, list_result(a, m));
     const int rc = a->callback && !a->error ? a->callback(m, a->ctx) : 0;
     if (rc < 0 && a->mode != NL_DUMP)
         return complete(a, rc);
@@ -261,9 +277,9 @@ int lnx_nl_request(lnx_t *l, struct nlmsghdr *h, size_t len, enum lnx_nl_mode mo
 {
     struct answer a = { .mode = mode, .callback = callback, .ctx = ctx };
     int rc = request(l, h, len, &a);
-    /* A timed-out or malformed multipart reply can leave old sequence numbers queued. */
-    if (rc == -ETIMEDOUT || rc == -EPROTO || rc == -EMSGSIZE || rc == -EIO ||
-        rc == -EBADF) {
+    /* An answer that was not read to its end can leave old sequence numbers queued. */
+    if (rc == -ETIMEDOUT || rc == -EPROTO || rc == -EMSGSIZE || rc == -EIO || rc == -EBADF ||
+        rc == -ENOMEM || rc == -ENOBUFS) {
         if (l->nl_fd >= 0 && close(l->nl_fd) < 0)
             lnx_log(l, ERPS_LOG_WARN, "close failed netlink socket: %s", strerror(errno));
         l->nl_fd = nl_socket(0, false);
