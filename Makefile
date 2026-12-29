@@ -121,6 +121,8 @@ NOS_CXX   := $(shell command -v $(patsubst %cc,%c++,$(patsubst %gcc,%g++,$(patsu
 NOS_OBJ   := $(patsubst %,$(BUILD)/obj/examples/nos/%.o,mock_sdk nos_platform demo)
 NOS_EXAMPLES := $(patsubst %,$(BUILD)/%,nos_thread nos_eventloop nos_process nos_selftest $(if $(NOS_CXX),nos_cpp))
 EXAMPLES  := $(patsubst examples/%.c,$(BUILD)/%,$(wildcard examples/*.c)) $(NOS_EXAMPLES)
+# make would delete these after the first build, and compile them again in the second one
+.SECONDARY: $(patsubst examples/%.c,$(BUILD)/obj/examples/%.o,$(wildcard examples/*.c examples/nos/*.c))
 
 all: lib apps examples
 examples: $(EXAMPLES)

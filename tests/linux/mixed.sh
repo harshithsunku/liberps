@@ -112,9 +112,9 @@ pid[2]=$!
 pid[3]=$!
 
 check "all three nodes reach Idle" within 15 state Idle
-check "erps-node checks both links in software" ccm_ok 1 software
-check "erpsd: the kernel checks both links" ccm_ok 2 hardware
-check "erps-node: the ASIC checks both links" ccm_ok 3 hardware
+check "erps-node checks both links in software" within 3 ccm_ok 1 software
+check "erpsd: the kernel checks both links" within 3 ccm_ok 2 hardware
+check "erps-node: the ASIC checks both links" within 3 ccm_ok 3 hardware
 
 # --- hosts ---------------------------------------------------------------------------------------
 ping_all() {

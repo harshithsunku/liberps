@@ -39,7 +39,7 @@ body:
     attributes:
       label: Version
       description: '"show version", or the commit'
-      placeholder: 0.2.0
+      placeholder: 0.2.1
     validations:
       required: true
   - type: textarea
