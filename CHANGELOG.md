@@ -2,7 +2,9 @@
 
 What a user notices, newest first. Before 1.0 a new minor version may change the ABI.
 
-## Not released yet
+## 0.2.1
+
+Corrections only. The interface is that of 0.2.0, so the new library fits programs that were built with the old one.
 
 **Fixed**
 

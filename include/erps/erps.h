@@ -37,7 +37,7 @@ extern "C" {
 
 #define ERPS_VERSION_MAJOR 0
 #define ERPS_VERSION_MINOR 2
-#define ERPS_VERSION_PATCH 0
+#define ERPS_VERSION_PATCH 1
 
 /** Library version string, e.g. "0.1.0". */
 ERPS_API const char *erps_version(void);
